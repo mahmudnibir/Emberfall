@@ -960,7 +960,7 @@ export function TitleOverlay({
                 <li><span className="text-[#f8fafc] font-semibold">Attack:</span> Auto-attacks nearest foe, or tap <span className="text-[#fbbf24]">ATK</span> on mobile for burst strikes</li>
                 <li><span className="text-[#f8fafc] font-semibold">Dash [Space]:</span> Fast dodge with brief invulnerability frames</li>
                 <li><span className="text-[#f8fafc] font-semibold">Skills [E / Q / F / C]:</span> Signature (E), Arc Nova (Q), Aegis Pulse (F), and Frost Wrath (C)</li>
-                <li><span className="text-[#f8fafc] font-semibold">Skill Drafts [U]:</span> Eliminations charge your Draft meter without pausing combat — tap Draft whenever ready</li>
+                <li><span className="text-[#f8fafc] font-semibold">Skill Drafts [U]:</span> Level-ups &amp; kills bank Skill Drafts without interrupting combat — tap Draft whenever ready</li>
                 <li><span className="text-[#f8fafc] font-semibold">Mystery Boxes:</span> Touch glowing purple chests in the arena to pick 1 of 3 combat blessings</li>
                 <li><span className="text-[#f8fafc] font-semibold">Stage Stars:</span> Clear stage (1★) · 50%+ HP left (2★) · Beat par time or 15x combo (3★)</li>
               </ul>

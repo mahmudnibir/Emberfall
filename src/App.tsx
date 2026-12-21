@@ -313,7 +313,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleOpenPendingDraft}
-                  className="pointer-events-auto mt-0.5 min-h-[28px] w-full px-2 py-1 bg-gradient-to-b from-[#f59e0b] to-[#b45309] border border-[#fde047] border-b-[3px] border-b-[#78350f] text-[#11151f] font-pixel text-[9px] sm:text-[10px] font-bold flex items-center justify-between cursor-pointer active:translate-y-[1px]"
+                  className="pointer-events-auto mt-0.5 min-h-[34px] w-full px-2.5 py-1 bg-gradient-to-b from-[#f59e0b] to-[#b45309] border border-[#fde047] border-b-[3px] border-b-[#78350f] text-[#11151f] font-pixel text-[9px] sm:text-[10px] font-bold flex items-center justify-between cursor-pointer active:translate-y-[1px]"
                 >
                   <span>Draft Skill (+{hud.pendingDrafts})</span>
                   <span className="hidden sm:inline font-mono text-[9px]">[U]</span>

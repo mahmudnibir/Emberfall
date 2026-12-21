@@ -2589,19 +2589,34 @@ export class GameEngine {
   private gainXp(amount: number) {
     const p = this.player;
     p.xp += amount;
-    if (p.xp >= p.xpToNext) {
+    let leveled = false;
+    while (p.xp >= p.xpToNext) {
       p.xp -= p.xpToNext;
       p.level += 1;
       p.xpToNext = Math.round(p.xpToNext * 1.32 + 24);
-      sound.playLevelUp();
-      this.upgradeChoices = this.rollUpgradeChoices();
-      if (this.upgradeChoices.length > 0) {
-        this.draftReason = 'level';
-        this.state = 'LEVEL_UP';
-        this.pushHud();
+      leveled = true;
+      if (this.rollUpgradeChoices().length > 0) {
+        this.pendingDrafts += 1;
       } else {
         this.healPlayer(35);
       }
+    }
+    if (leveled) {
+      sound.playLevelUp();
+      this.spawnRing(p.x, p.y, 12, 68, 0.35, '#fbbf24', 3);
+      this.healPlayer(10);
+      this.texts.push({
+        x: p.x,
+        y: p.y - 30,
+        vy: -44,
+        text: `LEVEL ${p.level}!`,
+        color: '#fde047',
+        life: 0.9,
+        maxLife: 0.9,
+        scale: 1.2,
+      });
+      this.showToast(`Level ${p.level}!`, 'Skill Draft banked — tap Draft or [U] anytime', '#fbbf24');
+      this.pushHud();
     }
   }
 
