@@ -4,12 +4,17 @@ import {
   BookOpen,
   Check,
   Coins,
+  Copy,
   Crosshair,
+  Crown,
   Flame,
   Footprints,
   Gamepad2,
+  Globe,
   Heart,
   Lock,
+  LogIn,
+  LogOut,
   Magnet,
   Maximize2,
   Orbit,
@@ -24,6 +29,10 @@ import {
   Sword,
   Swords,
   Trophy,
+  User as UserIcon,
+  Users,
+  Wifi,
+  WifiOff,
   Zap,
 } from 'lucide-react';
 import {
@@ -34,8 +43,12 @@ import {
   HeroSkinId,
   HudSnapshot,
   MetaProgression,
+  MultiplayerMatchResult,
+  MultiplayerMode,
   MutatorFlags,
   MysteryChoice,
+  RoomLobbyState,
+  RoomSummary,
   TouchControlMode,
   TouchControlSize,
   UpgradeDef,
@@ -55,6 +68,7 @@ import {
   HERO_CLASSES,
   HERO_SKINS,
 } from '../game/upgrades';
+import type { EndlessLeaderboardEntry } from '../firebase';
 import { SocialShareButtons } from './SocialShareButtons';
 import { SpritePreview } from './SpritePreview';
 
@@ -94,7 +108,7 @@ function UpgradeIcon({ iconKey, color }: { iconKey: UpgradeDef['iconKey']; color
   }
 }
 
-type HubTab = 'play' | 'levels' | 'heroes' | 'upgrades' | 'records' | 'controls';
+type HubTab = 'play' | 'levels' | 'heroes' | 'upgrades' | 'ranks' | 'multi' | 'records' | 'controls';
 
 function StarRow({ earned, size = 14 }: { earned: number; size?: number }) {
   return (
@@ -129,6 +143,30 @@ function StatBar({ label, value, max, color }: { label: string; value: number; m
 
 interface TitleOverlayProps {
   meta: MetaProgression;
+  authUser: { uid: string; displayName: string | null; email: string | null } | null;
+  authLoading: boolean;
+  authError: string | null;
+  cloudStatus: 'local' | 'syncing' | 'synced' | 'error';
+  guestName: string;
+  onChangeGuestName: (name: string) => void;
+  onGoogleSignIn: () => void;
+  onSignOut: () => void;
+  leaderboard: EndlessLeaderboardEntry[];
+  leaderboardLoading: boolean;
+  leaderboardError: string | null;
+  onRefreshLeaderboard: () => void;
+  mpConnected: boolean;
+  mpRoom: RoomLobbyState | null;
+  mpPlayerId: string;
+  mpCountdown: number;
+  openRooms: RoomSummary[];
+  mpError: string | null;
+  onRefreshRooms: () => void;
+  onCreateRoom: (mode: MultiplayerMode, mapTheme: number, isPublic: boolean) => void;
+  onJoinRoom: (code: string) => void;
+  onLeaveRoom: () => void;
+  onToggleReady: () => void;
+  onStartMpMatch: () => void;
   onSelectClass: (id: HeroClassId) => void;
   onSelectSkin: (id: HeroSkinId) => void;
   onBuySkin: (id: HeroSkinId) => void;
@@ -149,6 +187,30 @@ interface TitleOverlayProps {
 
 export function TitleOverlay({
   meta,
+  authUser,
+  authLoading,
+  authError,
+  cloudStatus,
+  guestName,
+  onChangeGuestName,
+  onGoogleSignIn,
+  onSignOut,
+  leaderboard,
+  leaderboardLoading,
+  leaderboardError,
+  onRefreshLeaderboard,
+  mpConnected,
+  mpRoom,
+  mpPlayerId,
+  mpCountdown,
+  openRooms,
+  mpError,
+  onRefreshRooms,
+  onCreateRoom,
+  onJoinRoom,
+  onLeaveRoom,
+  onToggleReady,
+  onStartMpMatch,
   onSelectClass,
   onSelectSkin,
   onBuySkin,
@@ -167,6 +229,12 @@ export function TitleOverlay({
   onStart,
 }: TitleOverlayProps) {
   const [tab, setTab] = useState<HubTab>('play');
+  const [mpCreateMode, setMpCreateMode] = useState<MultiplayerMode>('duel_1v1');
+  const [mpMapTheme, setMpMapTheme] = useState<number>(1);
+  const [mpPublic, setMpPublic] = useState<boolean>(true);
+  const [joinCodeInput, setJoinCodeInput] = useState<string>('');
+  const [copiedCode, setCopiedCode] = useState<boolean>(false);
+
   const classIds: HeroClassId[] = ['vanguard', 'arcanist', 'ranger', 'shadowblade', 'paladin', 'pyromancer'];
   const skinIds: HeroSkinId[] = ['classic', 'ember', 'frost', 'royal'];
   const diffIds: DifficultyId[] = ['normal', 'veteran', 'nightmare', 'torment', 'abyssal'];
@@ -187,6 +255,8 @@ export function TitleOverlay({
     { id: 'levels', label: 'Levels' },
     { id: 'heroes', label: 'Heroes' },
     { id: 'upgrades', label: 'Upgrades' },
+    { id: 'ranks', label: 'Ranks' },
+    { id: 'multi', label: '1v1 / Co-op', note: mpRoom ? `(${mpRoom.players.length}/2)` : undefined },
     { id: 'records', label: 'Quests', note: claimableCount > 0 ? `(${claimableCount})` : undefined },
     { id: 'controls', label: 'Controls' },
   ];
@@ -197,10 +267,16 @@ export function TitleOverlay({
     { key: 'turboArena', label: 'Turbo Arena', hint: '+20% Foe Speed' },
   ];
 
+  const handleCopyCode = (code: string) => {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopiedCode(true);
+    window.setTimeout(() => setCopiedCode(false), 1800);
+  };
+
   return (
     <div className="fixed inset-0 z-20 flex flex-col bg-gradient-to-b from-[#0b0e15]/80 via-[#0b0e15]/60 to-[#0b0e15]/90 overflow-y-auto custom-scroll">
       {/* Responsive single-row top navigation bar */}
-      <header className="landscape-compact-header w-full max-w-5xl mx-auto flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 py-3 sm:py-4 border-b border-[#253046]/80">
+      <header className="landscape-compact-header w-full max-w-5xl mx-auto flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 py-2.5 sm:py-3.5 border-b border-[#253046]/80">
         <button
           type="button"
           onClick={() => setTab('play')}
@@ -209,15 +285,19 @@ export function TitleOverlay({
           EMBERFALL
         </button>
 
-        <nav className="flex items-center gap-0.5 sm:gap-2 overflow-x-auto custom-scroll">
+        <nav className="flex items-center gap-0.5 sm:gap-1.5 overflow-x-auto custom-scroll">
           {navItems.map((item) => {
             const active = tab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
-                className={`min-h-[40px] px-2 sm:px-3 py-1.5 text-[11px] sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                onClick={() => {
+                  setTab(item.id);
+                  if (item.id === 'ranks') onRefreshLeaderboard();
+                  if (item.id === 'multi') onRefreshRooms();
+                }}
+                className={`min-h-[40px] px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'text-[#fbbf24] border-b-2 border-[#fbbf24]'
                     : 'text-[#cbd5e1] hover:text-[#f8fafc] border-b-2 border-transparent'
@@ -241,6 +321,82 @@ export function TitleOverlay({
           </span>
         </div>
       </header>
+
+      {/* Account & Cloud Sync Strip */}
+      <div className="w-full max-w-5xl mx-auto px-3 sm:px-6 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111623]/90 border border-[#253046] px-3 py-1.5 text-xs">
+          {authUser ? (
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <UserIcon className="h-3.5 w-3.5 text-[#38bdf8] shrink-0" />
+              <span className="font-semibold text-[#f8fafc] truncate max-w-[160px] sm:max-w-[240px]">
+                {authUser.displayName || authUser.email || 'Citadel Hero'}
+              </span>
+              <span className="text-[#475569]" aria-hidden="true">·</span>
+              <span
+                className={
+                  cloudStatus === 'synced'
+                    ? 'text-[#4ade80]'
+                    : cloudStatus === 'syncing'
+                    ? 'text-[#fbbf24]'
+                    : cloudStatus === 'error'
+                    ? 'text-[#f87171]'
+                    : 'text-[#94a3b8]'
+                }
+              >
+                {cloudStatus === 'synced'
+                  ? 'Cloud Synced'
+                  : cloudStatus === 'syncing'
+                  ? 'Syncing Cloud...'
+                  : cloudStatus === 'error'
+                  ? 'Cloud Rules Needed'
+                  : 'Local Save'}
+              </span>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="text-[#94a3b8] whitespace-nowrap">Guest Name:</span>
+              <input
+                type="text"
+                value={guestName}
+                maxLength={22}
+                onChange={(e) => onChangeGuestName(e.target.value)}
+                aria-label="Guest display name"
+                className="w-28 sm:w-36 bg-[#0a0e17] border border-[#2e3a54] focus:border-[#fbbf24] outline-none px-2 py-1 text-xs text-[#f8fafc]"
+                placeholder="Wanderer"
+              />
+              <span className="hidden sm:inline text-[#64748b] text-[11px]">Local save · Sign in for Cloud &amp; Ranks</span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 ml-auto">
+            {authUser ? (
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#1b2233] hover:bg-[#252f46] border border-[#313e59] text-[#cbd5e1] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Sign Out
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={onGoogleSignIn}
+                className="min-h-[32px] inline-flex items-center gap-1.5 px-3 py-1 bg-[#1e293b] hover:bg-[#283548] border border-[#38bdf8]/70 text-[#e0f2fe] text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                <LogIn className="h-3.5 w-3.5 text-[#38bdf8]" />
+                {authLoading ? 'Signing in...' : 'Google Sign-In'}
+              </button>
+            )}
+          </div>
+        </div>
+        {authError && (
+          <div className="mt-1.5 bg-[#2a131a] border border-[#f43f5e]/60 px-3 py-1.5 text-[11px] text-[#fecdd3]">
+            {authError}
+          </div>
+        )}
+      </div>
 
       {/* Main Content Stage */}
       <main className="flex-1 w-full max-w-5xl mx-auto flex flex-col justify-center px-3 sm:px-6 py-4 sm:py-6">
@@ -427,10 +583,14 @@ export function TitleOverlay({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTab('levels')}
-                    className="pixel-btn min-h-[46px] inline-flex items-center gap-1.5 bg-[#1e2638] text-[#f8fafc] font-semibold text-xs sm:text-sm px-3.5 py-2.5 cursor-pointer whitespace-nowrap"
+                    onClick={() => {
+                      setTab('multi');
+                      onRefreshRooms();
+                    }}
+                    className="pixel-btn min-h-[46px] inline-flex items-center gap-1.5 bg-[#1e2638] border-[#38bdf8]/60 text-[#7dd3fc] font-semibold text-xs sm:text-sm px-3.5 py-2.5 cursor-pointer whitespace-nowrap"
                   >
-                    Levels
+                    <Swords className="h-4 w-4" />
+                    1v1 / Co-op
                   </button>
                   <button
                     type="button"
@@ -703,6 +863,467 @@ export function TitleOverlay({
                 );
               })}
             </div>
+          </div>
+        )}
+
+        {tab === 'ranks' && (
+          <div className="pixel-panel p-4 sm:p-6 flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-pixel text-xl sm:text-2xl text-[#fbbf24]">Endless Tower Leaderboard</h2>
+                <p className="text-xs text-[#94a3b8] mt-0.5">
+                  Top personal-best Endless Tower climbs synced with Google Accounts
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onRefreshLeaderboard}
+                disabled={leaderboardLoading}
+                className="pixel-btn min-h-[40px] inline-flex items-center gap-1.5 bg-[#1e2638] text-[#e2e8f0] text-xs font-semibold px-3 py-2 cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${leaderboardLoading ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+            </div>
+
+            {!authUser && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#141b2b] border border-[#38bdf8]/40 px-3.5 py-2.5 text-xs">
+                <span className="text-[#cbd5e1]">
+                  Playing as Guest ({guestName || 'Wanderer'}). Sign in with Google to post your Endless runs globally.
+                </span>
+                <button
+                  type="button"
+                  onClick={onGoogleSignIn}
+                  className="pixel-btn min-h-[36px] inline-flex items-center gap-1.5 bg-[#38bdf8] text-[#082f49] font-semibold px-3 py-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  Sign In
+                </button>
+              </div>
+            )}
+
+            {leaderboardError && (
+              <div className="bg-[#2a131a] border border-[#f43f5e]/60 px-3.5 py-2.5 text-xs text-[#fecdd3]">
+                {leaderboardError}
+              </div>
+            )}
+
+            {leaderboardLoading && leaderboard.length === 0 ? (
+              <div className="py-10 text-center text-xs text-[#94a3b8]">Loading Endless rankings...</div>
+            ) : leaderboard.length === 0 ? (
+              <div className="py-10 text-center text-xs text-[#94a3b8]">
+                No Endless Tower scores recorded yet. Play Endless mode while signed in to claim Rank #1!
+              </div>
+            ) : (
+              <div className="overflow-x-auto custom-scroll">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#29344b] text-[#94a3b8] text-[11px]">
+                      <th className="py-2 pr-3 font-semibold">Rank</th>
+                      <th className="py-2 pr-3 font-semibold">Hero</th>
+                      <th className="py-2 pr-3 font-semibold">Class</th>
+                      <th className="py-2 pr-3 font-semibold">Floor</th>
+                      <th className="py-2 pr-3 font-semibold hidden sm:table-cell">Kills</th>
+                      <th className="py-2 pr-3 font-semibold hidden sm:table-cell">Time</th>
+                      <th className="py-2 text-right font-semibold">Score</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {leaderboard.map((row, i) => {
+                      const isMe = authUser?.uid === row.userId;
+                      const cls = HERO_CLASSES[row.heroClass] ?? HERO_CLASSES.vanguard;
+                      const diff = DIFFICULTIES[row.difficulty] ?? DIFFICULTIES.normal;
+                      return (
+                        <tr
+                          key={row.userId}
+                          className={`border-b border-[#1d2536] tabular-nums ${
+                            isMe ? 'bg-[#1d283f]/80' : 'hover:bg-[#151c2b]/60'
+                          }`}
+                        >
+                          <td className="py-2.5 pr-3 font-pixel text-[11px]">
+                            <span
+                              className={
+                                i === 0
+                                  ? 'text-[#fde047]'
+                                  : i === 1
+                                  ? 'text-[#e2e8f0]'
+                                  : i === 2
+                                  ? 'text-[#fdba74]'
+                                  : 'text-[#94a3b8]'
+                              }
+                            >
+                              #{i + 1}
+                            </span>
+                          </td>
+                          <td className="py-2.5 pr-3 font-semibold text-[#f8fafc] max-w-[140px] truncate">
+                            {row.displayName} {isMe && <span className="text-[#38bdf8] text-[10px]">(You)</span>}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <span className="font-medium" style={{ color: cls.accent }}>
+                              {cls.name}
+                            </span>
+                            <span className="ml-1.5 text-[10px]" style={{ color: diff.accent }}>
+                              {diff.name.slice(0, 4)}
+                            </span>
+                          </td>
+                          <td className="py-2.5 pr-3 font-pixel text-[#38bdf8]">F{row.floor}</td>
+                          <td className="py-2.5 pr-3 text-[#cbd5e1] hidden sm:table-cell">{row.kills}</td>
+                          <td className="py-2.5 pr-3 font-mono text-[#94a3b8] hidden sm:table-cell">
+                            {formatTime(row.timeSeconds)}
+                          </td>
+                          <td className="py-2.5 text-right font-pixel text-[#fbbf24]">
+                            {row.score.toLocaleString()}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'multi' && (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-pixel text-xl sm:text-2xl text-[#fbbf24]">Multiplayer &amp; 1v1 Arena</h2>
+                <p className="text-xs text-[#cbd5e1] mt-0.5">
+                  Battle live in 1v1 Duels or team up in 2-Player Co-op Survival — works with Google or Guest accounts
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                {mpConnected ? (
+                  <>
+                    <Wifi className="h-4 w-4 text-[#4ade80]" />
+                    <span className="text-[#4ade80]">Arena Online</span>
+                  </>
+                ) : (
+                  <>
+                    <WifiOff className="h-4 w-4 text-[#94a3b8]" />
+                    <span className="text-[#94a3b8]">Connecting on room join</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {mpError && (
+              <div className="bg-[#2a131a] border border-[#f43f5e]/60 px-3.5 py-2 text-xs text-[#fecdd3]">
+                {mpError}
+              </div>
+            )}
+
+            {!mpRoom ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Create Room Card */}
+                <div className="pixel-panel p-4 sm:p-5 flex flex-col gap-3.5">
+                  <div className="flex items-center gap-2 text-[#fbbf24]">
+                    <Swords className="h-5 w-5" />
+                    <h3 className="font-pixel text-base">Create Match Room</h3>
+                  </div>
+
+                  <div>
+                    <div className="text-xs text-[#94a3b8] mb-1.5">Battle Mode</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setMpCreateMode('duel_1v1')}
+                        className={`min-h-[48px] p-2.5 border-2 text-left cursor-pointer ${
+                          mpCreateMode === 'duel_1v1'
+                            ? 'bg-[#2a1822] border-[#f43f5e] text-[#ffe4e6]'
+                            : 'bg-[#121723] border-[#29344b] text-[#94a3b8]'
+                        }`}
+                      >
+                        <div className="font-pixel text-xs">1v1 Duel</div>
+                        <div className="text-[10px] opacity-85 mt-0.5">PvP Arena Combat</div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMpCreateMode('coop')}
+                        className={`min-h-[48px] p-2.5 border-2 text-left cursor-pointer ${
+                          mpCreateMode === 'coop'
+                            ? 'bg-[#152836] border-[#38bdf8] text-[#e0f2fe]'
+                            : 'bg-[#121723] border-[#29344b] text-[#94a3b8]'
+                        }`}
+                      >
+                        <div className="font-pixel text-xs">2P Co-op</div>
+                        <div className="text-[10px] opacity-85 mt-0.5">Shared Survival + Revive</div>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-xs text-[#94a3b8] mb-1.5">Arena Map</div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {FLOOR_THEMES.map((theme, idx) => {
+                        const mapId = idx + 1;
+                        const active = mpMapTheme === mapId;
+                        return (
+                          <button
+                            key={theme.floorName}
+                            type="button"
+                            onClick={() => setMpMapTheme(mapId)}
+                            className={`min-h-[36px] px-1.5 py-1 text-[10px] font-semibold border truncate cursor-pointer ${
+                              active
+                                ? 'bg-[#1e2638] text-[#f8fafc]'
+                                : 'bg-[#121723] border-[#273147] text-[#94a3b8] hover:text-[#e2e8f0]'
+                            }`}
+                            style={active ? { borderColor: theme.accent, color: theme.accent } : undefined}
+                            title={theme.floorName}
+                          >
+                            {theme.floorName.split(' ')[0]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between bg-[#121723] border border-[#273147] px-3 py-2 text-xs">
+                    <span className="text-[#cbd5e1] inline-flex items-center gap-1.5">
+                      <Globe className="h-3.5 w-3.5 text-[#38bdf8]" />
+                      Room Visibility
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMpPublic((v) => !v)}
+                      className="min-h-[32px] px-2.5 bg-[#1e2638] border border-[#34415e] text-[#f8fafc] font-semibold cursor-pointer"
+                    >
+                      {mpPublic ? 'Public (Listed)' : 'Private (Code Only)'}
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onCreateRoom(mpCreateMode, mpMapTheme, mpPublic)}
+                    className="pixel-btn min-h-[46px] mt-auto bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold cursor-pointer"
+                  >
+                    Create {mpCreateMode === 'duel_1v1' ? '1v1 Duel Room' : 'Co-op Room'}
+                  </button>
+                </div>
+
+                {/* Join by Code & Open Rooms List */}
+                <div className="pixel-panel p-4 sm:p-5 flex flex-col gap-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-[#38bdf8]">
+                      <Users className="h-5 w-5" />
+                      <h3 className="font-pixel text-base">Join Room</h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onRefreshRooms}
+                      className="min-h-[34px] inline-flex items-center gap-1 px-2.5 bg-[#1b2335] border border-[#2e3a54] text-[11px] text-[#cbd5e1] cursor-pointer"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      Refresh
+                    </button>
+                  </div>
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={joinCodeInput}
+                      maxLength={6}
+                      onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                      placeholder="ENTER CODE (E.G. A7K2M)"
+                      className="flex-1 min-h-[44px] bg-[#0b0f18] border-2 border-[#2b364f] focus:border-[#38bdf8] outline-none px-3 font-pixel text-xs text-[#f8fafc] uppercase"
+                    />
+                    <button
+                      type="button"
+                      disabled={joinCodeInput.trim().length < 4}
+                      onClick={() => onJoinRoom(joinCodeInput.trim())}
+                      className="pixel-btn min-h-[44px] px-4 bg-[#38bdf8] text-[#082f49] font-pixel text-xs font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      Join
+                    </button>
+                  </div>
+
+                  <div className="text-xs text-[#94a3b8]">Open Public Rooms</div>
+                  <div className="flex-1 min-h-[150px] max-h-[220px] overflow-y-auto custom-scroll flex flex-col gap-2">
+                    {openRooms.length === 0 ? (
+                      <div className="flex-1 flex items-center justify-center text-center text-xs text-[#64748b] border border-dashed border-[#273147] p-4">
+                        No open public rooms right now. Create one or enter a friend&apos;s room code!
+                      </div>
+                    ) : (
+                      openRooms.map((rm) => {
+                        const theme = FLOOR_THEMES[(rm.mapTheme - 1) % FLOOR_THEMES.length];
+                        return (
+                          <div
+                            key={rm.code}
+                            className="flex items-center justify-between gap-2 bg-[#141a28] border border-[#2a354d] px-3 py-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="font-pixel text-xs text-[#fbbf24]">{rm.code}</span>
+                                <span
+                                  className={`text-[10px] font-semibold px-1.5 py-0.5 ${
+                                    rm.mode === 'duel_1v1'
+                                      ? 'bg-[#3b1521] text-[#fda4af]'
+                                      : 'bg-[#122b3d] text-[#7dd3fc]'
+                                  }`}
+                                >
+                                  {rm.mode === 'duel_1v1' ? '1v1 Duel' : 'Co-op'}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[#cbd5e1] truncate mt-0.5">
+                                Host: {rm.hostName} · {theme.floorName}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onJoinRoom(rm.code)}
+                              className="pixel-btn min-h-[38px] px-3 bg-[#10b981] text-[#052e16] font-pixel text-[11px] font-bold cursor-pointer shrink-0"
+                            >
+                              Join ({rm.playerCount}/2)
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              /* Active Room Lobby */
+              <div className="pixel-panel p-4 sm:p-6 flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#29344b]">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="bg-[#0e131e] border-2 border-[#fbbf24] px-3 py-1.5 flex items-center gap-2">
+                      <span className="text-[11px] text-[#94a3b8]">ROOM CODE</span>
+                      <span className="font-pixel text-base sm:text-lg text-[#fbbf24]">{mpRoom.code}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyCode(mpRoom.code)}
+                        aria-label="Copy room code"
+                        className="text-[#cbd5e1] hover:text-[#fbbf24] cursor-pointer"
+                      >
+                        {copiedCode ? <Check className="h-4 w-4 text-[#4ade80]" /> : <Copy className="h-4 w-4" />}
+                      </button>
+                    </div>
+                    <div>
+                      <div className="font-pixel text-xs sm:text-sm text-[#f8fafc]">
+                        {mpRoom.mode === 'duel_1v1' ? '1v1 Duel Arena' : '2-Player Co-op Survival'}
+                      </div>
+                      <div className="text-[11px] text-[#94a3b8]">
+                        Map: {FLOOR_THEMES[(mpRoom.mapTheme - 1) % FLOOR_THEMES.length].floorName}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onLeaveRoom}
+                    className="pixel-btn min-h-[40px] bg-[#2a1620] border-[#be123c] text-[#fecdd3] text-xs font-semibold px-3.5 py-2 cursor-pointer"
+                  >
+                    Leave Room
+                  </button>
+                </div>
+
+                {(mpRoom.status === 'countdown' || mpCountdown > 0) && (
+                  <div className="bg-[#271f0e] border-2 border-[#fbbf24] px-4 py-2.5 text-center font-pixel text-sm sm:text-base text-[#fde047]">
+                    Match Starting in {mpCountdown || mpRoom.countdown}...
+                  </div>
+                )}
+
+                {/* 2 Player Slots */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {[0, 1].map((slotIdx) => {
+                    const p = mpRoom.players.find((pl) => pl.slot === slotIdx);
+                    const isMe = p?.id === mpPlayerId;
+                    if (!p) {
+                      return (
+                        <div
+                          key={slotIdx}
+                          className="min-h-[120px] border-2 border-dashed border-[#2b364f] bg-[#0e131e]/70 p-4 flex flex-col items-center justify-center text-center gap-1"
+                        >
+                          <Users className="h-6 w-6 text-[#475569]" />
+                          <div className="font-pixel text-xs text-[#94a3b8]">Waiting for Player 2...</div>
+                          <div className="text-[11px] text-[#64748b]">Share room code {mpRoom.code}</div>
+                        </div>
+                      );
+                    }
+                    const cls = HERO_CLASSES[p.heroClass];
+                    const skin = HERO_SKINS[p.heroSkin];
+                    return (
+                      <div
+                        key={p.id}
+                        className={`p-4 border-2 flex items-center gap-3.5 ${
+                          p.ready ? 'bg-[#132620] border-[#10b981]' : 'bg-[#151c2b] border-[#2e3a54]'
+                        }`}
+                      >
+                        <div className="bg-[#0b0f18] border border-[#2d3850] p-1 shrink-0">
+                          <SpritePreview hero={p.heroClass} skin={p.heroSkin} active={true} size={64} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            {mpRoom.hostId === p.id && <Crown className="h-3.5 w-3.5 text-[#fbbf24] shrink-0" />}
+                            <span className="font-pixel text-xs sm:text-sm text-[#f8fafc] truncate">{p.name}</span>
+                            {isMe && <span className="text-[10px] text-[#38bdf8]">(You)</span>}
+                          </div>
+                          <div className="text-xs font-medium mt-0.5" style={{ color: cls.accent }}>
+                            {cls.name} · <span style={{ color: skin.accent }}>{skin.name}</span>
+                          </div>
+                          <div className={`mt-1.5 font-pixel text-[11px] ${p.ready ? 'text-[#4ade80]' : 'text-[#fbbf24]'}`}>
+                            {p.ready ? 'READY' : 'PREPARING'}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Quick Hero Picker inside Lobby */}
+                <div>
+                  <div className="text-[11px] text-[#94a3b8] mb-1.5">Select Your Hero for This Match</div>
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                    {classIds.map((id) => {
+                      const cls = HERO_CLASSES[id];
+                      const active = meta.selectedClass === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => onSelectClass(id)}
+                          className={`min-h-[38px] px-2 text-[10px] font-pixel border cursor-pointer truncate ${
+                            active
+                              ? 'bg-[#232c42] border-[#fbbf24] text-[#fbbf24]'
+                              : 'bg-[#111623] border-[#273147] text-[#94a3b8] hover:text-[#f8fafc]'
+                          }`}
+                          style={active ? { color: cls.accent } : undefined}
+                        >
+                          {cls.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={onToggleReady}
+                    className={`pixel-btn min-h-[46px] px-5 font-pixel text-xs sm:text-sm cursor-pointer ${
+                      mpRoom.players.find((p) => p.id === mpPlayerId)?.ready
+                        ? 'bg-[#1e2638] text-[#cbd5e1]'
+                        : 'bg-[#10b981] text-[#052e16] font-bold'
+                    }`}
+                  >
+                    {mpRoom.players.find((p) => p.id === mpPlayerId)?.ready ? 'Unready' : 'Ready Up'}
+                  </button>
+
+                  {mpRoom.hostId === mpPlayerId && (
+                    <button
+                      type="button"
+                      disabled={mpRoom.players.length < 2 || mpRoom.status === 'countdown'}
+                      onClick={onStartMpMatch}
+                      className="pixel-btn min-h-[46px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-xs sm:text-sm font-bold px-6 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Play className="h-4 w-4 fill-current" />
+                      Start Match
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1507,6 +2128,81 @@ export function GameOverOverlay({ hud, meta, onPlayAgain, onOpenCamp, onTitle }:
             kills={hud.kills}
             heroName={hero.name}
           />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface MpMatchOverOverlayProps {
+  result: MultiplayerMatchResult;
+  onRematch: () => void;
+  onLeaveRoom: () => void;
+}
+
+export function MpMatchOverOverlay({ result, onRematch, onLeaveRoom }: MpMatchOverOverlayProps) {
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/86 backdrop-blur-[2px] overflow-y-auto custom-scroll">
+      <div className="landscape-compact-panel w-full max-w-lg pixel-panel p-5 sm:p-6 text-center my-auto border-[#fbbf24]">
+        <div className="flex justify-center mb-2">
+          <Trophy className={`h-10 w-10 ${result.won ? 'text-[#fde047]' : 'text-[#94a3b8]'}`} />
+        </div>
+
+        <h2 className={`font-pixel text-2xl sm:text-3xl ${result.won ? 'text-[#fde047]' : 'text-[#f43f5e]'}`}>
+          {result.mode === 'duel_1v1' ? (result.won ? 'Duel Victory!' : 'Duel Defeat') : 'Co-op Summary'}
+        </h2>
+        <p className="text-xs sm:text-sm text-[#cbd5e1] mt-1">
+          {result.reason} · Winner: <span className="text-[#fbbf24] font-semibold">{result.winnerName}</span>
+        </p>
+
+        <div className="mt-4 grid grid-cols-2 gap-2.5 text-center">
+          <div className="bg-[#151b28] border border-[#38bdf8]/50 p-3">
+            <div className="text-[11px] text-[#38bdf8] font-semibold truncate">{result.myName} (You)</div>
+            <div className="font-pixel text-sm text-[#f8fafc] mt-1 tabular-nums">{result.myKills} Kills</div>
+          </div>
+          <div className="bg-[#151b28] border border-[#f43f5e]/50 p-3">
+            <div className="text-[11px] text-[#fda4af] font-semibold truncate">{result.oppName}</div>
+            <div className="font-pixel text-sm text-[#f8fafc] mt-1 tabular-nums">{result.oppKills} Kills</div>
+          </div>
+        </div>
+
+        <div className="mt-2.5 grid grid-cols-3 gap-2 text-center">
+          <div className="bg-[#151b28] border border-[#283247] p-2">
+            <div className="text-[10px] text-[#94a3b8]">Time</div>
+            <div className="font-pixel text-xs sm:text-sm text-[#f8fafc] tabular-nums mt-0.5">
+              {formatTime(result.timeSeconds)}
+            </div>
+          </div>
+          <div className="bg-[#151b28] border border-[#283247] p-2">
+            <div className="text-[10px] text-[#94a3b8]">Score</div>
+            <div className="font-pixel text-xs sm:text-sm text-[#f8fafc] tabular-nums mt-0.5">
+              {result.score.toLocaleString()}
+            </div>
+          </div>
+          <div className="bg-[#151b28] border border-[#283247] p-2">
+            <div className="text-[10px] text-[#94a3b8]">Gold Earned</div>
+            <div className="font-pixel text-xs sm:text-sm text-[#fbbf24] tabular-nums mt-0.5">
+              +{result.goldEarned}
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={onRematch}
+            className="pixel-btn min-h-[46px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold px-6 py-2.5 cursor-pointer whitespace-nowrap"
+          >
+            <RotateCcw className="h-4 w-4" />
+            Rematch
+          </button>
+          <button
+            type="button"
+            onClick={onLeaveRoom}
+            className="pixel-btn min-h-[46px] bg-[#1e2638] text-[#e2e8f0] text-xs sm:text-sm font-semibold px-5 py-2.5 cursor-pointer whitespace-nowrap"
+          >
+            Back to Menu
+          </button>
         </div>
       </div>
     </div>

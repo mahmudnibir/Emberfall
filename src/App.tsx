@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   Coins,
   Flame,
+  LogOut,
   Map as MapIcon,
   Maximize2,
   Pause,
@@ -20,15 +22,31 @@ import {
   HeroSkinId,
   HudSnapshot,
   MetaProgression,
+  MultiplayerMode,
   MutatorFlags,
+  RoomLobbyState,
+  RoomSummary,
   TouchControlMode,
   TouchControlSize,
 } from './game/types';
 import { loadMeta } from './game/upgrades';
 import {
+  EndlessLeaderboardEntry,
+  fetchEndlessLeaderboard,
+  loadCloudSave,
+  mergeMetaProgress,
+  saveCloudMeta,
+  signInWithGoogle,
+  signOutAccount,
+  submitEndlessScore,
+  subscribeAuth,
+} from './firebase';
+import { fetchOpenRooms, MultiplayerClient } from './game/net';
+import {
   CampShrineOverlay,
   GameOverOverlay,
   LevelUpOverlay,
+  MpMatchOverOverlay,
   MysteryBoxOverlay,
   PauseOverlay,
   StageClearOverlay,
@@ -49,15 +67,102 @@ function formatTime(sec: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+function formatCloudError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (msg.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(msg) as { error?: string };
+      const inner = parsed.error ?? msg;
+      if (inner.toLowerCase().includes('permission') || inner.toLowerCase().includes('insufficient')) {
+        return 'Firestore permission denied — publish firestore.rules in your Firebase Console.';
+      }
+      return inner;
+    } catch {
+      return msg;
+    }
+  }
+  return msg;
+}
+
+function loadGuestName(): string {
+  try {
+    return localStorage.getItem('emberfall_guest_name') || 'Wanderer';
+  } catch {
+    return 'Wanderer';
+  }
+}
+
+function buildMetaSyncSig(m: MetaProgression): string {
+  return JSON.stringify([
+    m.gold,
+    m.bestScore,
+    m.bestFloor,
+    m.bestKills,
+    m.bestCombo,
+    m.bestTime,
+    m.totalRuns,
+    m.totalKills,
+    m.veteranBestFloor,
+    m.selectedClass,
+    m.selectedSkin,
+    m.unlockedSkins,
+    m.difficulty,
+    m.unlockedStage,
+    m.stageStars,
+    m.campRanks,
+    m.claimedAchievements,
+  ]);
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
+  const mpClientRef = useRef<MultiplayerClient | null>(null);
+  const authUserRef = useRef<User | null>(null);
+  const cloudReadyRef = useRef<boolean>(false);
+  const lastSavedSigRef = useRef<string>('');
+  const prevStateRef = useRef<string>('');
 
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [meta, setMeta] = useState<MetaProgression>(() => loadMeta());
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [isPortraitMobile, setIsPortraitMobile] = useState(false);
   const [rotateHintDismissed, setRotateHintDismissed] = useState(false);
+
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [cloudStatus, setCloudStatus] = useState<'local' | 'syncing' | 'synced' | 'error'>('local');
+  const [guestName, setGuestName] = useState<string>(() => loadGuestName());
+
+  const [leaderboard, setLeaderboard] = useState<EndlessLeaderboardEntry[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
+
+  const [mpConnected, setMpConnected] = useState(false);
+  const [mpRoom, setMpRoom] = useState<RoomLobbyState | null>(null);
+  const [mpPlayerId, setMpPlayerId] = useState('');
+  const [mpCountdown, setMpCountdown] = useState(0);
+  const [openRooms, setOpenRooms] = useState<RoomSummary[]>([]);
+  const [mpError, setMpError] = useState<string | null>(null);
+
+  const refreshLeaderboard = useCallback(async () => {
+    setLeaderboardLoading(true);
+    setLeaderboardError(null);
+    try {
+      const rows = await fetchEndlessLeaderboard(25);
+      setLeaderboard(rows);
+    } catch (err) {
+      setLeaderboardError(formatCloudError(err));
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  }, []);
+
+  const refreshRooms = useCallback(async () => {
+    const list = await fetchOpenRooms();
+    setOpenRooms(list);
+  }, []);
 
   useEffect(() => {
     const checkEnv = () => {
@@ -96,6 +201,9 @@ export default function App() {
       }
     });
     engineRef.current = engine;
+    if (mpClientRef.current) {
+      engine.setNetClient(mpClientRef.current);
+    }
     const initialMeta = engine.getMeta();
     setMeta({
       ...initialMeta,
@@ -113,6 +221,10 @@ export default function App() {
     window.addEventListener('orientationchange', onResize);
 
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        return;
+      }
       const k = e.key.toLowerCase();
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
         e.preventDefault();
@@ -184,6 +296,158 @@ export default function App() {
     };
   }, []);
 
+  // Initialize Multiplayer WebSocket client & connect callbacks to GameEngine
+  useEffect(() => {
+    const client = new MultiplayerClient();
+    mpClientRef.current = client;
+    engineRef.current?.setNetClient(client);
+
+    client.setCallbacks({
+      onConnectionChange: (ok) => setMpConnected(ok),
+      onRoomJoined: (playerId, _slot, room) => {
+        setMpPlayerId(playerId);
+        setMpRoom(room);
+        setMpError(null);
+        setMpCountdown(0);
+      },
+      onRoomState: (room) => {
+        setMpRoom(room);
+        if (room.status === 'waiting') {
+          setMpCountdown(0);
+        }
+      },
+      onCountdown: (seconds) => setMpCountdown(seconds),
+      onMatchStart: (room) => {
+        setMpRoom(room);
+        setMpCountdown(0);
+        setMpError(null);
+        engineRef.current?.startMultiplayerMatch(room, client.playerId);
+      },
+      onRemotePlayer: (player) => engineRef.current?.syncRemotePlayer(player),
+      onCombatEvent: (_fromId, ev) => engineRef.current?.applyRemoteCombatEvent(ev),
+      onHpSync: (matchTime, players) => engineRef.current?.applyMpHpSync(matchTime, players),
+      onPvpDamageTaken: (damage, knockX, knockY, isCrit) =>
+        engineRef.current?.applyPvpDamageTaken(damage, knockX, knockY, isCrit),
+      onCoopWorld: (world) => engineRef.current?.applyCoopWorld(world),
+      onCoopEnemyHit: (enemyId, damage, knockAngle, knockForce, isCrit) =>
+        engineRef.current?.applyCoopEnemyHit(enemyId, damage, knockAngle, knockForce, isCrit),
+      onCoopRevived: (hp) => engineRef.current?.applyCoopRevived(hp),
+      onMatchOver: (payload) => engineRef.current?.handleMpMatchOver(payload),
+      onError: (msg) => setMpError(msg),
+    });
+
+    void refreshRooms();
+
+    return () => {
+      client.disconnect();
+      mpClientRef.current = null;
+    };
+  }, [refreshRooms]);
+
+  // Subscribe to Firebase Auth state & synchronize Cloud Save
+  useEffect(() => {
+    const unsub = subscribeAuth(async (user) => {
+      authUserRef.current = user;
+      setAuthUser(user);
+      cloudReadyRef.current = false;
+
+      if (!user) {
+        setCloudStatus('local');
+        return;
+      }
+
+      setAuthError(null);
+      setCloudStatus('syncing');
+      try {
+        const cloudMeta = await loadCloudSave(user.uid);
+        const currentLocal = engineRef.current?.getMeta() ?? loadMeta();
+        if (cloudMeta) {
+          const merged = mergeMetaProgress(currentLocal, cloudMeta);
+          engineRef.current?.applyCloudMeta(merged);
+          lastSavedSigRef.current = buildMetaSyncSig(merged);
+          await saveCloudMeta(user.uid, user.displayName, merged);
+        } else {
+          lastSavedSigRef.current = buildMetaSyncSig(currentLocal);
+          await saveCloudMeta(user.uid, user.displayName, currentLocal);
+        }
+        cloudReadyRef.current = true;
+        setCloudStatus('synced');
+      } catch (err) {
+        setCloudStatus('error');
+        setAuthError(formatCloudError(err));
+      }
+      void refreshLeaderboard();
+    });
+
+    return () => unsub();
+  }, [refreshLeaderboard]);
+
+  // Auto-save MetaProgression changes to Firestore when signed in
+  useEffect(() => {
+    const user = authUserRef.current;
+    if (!user || !cloudReadyRef.current) return;
+    const sig = buildMetaSyncSig(meta);
+    if (sig === lastSavedSigRef.current) return;
+
+    const timer = window.setTimeout(async () => {
+      const currentUser = authUserRef.current;
+      if (!currentUser || !cloudReadyRef.current) return;
+      setCloudStatus('syncing');
+      try {
+        await saveCloudMeta(currentUser.uid, currentUser.displayName, meta);
+        lastSavedSigRef.current = sig;
+        setCloudStatus('synced');
+      } catch (err) {
+        setCloudStatus('error');
+        setAuthError(formatCloudError(err));
+      }
+    }, 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [meta]);
+
+  // Sync lobby profile if hero class/skin or player name changes while waiting in a room
+  useEffect(() => {
+    if (!mpRoom || mpRoom.status !== 'waiting') return;
+    const activeName = authUser?.displayName || guestName || 'Wanderer';
+    mpClientRef.current?.updateProfile({
+      name: activeName,
+      heroClass: meta.selectedClass,
+      heroSkin: meta.selectedSkin,
+    });
+  }, [mpRoom?.code, mpRoom?.status, authUser?.displayName, guestName, meta.selectedClass, meta.selectedSkin]);
+
+  // Auto-submit Endless Tower run to global Firestore leaderboard on GAME_OVER
+  useEffect(() => {
+    const curState = hud?.state ?? '';
+    const prevState = prevStateRef.current;
+    prevStateRef.current = curState;
+
+    if (
+      curState === 'GAME_OVER' &&
+      prevState !== 'GAME_OVER' &&
+      hud &&
+      hud.gameMode === 'endless' &&
+      hud.score > 0 &&
+      authUserRef.current
+    ) {
+      const user = authUserRef.current;
+      void submitEndlessScore(user.uid, user.displayName, {
+        heroClass: hud.heroClass,
+        heroSkin: hud.heroSkin,
+        difficulty: hud.difficulty,
+        floor: hud.floor,
+        score: hud.score,
+        kills: hud.kills,
+        timeSeconds: hud.timeSeconds,
+      })
+        .then(() => refreshLeaderboard())
+        .catch((err) => {
+          setLeaderboardError(formatCloudError(err));
+        });
+    }
+  }, [hud, refreshLeaderboard]);
+
   const handleRequestLandscapeFullscreen = () => {
     try {
       const docEl = document.documentElement as HTMLElement & {
@@ -232,6 +496,85 @@ export default function App() {
   const handleOpenPendingDraft = () => engineRef.current?.openPendingDraft();
   const handleSelectMystery = (idx: number) => engineRef.current?.selectMysteryChoice(idx);
   const handleReroll = () => engineRef.current?.rerollUpgrades();
+
+  const handleChangeGuestName = (name: string) => {
+    setGuestName(name);
+    try {
+      localStorage.setItem('emberfall_guest_name', name);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthError(null);
+      } else if (code === 'auth/unauthorized-domain') {
+        setAuthError('Authorize this domain in Firebase Console -> Authentication -> Settings -> Authorized domains.');
+      } else {
+        setAuthError(formatCloudError(err));
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAuthError(null);
+    try {
+      await signOutAccount();
+    } catch (err) {
+      setAuthError(formatCloudError(err));
+    }
+  };
+
+  const activePlayerName = (authUser?.displayName || guestName || 'Wanderer').trim() || 'Wanderer';
+
+  const handleCreateRoom = (mode: MultiplayerMode, mapTheme: number, isPublic: boolean) => {
+    setMpError(null);
+    void mpClientRef.current?.createRoom({
+      name: activePlayerName,
+      heroClass: meta.selectedClass,
+      heroSkin: meta.selectedSkin,
+      mode,
+      mapTheme,
+      isPublic,
+    });
+  };
+
+  const handleJoinRoom = (code: string) => {
+    setMpError(null);
+    void mpClientRef.current?.joinRoom({
+      code,
+      name: activePlayerName,
+      heroClass: meta.selectedClass,
+      heroSkin: meta.selectedSkin,
+    });
+  };
+
+  const handleLeaveRoom = () => {
+    mpClientRef.current?.leaveRoom();
+    setMpRoom(null);
+    setMpCountdown(0);
+    setMpError(null);
+    if (engineRef.current && engineRef.current.getState() !== 'TITLE_MENU') {
+      engineRef.current.returnToTitle();
+    }
+    void refreshRooms();
+  };
+
+  const handleToggleReady = () => mpClientRef.current?.toggleReady();
+  const handleStartMpMatch = () => mpClientRef.current?.startMatch();
+  const handleRematch = () => {
+    setMpError(null);
+    mpClientRef.current?.requestRematch();
+  };
 
   const showActiveHud =
     hud && (hud.state === 'PLAYING' || hud.state === 'PAUSED' || hud.state === 'LEVEL_UP' || hud.state === 'MYSTERY_BOX');
@@ -330,18 +673,28 @@ export default function App() {
               )}
             </div>
 
-            {/* Center: Stage / Floor & Progress */}
-            <div className="flex flex-col items-center gap-0.5 sm:gap-1 bg-[#0e131e]/86 border border-[#2b3449] px-2.5 sm:px-4 py-1.5 sm:py-2 min-w-[120px] sm:min-w-[220px]">
+            {/* Center: Stage / Floor / Multiplayer Info */}
+            <div className="flex flex-col items-center gap-0.5 sm:gap-1 bg-[#0e131e]/86 border border-[#2b3449] px-2.5 sm:px-4 py-1.5 sm:py-2 min-w-[130px] sm:min-w-[230px]">
               <div className="flex items-center gap-1.5 text-[10px] sm:text-xs font-pixel whitespace-nowrap">
-                <span className="text-[#fbbf24]">
-                  {hud.gameMode === 'campaign' ? `Stage ${hud.stageNumber}` : `Floor ${hud.floor}`}
+                <span className={hud.gameMode === 'duel_1v1' ? 'text-[#f43f5e]' : 'text-[#fbbf24]'}>
+                  {hud.gameMode === 'duel_1v1'
+                    ? `1v1 Duel · ${formatTime(Math.max(0, 180 - hud.timeSeconds))}`
+                    : hud.gameMode === 'coop'
+                    ? `2P Co-op · F${hud.floor}`
+                    : hud.gameMode === 'campaign'
+                    ? `Stage ${hud.stageNumber}`
+                    : `Floor ${hud.floor}`}
                 </span>
-                <span className="hidden md:inline text-[#475569]" aria-hidden="true">·</span>
-                <span className="hidden md:inline text-[#e2e8f0] font-sans font-semibold truncate max-w-[160px]">
-                  {hud.gameMode === 'campaign' ? hud.stageName : hud.floorName}
-                </span>
+                {hud.gameMode !== 'duel_1v1' && (
+                  <>
+                    <span className="hidden md:inline text-[#475569]" aria-hidden="true">·</span>
+                    <span className="hidden md:inline text-[#e2e8f0] font-sans font-semibold truncate max-w-[160px]">
+                      {hud.gameMode === 'campaign' ? hud.stageName : hud.floorName}
+                    </span>
+                  </>
+                )}
               </div>
-              {hud.altarPhase === 'charging' && (
+              {hud.gameMode !== 'duel_1v1' && hud.altarPhase === 'charging' && (
                 <div className="w-full h-1.5 bg-[#1f2636] mt-0.5 overflow-hidden">
                   <div
                     className="h-full bg-[#f59e0b] transition-[width] duration-150"
@@ -349,15 +702,15 @@ export default function App() {
                   />
                 </div>
               )}
-              {hud.altarPhase === 'portal' && (
+              {hud.gameMode !== 'duel_1v1' && hud.altarPhase === 'portal' && (
                 <div className="text-[10px] font-pixel text-[#fde047] whitespace-nowrap">▲ Stairs Open</div>
               )}
-              {hud.altarPhase === 'boss' && (
+              {hud.gameMode !== 'duel_1v1' && hud.altarPhase === 'boss' && (
                 <div className="text-[10px] font-pixel text-[#fb7185] whitespace-nowrap">Warden Active</div>
               )}
             </div>
 
-            {/* Right: Counters, Fullscreen, Minimap, Mute, Pause (44px tap targets on touch!) */}
+            {/* Right: Counters, Fullscreen, Minimap, Mute, Pause/Leave */}
             <div className="pointer-events-auto flex items-center gap-1 bg-[#0e131e]/86 border border-[#2b3449] px-1.5 sm:px-2.5 py-1">
               <div className="hidden lg:flex items-center gap-3 text-xs tabular-nums mr-1.5">
                 <span className="inline-flex items-center gap-1 text-[#fbbf24]">
@@ -396,16 +749,54 @@ export default function App() {
               >
                 {hud.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
-              <button
-                type="button"
-                onClick={handleTogglePause}
-                aria-label="Pause game"
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#cbd5e1] hover:text-[#fbbf24] cursor-pointer"
-              >
-                <Pause className="h-4 w-4" />
-              </button>
+              {hud.gameMode === 'duel_1v1' || hud.gameMode === 'coop' ? (
+                <button
+                  type="button"
+                  onClick={handleLeaveRoom}
+                  aria-label="Leave multiplayer match"
+                  title="Leave match"
+                  className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#fda4af] hover:text-[#f43f5e] cursor-pointer"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleTogglePause}
+                  aria-label="Pause game"
+                  className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#cbd5e1] hover:text-[#fbbf24] cursor-pointer"
+                >
+                  <Pause className="h-4 w-4" />
+                </button>
+              )}
             </div>
           </div>
+
+          {/* 1v1 Opponent / Co-op Teammate HP Bar */}
+          {(hud.gameMode === 'duel_1v1' || hud.gameMode === 'coop') && hud.oppName && hud.oppMaxHp > 0 && (
+            <div
+              className={`mx-auto w-full max-w-xs bg-[#0e131e]/90 border-2 px-3 py-1 ${
+                hud.gameMode === 'duel_1v1' ? 'border-[#f43f5e]/80' : 'border-[#38bdf8]/80'
+              }`}
+            >
+              <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-pixel tabular-nums mb-0.5">
+                <span className={hud.gameMode === 'duel_1v1' ? 'text-[#fda4af]' : 'text-[#7dd3fc]'}>
+                  {hud.gameMode === 'duel_1v1' ? `VS ${hud.oppName}` : `Ally · ${hud.oppName}`}
+                </span>
+                <span className="text-[#f8fafc]">
+                  {Math.max(0, hud.oppHp)}/{hud.oppMaxHp}
+                </span>
+              </div>
+              <div className="h-1.5 w-full bg-[#1a2232]">
+                <div
+                  className={`h-full transition-[width] duration-100 ${
+                    hud.gameMode === 'duel_1v1' ? 'bg-[#f43f5e]' : 'bg-[#38bdf8]'
+                  }`}
+                  style={{ width: `${Math.max(0, Math.min(100, (hud.oppHp / hud.oppMaxHp) * 100))}%` }}
+                />
+              </div>
+            </div>
+          )}
 
           {/* Boss Health Bar when Warden is active */}
           {hud.bossName && hud.bossMaxHp > 0 && (
@@ -653,6 +1044,34 @@ export default function App() {
       {hud?.state === 'TITLE_MENU' && (
         <TitleOverlay
           meta={meta}
+          authUser={
+            authUser
+              ? { uid: authUser.uid, displayName: authUser.displayName, email: authUser.email }
+              : null
+          }
+          authLoading={authLoading}
+          authError={authError}
+          cloudStatus={cloudStatus}
+          guestName={guestName}
+          onChangeGuestName={handleChangeGuestName}
+          onGoogleSignIn={handleGoogleSignIn}
+          onSignOut={handleSignOut}
+          leaderboard={leaderboard}
+          leaderboardLoading={leaderboardLoading}
+          leaderboardError={leaderboardError}
+          onRefreshLeaderboard={refreshLeaderboard}
+          mpConnected={mpConnected}
+          mpRoom={mpRoom}
+          mpPlayerId={mpPlayerId}
+          mpCountdown={mpCountdown}
+          openRooms={openRooms}
+          mpError={mpError}
+          onRefreshRooms={refreshRooms}
+          onCreateRoom={handleCreateRoom}
+          onJoinRoom={handleJoinRoom}
+          onLeaveRoom={handleLeaveRoom}
+          onToggleReady={handleToggleReady}
+          onStartMpMatch={handleStartMpMatch}
           onSelectClass={handleSelectClass}
           onSelectSkin={handleSelectSkin}
           onBuySkin={handleBuySkin}
@@ -730,6 +1149,20 @@ export default function App() {
           onOpenCamp={handleOpenCamp}
           onTitle={handleReturnTitle}
         />
+      )}
+
+      {hud?.state === 'MP_MATCH_OVER' && hud.mpMatchResult && (
+        <MpMatchOverOverlay
+          result={hud.mpMatchResult}
+          onRematch={handleRematch}
+          onLeaveRoom={handleLeaveRoom}
+        />
+      )}
+
+      {hud?.state === 'MP_MATCH_OVER' && mpCountdown > 0 && (
+        <div className="fixed top-6 left-1/2 -translate-x-1/2 z-40 bg-[#271f0e] border-2 border-[#fbbf24] px-4 py-2 font-pixel text-xs sm:text-sm text-[#fde047] shadow-lg">
+          Rematch starting in {mpCountdown}...
+        </div>
       )}
     </div>
   );

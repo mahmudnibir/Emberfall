@@ -1,0 +1,99 @@
+{
+  "entities": {
+    "PlayerSave": {
+      "title": "PlayerSave",
+      "description": "Cloud-synced progression save for a signed-in Emberfall player.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "meta": {
+          "type": "object",
+          "description": "Serialized MetaProgression state (gold, unlocked stages, stars, camp upgrades, skins)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "displayName", "meta", "updatedAt"]
+    },
+    "EndlessEntry": {
+      "title": "EndlessEntry",
+      "description": "Public personal-best Endless Tower record on the global leaderboard (no PII).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "heroClass": {
+          "type": "string",
+          "enum": ["vanguard", "arcanist", "ranger", "shadowblade", "paladin", "pyromancer"]
+        },
+        "heroSkin": {
+          "type": "string",
+          "enum": ["classic", "ember", "frost", "royal"]
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["normal", "veteran", "nightmare", "torment", "abyssal"]
+        },
+        "floor": {
+          "type": "integer"
+        },
+        "score": {
+          "type": "integer"
+        },
+        "kills": {
+          "type": "integer"
+        },
+        "timeSeconds": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "heroClass",
+        "heroSkin",
+        "difficulty",
+        "floor",
+        "score",
+        "kills",
+        "timeSeconds",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/players/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerSave" },
+      "description": "Private player progression cloud save."
+    },
+    "/leaderboard_endless/{userId}": {
+      "schema": { "$ref": "#/entities/EndlessEntry" },
+      "description": "Public Endless Tower leaderboard personal best per player."
+    }
+  }
+}

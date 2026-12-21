@@ -6,9 +6,11 @@ export type GameState =
   | 'PAUSED'
   | 'CAMP_SHRINE'
   | 'STAGE_CLEAR'
-  | 'GAME_OVER';
+  | 'GAME_OVER'
+  | 'MP_MATCH_OVER';
 
-export type GameMode = 'campaign' | 'endless';
+export type GameMode = 'campaign' | 'endless' | 'duel_1v1' | 'coop';
+export type MultiplayerMode = 'duel_1v1' | 'coop';
 export type TouchControlMode = 'joystick' | 'dpad';
 export type TouchControlSize = 'compact' | 'large';
 
@@ -266,6 +268,147 @@ export interface HudSnapshot {
   muted: boolean;
   showMinimap: boolean;
   lastRunCause: string;
+  mpMatchResult: MultiplayerMatchResult | null;
+  oppName: string | null;
+  oppHp: number;
+  oppMaxHp: number;
+  mpCountdown: number;
+}
+
+export interface RoomPlayerInfo {
+  id: string;
+  slot: 0 | 1;
+  name: string;
+  heroClass: HeroClassId;
+  heroSkin: HeroSkinId;
+  ready: boolean;
+  hp: number;
+  maxHp: number;
+  kills: number;
+  score: number;
+  alive: boolean;
+}
+
+export interface RoomSummary {
+  code: string;
+  mode: MultiplayerMode;
+  hostName: string;
+  mapTheme: number;
+  playerCount: number;
+  status: 'waiting' | 'countdown' | 'playing';
+}
+
+export interface RoomLobbyState {
+  code: string;
+  mode: MultiplayerMode;
+  mapTheme: number;
+  isPublic: boolean;
+  hostId: string;
+  status: 'waiting' | 'countdown' | 'playing' | 'ended';
+  countdown: number;
+  players: RoomPlayerInfo[];
+  winnerId: string | null;
+  winnerName: string | null;
+  reason: string | null;
+}
+
+export interface RemotePlayerSync {
+  id: string;
+  slot: 0 | 1;
+  name: string;
+  heroClass: HeroClassId;
+  heroSkin: HeroSkinId;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  aimAngle: number;
+  animState: AnimState;
+  animTime: number;
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+}
+
+export interface MultiplayerMatchResult {
+  mode: MultiplayerMode;
+  won: boolean;
+  winnerName: string;
+  myName: string;
+  myKills: number;
+  oppName: string;
+  oppKills: number;
+  score: number;
+  goldEarned: number;
+  timeSeconds: number;
+  reason: string;
+}
+
+export type CombatSyncEvent =
+  | {
+      kind: 'slash';
+      x: number;
+      y: number;
+      angle: number;
+      arc: number;
+      radius: number;
+      color: string;
+      coreColor: string;
+      heavy: boolean;
+    }
+  | {
+      kind: 'proj';
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      radius: number;
+      damage: number;
+      color: string;
+      coreColor: string;
+      projKind: ProjectileEntity['kind'];
+      isCrit: boolean;
+      angle: number;
+      pierce: number;
+    }
+  | {
+      kind: 'ring';
+      x: number;
+      y: number;
+      maxRadius: number;
+      color: string;
+      lineWidth: number;
+    }
+  | {
+      kind: 'lightning';
+      points: Vec2[];
+      color: string;
+    };
+
+export interface CoopEnemySync {
+  id: number;
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  facing: 1 | -1;
+  hurtTimer: number;
+  telegraphType: EnemyEntity['telegraphType'];
+}
+
+export interface CoopWorldSync {
+  floor: number;
+  themeFloor: number;
+  floorProgress: number;
+  altarPhase: 'charging' | 'boss' | 'portal';
+  bossName: string | null;
+  bossHp: number;
+  bossMaxHp: number;
+  kills: number;
+  score: number;
+  enemies: CoopEnemySync[];
 }
 
 export interface Vec2 {

@@ -1,0 +1,105 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidHeroClass(val) {
+      return val in ['vanguard', 'arcanist', 'ranger', 'shadowblade', 'paladin', 'pyromancer'];
+    }
+
+    function isValidHeroSkin(val) {
+      return val in ['classic', 'ember', 'frost', 'royal'];
+    }
+
+    function isValidDifficulty(val) {
+      return val in ['normal', 'veteran', 'nightmare', 'torment', 'abyssal'];
+    }
+
+    function isValidPlayerSave(data, userId) {
+      return data.keys().hasAll(['userId', 'displayName', 'meta', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'meta', 'updatedAt'])
+        && data.userId == userId
+        && isValidId(data.userId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.meta is map
+        && data.meta.gold is int && data.meta.gold >= 0 && data.meta.gold <= 50000000
+        && data.meta.bestScore is int && data.meta.bestScore >= 0 && data.meta.bestScore <= 50000000
+        && data.meta.bestFloor is int && data.meta.bestFloor >= 1 && data.meta.bestFloor <= 9999
+        && data.meta.unlockedStage is int && data.meta.unlockedStage >= 1 && data.meta.unlockedStage <= 18
+        && data.updatedAt == request.time;
+    }
+
+    function isValidEndlessEntry(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'displayName', 'heroClass', 'heroSkin', 'difficulty',
+        'floor', 'score', 'kills', 'timeSeconds', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+        'userId', 'displayName', 'heroClass', 'heroSkin', 'difficulty',
+        'floor', 'score', 'kills', 'timeSeconds', 'updatedAt'
+      ])
+        && data.userId == userId
+        && isValidId(data.userId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && isValidHeroClass(data.heroClass)
+        && isValidHeroSkin(data.heroSkin)
+        && isValidDifficulty(data.difficulty)
+        && data.floor is int && data.floor >= 1 && data.floor <= 9999
+        && data.score is int && data.score >= 0 && data.score <= 50000000
+        && data.kills is int && data.kills >= 0 && data.kills <= 1000000
+        && data.timeSeconds is int && data.timeSeconds >= 0 && data.timeSeconds <= 86400
+        && data.updatedAt == request.time;
+    }
+
+    // Startup connectivity probe
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Private cloud progression saves (strictly owner-only)
+    match /players/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidPlayerSave(incoming(), userId);
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidPlayerSave(incoming(), userId)
+        && incoming().userId == existing().userId;
+      allow delete: if false;
+    }
+
+    // Public Endless Tower Leaderboard (no PII stored)
+    match /leaderboard_endless/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if true;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidEndlessEntry(incoming(), userId);
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidEndlessEntry(incoming(), userId)
+        && incoming().userId == existing().userId
+        && (incoming().score >= existing().score || incoming().floor > existing().floor);
+      allow delete: if false;
+    }
+  }
+}
