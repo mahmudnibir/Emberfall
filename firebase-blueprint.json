@@ -84,6 +84,53 @@
         "timeSeconds",
         "updatedAt"
       ]
+    },
+    "MpRoom": {
+      "title": "MpRoom",
+      "description": "Serverless multiplayer room lobby and WebRTC signaling state.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 8, "pattern": "^[A-Z0-9]+$" },
+        "mode": { "type": "string", "enum": ["duel_1v1", "coop"] },
+        "mapTheme": { "type": "integer" },
+        "isPublic": { "type": "boolean" },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "guestUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["waiting", "countdown", "playing", "ended"] },
+        "countdown": { "type": "integer" },
+        "seed": { "type": "integer" },
+        "winnerId": { "type": "string", "maxLength": 128 },
+        "winnerName": { "type": "string", "maxLength": 40 },
+        "reason": { "type": "string", "maxLength": 140 },
+        "player0": { "type": "object" },
+        "player1": { "type": "object" },
+        "offerSdp": { "type": "string", "maxLength": 16000 },
+        "answerSdp": { "type": "string", "maxLength": 16000 },
+        "hostIce": { "type": "array" },
+        "guestIce": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code",
+        "mode",
+        "mapTheme",
+        "isPublic",
+        "hostUid",
+        "guestUid",
+        "status",
+        "countdown",
+        "seed",
+        "winnerId",
+        "winnerName",
+        "reason",
+        "player0",
+        "player1",
+        "offerSdp",
+        "answerSdp",
+        "hostIce",
+        "guestIce",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -94,6 +141,10 @@
     "/leaderboard_endless/{userId}": {
       "schema": { "$ref": "#/entities/EndlessEntry" },
       "description": "Public Endless Tower leaderboard personal best per player."
+    },
+    "/mp_rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/MpRoom" },
+      "description": "Online 1v1 & Co-op matchmaking lobby and WebRTC signaling state."
     }
   }
 }

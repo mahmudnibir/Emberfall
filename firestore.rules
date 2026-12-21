@@ -74,6 +74,66 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 8 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isValidMpPlayer(p, expectedSlot) {
+      return p is map
+        && p.keys().hasAll(['id', 'slot', 'name', 'heroClass', 'heroSkin', 'ready', 'hp', 'maxHp', 'kills', 'score', 'alive'])
+        && p.keys().hasOnly(['id', 'slot', 'name', 'heroClass', 'heroSkin', 'ready', 'hp', 'maxHp', 'kills', 'score', 'alive'])
+        && isValidId(p.id)
+        && p.slot == expectedSlot
+        && p.name is string && p.name.size() >= 1 && p.name.size() <= 30
+        && isValidHeroClass(p.heroClass)
+        && isValidHeroSkin(p.heroSkin)
+        && p.ready is bool
+        && p.hp is int && p.hp >= 0 && p.hp <= 2000
+        && p.maxHp is int && p.maxHp >= 1 && p.maxHp <= 2000
+        && p.kills is int && p.kills >= 0 && p.kills <= 100000
+        && p.score is int && p.score >= 0 && p.score <= 50000000
+        && p.alive is bool;
+    }
+
+    function isValidIceList(arr) {
+      return arr is list
+        && arr.size() <= 24
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 512));
+    }
+
+    function isValidMpRoom(data, roomCode) {
+      return data.keys().hasAll([
+        'code', 'mode', 'mapTheme', 'isPublic', 'hostUid', 'guestUid',
+        'status', 'countdown', 'seed', 'winnerId', 'winnerName', 'reason',
+        'player0', 'player1', 'offerSdp', 'answerSdp', 'hostIce', 'guestIce', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+        'code', 'mode', 'mapTheme', 'isPublic', 'hostUid', 'guestUid',
+        'status', 'countdown', 'seed', 'winnerId', 'winnerName', 'reason',
+        'player0', 'player1', 'offerSdp', 'answerSdp', 'hostIce', 'guestIce', 'updatedAt'
+      ])
+        && data.code == roomCode
+        && isValidRoomCode(data.code)
+        && data.mode in ['duel_1v1', 'coop']
+        && data.mapTheme is int && data.mapTheme >= 1 && data.mapTheme <= 8
+        && data.isPublic is bool
+        && isValidId(data.hostUid)
+        && (data.guestUid == '' || isValidId(data.guestUid))
+        && data.status in ['waiting', 'countdown', 'playing', 'ended']
+        && data.countdown is int && data.countdown >= 0 && data.countdown <= 5
+        && data.seed is int && data.seed >= 1 && data.seed <= 9999999
+        && data.winnerId is string && data.winnerId.size() <= 128
+        && data.winnerName is string && data.winnerName.size() <= 40
+        && data.reason is string && data.reason.size() <= 140
+        && isValidMpPlayer(data.player0, 0)
+        && (data.player1 == null || (data.guestUid != '' && isValidMpPlayer(data.player1, 1)))
+        && data.offerSdp is string && data.offerSdp.size() <= 16000
+        && data.answerSdp is string && data.answerSdp.size() <= 16000
+        && isValidIceList(data.hostIce)
+        && isValidIceList(data.guestIce)
+        && data.updatedAt == request.time;
+    }
+
     // Startup connectivity probe
     match /test/connection {
       allow get: if true;
@@ -100,6 +160,54 @@ service cloud.firestore {
         && incoming().userId == existing().userId
         && (incoming().score >= existing().score || incoming().floor > existing().floor);
       allow delete: if false;
+    }
+
+    // Multiplayer 1v1 & Co-op Rooms + WebRTC Signaling (signed-in players only, zero PII)
+    match /mp_rooms/{roomCode} {
+      allow get: if isValidRoomCode(roomCode) && isSignedIn() && (
+        resource == null ||
+        existing().hostUid == request.auth.uid ||
+        existing().guestUid == request.auth.uid ||
+        (existing().guestUid == '' && existing().status == 'waiting')
+      );
+      allow list: if isSignedIn() && existing().isPublic == true;
+      allow create: if isValidRoomCode(roomCode) && isSignedIn()
+        && incoming().hostUid == request.auth.uid
+        && incoming().guestUid == ''
+        && incoming().player1 == null
+        && incoming().status == 'waiting'
+        && isValidMpRoom(incoming(), roomCode);
+      allow update: if isValidRoomCode(roomCode) && isSignedIn()
+        && isValidMpRoom(incoming(), roomCode)
+        && incoming().code == existing().code
+        && incoming().mode == existing().mode
+        && incoming().hostUid == existing().hostUid
+        && (
+          (existing().hostUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'countdown', 'seed', 'winnerId', 'winnerName', 'reason',
+              'player0', 'offerSdp', 'hostIce', 'updatedAt'
+            ]))
+          ||
+          (existing().guestUid == '' && existing().status == 'waiting'
+            && incoming().guestUid == request.auth.uid
+            && incoming().player1 != null
+            && incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'player1', 'updatedAt']))
+          ||
+          (existing().guestUid == request.auth.uid
+            && incoming().guestUid == existing().guestUid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['player1', 'answerSdp', 'guestIce', 'updatedAt']))
+          ||
+          (existing().guestUid == request.auth.uid
+            && incoming().guestUid == ''
+            && incoming().player1 == null
+            && incoming().answerSdp == ''
+            && incoming().guestIce.size() == 0
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'guestUid', 'player1', 'answerSdp', 'guestIce', 'updatedAt'
+            ]))
+        );
+      allow delete: if isValidRoomCode(roomCode) && isSignedIn() && existing().hostUid == request.auth.uid;
     }
   }
 }

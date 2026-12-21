@@ -10,18 +10,32 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
   getDocs,
   getFirestore,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
+  updateDoc,
+  where,
 } from 'firebase/firestore';
-import { DifficultyId, HeroClassId, HeroSkinId, MetaProgression } from './game/types';
+import {
+  DifficultyId,
+  HeroClassId,
+  HeroSkinId,
+  MetaProgression,
+  MultiplayerMode,
+  RoomLobbyState,
+  RoomPlayerInfo,
+  RoomSummary,
+} from './game/types';
 import { defaultMeta } from './game/upgrades';
 
 const firebaseConfig = {
@@ -280,5 +294,313 @@ export async function submitEndlessScore(
     return true;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+// ---------- Serverless Cloud P2P Multiplayer Rooms (Firestore Signaling) ----------
+
+const MP_HERO_BASE_HP: Record<HeroClassId, number> = {
+  vanguard: 135,
+  arcanist: 96,
+  ranger: 108,
+  shadowblade: 104,
+  paladin: 158,
+  pyromancer: 98,
+};
+
+export function computeMpMatchHp(hero: HeroClassId, mode: MultiplayerMode): number {
+  const base = MP_HERO_BASE_HP[hero] ?? 120;
+  return mode === 'duel_1v1' ? Math.round(base * 2.6) : Math.round(base * 1.15);
+}
+
+export interface MpRoomDoc {
+  code: string;
+  mode: MultiplayerMode;
+  mapTheme: number;
+  isPublic: boolean;
+  hostUid: string;
+  guestUid: string;
+  status: 'waiting' | 'countdown' | 'playing' | 'ended';
+  countdown: number;
+  seed: number;
+  winnerId: string;
+  winnerName: string;
+  reason: string;
+  player0: RoomPlayerInfo;
+  player1: RoomPlayerInfo | null;
+  offerSdp: string;
+  answerSdp: string;
+  hostIce: string[];
+  guestIce: string[];
+  updatedAt?: Timestamp | unknown;
+}
+
+function cleanMpPlayerName(raw: string): string {
+  const trimmed = (raw || 'Citadel Hero').trim().replace(/\s+/g, ' ').slice(0, 30);
+  return trimmed || 'Citadel Hero';
+}
+
+export function mpDocToLobbyState(d: MpRoomDoc): RoomLobbyState {
+  const players: RoomPlayerInfo[] = [d.player0];
+  if (d.player1) players.push(d.player1);
+  return {
+    code: d.code,
+    mode: d.mode,
+    mapTheme: d.mapTheme,
+    isPublic: d.isPublic,
+    hostId: d.player0.id,
+    status: d.status,
+    countdown: d.countdown,
+    players,
+    winnerId: d.winnerId || null,
+    winnerName: d.winnerName || null,
+    reason: d.reason || null,
+  };
+}
+
+function genMpRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 5; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
+
+export async function createMpRoomDoc(opts: {
+  playerId: string;
+  name: string;
+  heroClass: HeroClassId;
+  heroSkin: HeroSkinId;
+  mode: MultiplayerMode;
+  mapTheme: number;
+  isPublic: boolean;
+}): Promise<MpRoomDoc> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Google Sign-In required to host online rooms.');
+
+  const maxHp = computeMpMatchHp(opts.heroClass, opts.mode);
+  const player0: RoomPlayerInfo = {
+    id: opts.playerId,
+    slot: 0,
+    name: cleanMpPlayerName(opts.name),
+    heroClass: opts.heroClass,
+    heroSkin: opts.heroSkin,
+    ready: true,
+    hp: maxHp,
+    maxHp,
+    kills: 0,
+    score: 0,
+    alive: true,
+  };
+
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const code = genMpRoomCode();
+    const path = `mp_rooms/${code}`;
+    try {
+      const existingSnap = await getDoc(doc(db, 'mp_rooms', code));
+      if (existingSnap.exists()) continue;
+
+      const roomDoc: Omit<MpRoomDoc, 'updatedAt'> & { updatedAt: ReturnType<typeof serverTimestamp> } = {
+        code,
+        mode: opts.mode,
+        mapTheme: Math.max(1, Math.min(8, Math.floor(opts.mapTheme || 1))),
+        isPublic: opts.isPublic,
+        hostUid: uid,
+        guestUid: '',
+        status: 'waiting',
+        countdown: 0,
+        seed: Math.floor(1 + Math.random() * 999999),
+        winnerId: '',
+        winnerName: '',
+        reason: '',
+        player0,
+        player1: null,
+        offerSdp: '',
+        answerSdp: '',
+        hostIce: [],
+        guestIce: [],
+        updatedAt: serverTimestamp(),
+      };
+
+      await setDoc(doc(db, 'mp_rooms', code), roomDoc);
+      return { ...roomDoc, updatedAt: null };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+  throw new Error('Could not allocate a unique room code. Please try again.');
+}
+
+export async function joinMpRoomDoc(opts: {
+  code: string;
+  playerId: string;
+  name: string;
+  heroClass: HeroClassId;
+  heroSkin: HeroSkinId;
+}): Promise<MpRoomDoc> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Google Sign-In required to join online rooms.');
+
+  const code = opts.code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const path = `mp_rooms/${code}`;
+  if (code.length < 4 || code.length > 8) {
+    throw new Error(`Invalid room code "${opts.code}".`);
+  }
+
+  let snap;
+  try {
+    snap = await getDoc(doc(db, 'mp_rooms', code));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+
+  if (!snap.exists()) {
+    throw new Error(`Room "${code}" not found.`);
+  }
+
+  const data = snap.data() as MpRoomDoc;
+  if (data.guestUid && data.player1) {
+    throw new Error(`Room ${code} is already full.`);
+  }
+  if (data.status !== 'waiting') {
+    throw new Error(`Match already in progress in ${code}.`);
+  }
+
+  const maxHp = computeMpMatchHp(opts.heroClass, data.mode);
+  const player1: RoomPlayerInfo = {
+    id: opts.playerId,
+    slot: 1,
+    name: cleanMpPlayerName(opts.name),
+    heroClass: opts.heroClass,
+    heroSkin: opts.heroSkin,
+    ready: true,
+    hp: maxHp,
+    maxHp,
+    kills: 0,
+    score: 0,
+    alive: true,
+  };
+
+  try {
+    await updateDoc(doc(db, 'mp_rooms', code), {
+      guestUid: uid,
+      player1,
+      updatedAt: serverTimestamp(),
+    });
+    return { ...data, guestUid: uid, player1 };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateMpRoomHost(
+  code: string,
+  patch: Partial<
+    Pick<
+      MpRoomDoc,
+      'status' | 'countdown' | 'seed' | 'winnerId' | 'winnerName' | 'reason' | 'player0' | 'offerSdp' | 'hostIce'
+    >
+  >
+): Promise<void> {
+  const path = `mp_rooms/${code}`;
+  try {
+    await updateDoc(doc(db, 'mp_rooms', code), {
+      ...patch,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateMpRoomGuest(
+  code: string,
+  patch: Partial<Pick<MpRoomDoc, 'player1' | 'answerSdp' | 'guestIce'>>
+): Promise<void> {
+  const path = `mp_rooms/${code}`;
+  try {
+    await updateDoc(doc(db, 'mp_rooms', code), {
+      ...patch,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function leaveMpRoomAsGuest(code: string): Promise<void> {
+  const path = `mp_rooms/${code}`;
+  try {
+    await updateDoc(doc(db, 'mp_rooms', code), {
+      guestUid: '',
+      player1: null,
+      answerSdp: '',
+      guestIce: [],
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteMpRoomDoc(code: string): Promise<void> {
+  const path = `mp_rooms/${code}`;
+  try {
+    await deleteDoc(doc(db, 'mp_rooms', code));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeMpRoom(
+  code: string,
+  onData: (room: MpRoomDoc | null) => void,
+  onError: (err: unknown) => void
+): () => void {
+  const path = `mp_rooms/${code}`;
+  return onSnapshot(
+    doc(db, 'mp_rooms', code),
+    (snap) => {
+      onData(snap.exists() ? (snap.data() as MpRoomDoc) : null);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function listPublicMpRooms(): Promise<RoomSummary[]> {
+  if (!auth.currentUser) return [];
+  const path = 'mp_rooms';
+  try {
+    const q = query(collection(db, path), where('isPublic', '==', true), limit(20));
+    const snap = await getDocs(q);
+    const now = Date.now();
+    const summaries: RoomSummary[] = [];
+    for (const d of snap.docs) {
+      const data = d.data() as MpRoomDoc;
+      if (data.status !== 'waiting' || data.player1 !== null) continue;
+      const updatedMs =
+        data.updatedAt && typeof (data.updatedAt as Timestamp).toMillis === 'function'
+          ? (data.updatedAt as Timestamp).toMillis()
+          : now;
+      if (now - updatedMs > 20 * 60 * 1000) continue;
+      summaries.push({
+        code: data.code,
+        mode: data.mode,
+        hostName: data.player0?.name || 'Host',
+        mapTheme: data.mapTheme,
+        playerCount: 1,
+        status: 'waiting',
+      });
+    }
+    return summaries;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
   }
 }

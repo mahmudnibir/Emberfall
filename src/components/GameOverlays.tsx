@@ -60,6 +60,7 @@ import {
   HERO_SKINS,
 } from '../game/upgrades';
 import type { EndlessLeaderboardEntry } from '../firebase';
+import type { MultiplayerBackendKind } from '../game/net';
 import {
   PixelCoin,
   PixelShield,
@@ -118,6 +119,7 @@ interface TitleOverlayProps {
   leaderboardError: string | null;
   onRefreshLeaderboard: () => void;
   mpConnected: boolean;
+  mpBackend: MultiplayerBackendKind;
   mpRoom: RoomLobbyState | null;
   mpPlayerId: string;
   mpCountdown: number;
@@ -162,6 +164,7 @@ export function TitleOverlay({
   leaderboardError,
   onRefreshLeaderboard,
   mpConnected,
+  mpBackend,
   mpRoom,
   mpPlayerId,
   mpCountdown,
@@ -1131,7 +1134,14 @@ export function TitleOverlay({
                 {mpConnected ? (
                   <>
                     <Wifi className="h-4 w-4 text-[#4ade80]" />
-                    <span className="text-[#4ade80]">Arena Online</span>
+                    <span className="text-[#4ade80]">
+                      {mpBackend === 'cloud_p2p' ? 'Cloud P2P Online' : 'Arena Online'}
+                    </span>
+                  </>
+                ) : mpBackend === 'cloud_p2p' && !authUser ? (
+                  <>
+                    <WifiOff className="h-4 w-4 text-[#fbbf24]" />
+                    <span className="text-[#fbbf24]">Google Sign-In Needed</span>
                   </>
                 ) : (
                   <>
@@ -1141,6 +1151,23 @@ export function TitleOverlay({
                 )}
               </div>
             </div>
+
+            {mpBackend === 'cloud_p2p' && !authUser && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#141b2b] border border-[#38bdf8]/40 px-3.5 py-2.5 text-xs">
+                <span className="text-[#cbd5e1]">
+                  Sign in with Google to create or join live 1v1 &amp; Co-op rooms on this domain.
+                </span>
+                <button
+                  type="button"
+                  onClick={onGoogleSignIn}
+                  disabled={authLoading}
+                  className="pixel-btn min-h-[36px] inline-flex items-center gap-1.5 bg-[#38bdf8] text-[#082f49] font-semibold px-3 py-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  {authLoading ? 'Signing in...' : 'Google Sign-In'}
+                </button>
+              </div>
+            )}
 
             {mpError && (
               <div className="bg-[#2a131a] border border-[#f43f5e]/60 px-3.5 py-2 text-xs text-[#fecdd3]">

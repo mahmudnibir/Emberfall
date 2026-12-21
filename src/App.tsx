@@ -40,7 +40,7 @@ import {
   submitEndlessScore,
   subscribeAuth,
 } from './firebase';
-import { fetchOpenRooms, MultiplayerClient } from './game/net';
+import { fetchOpenRooms, MultiplayerBackendKind, MultiplayerClient } from './game/net';
 import {
   CampShrineOverlay,
   GameOverOverlay,
@@ -139,6 +139,7 @@ export default function App() {
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
 
   const [mpConnected, setMpConnected] = useState(false);
+  const [mpBackend, setMpBackend] = useState<MultiplayerBackendKind>('none');
   const [mpRoom, setMpRoom] = useState<RoomLobbyState | null>(null);
   const [mpPlayerId, setMpPlayerId] = useState('');
   const [mpCountdown, setMpCountdown] = useState(0);
@@ -288,7 +289,10 @@ export default function App() {
     engineRef.current?.setNetClient(client);
 
     client.setCallbacks({
-      onConnectionChange: (ok) => setMpConnected(ok),
+      onConnectionChange: (ok, backend) => {
+        setMpConnected(ok);
+        if (backend) setMpBackend(backend);
+      },
       onRoomJoined: (playerId, _slot, room) => {
         setMpPlayerId(playerId);
         setMpRoom(room);
@@ -297,7 +301,7 @@ export default function App() {
       },
       onRoomState: (room) => {
         setMpRoom(room);
-        if (room.status === 'waiting') {
+        if (!room || room.status === 'waiting') {
           setMpCountdown(0);
         }
       },
@@ -321,8 +325,10 @@ export default function App() {
       onError: (msg) => setMpError(msg),
     });
 
-    void client.connect();
-    void refreshRooms();
+    void client.connect().then(() => {
+      setMpBackend(client.backend);
+      void refreshRooms();
+    });
 
     return () => {
       client.disconnect();
@@ -336,6 +342,11 @@ export default function App() {
       authUserRef.current = user;
       setAuthUser(user);
       cloudReadyRef.current = false;
+      mpClientRef.current?.syncAuthState();
+      if (user) {
+        setMpError(null);
+        void refreshRooms();
+      }
 
       if (!user) {
         setCloudStatus('local');
@@ -1048,6 +1059,7 @@ export default function App() {
           leaderboardError={leaderboardError}
           onRefreshLeaderboard={refreshLeaderboard}
           mpConnected={mpConnected}
+          mpBackend={mpBackend}
           mpRoom={mpRoom}
           mpPlayerId={mpPlayerId}
           mpCountdown={mpCountdown}
