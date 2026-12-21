@@ -1,0 +1,6 @@
+{
+  "name": "Emberfall",
+  "description": "A replayable browser pixel action-RPG survivor and tower-climbing game featuring three animated hero classes, floor bosses, RPG upgrades, and permanent progression.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
