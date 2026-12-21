@@ -2,6 +2,7 @@ export type GameState =
   | 'TITLE_MENU'
   | 'PLAYING'
   | 'LEVEL_UP'
+  | 'MYSTERY_BOX'
   | 'PAUSED'
   | 'CAMP_SHRINE'
   | 'STAGE_CLEAR'
@@ -11,11 +12,14 @@ export type GameMode = 'campaign' | 'endless';
 export type TouchControlMode = 'joystick' | 'dpad';
 export type TouchControlSize = 'compact' | 'large';
 
+export type MapLayoutId = 'courtyard' | 'crossroads' | 'twin_halls' | 'ring_arena' | 'gauntlet';
+
 export interface StageDef {
   id: number;
   name: string;
   subtitle: string;
   themeFloor: number;
+  mapLayout: MapLayoutId;
   killGoal: number;
   parTimeSec: number;
   bonusGold: number;
@@ -23,11 +27,37 @@ export interface StageDef {
   dmgScale: number;
 }
 
-export type HeroClassId = 'vanguard' | 'arcanist' | 'ranger';
+export type HeroClassId =
+  | 'vanguard'
+  | 'arcanist'
+  | 'ranger'
+  | 'shadowblade'
+  | 'paladin'
+  | 'pyromancer';
+
+export type HeroSkinId = 'classic' | 'ember' | 'frost' | 'royal';
+
+export interface HeroSkinDef {
+  id: HeroSkinId;
+  name: string;
+  cost: number;
+  accent: string;
+  tagline: string;
+}
 
 export type AnimState = 'idle' | 'run' | 'attack' | 'dash' | 'hurt' | 'death';
 
-export type EnemyKind = 'slime' | 'skeleton' | 'bat' | 'imp' | 'knight' | 'warden';
+export type EnemyKind =
+  | 'slime'
+  | 'skeleton'
+  | 'bat'
+  | 'imp'
+  | 'knight'
+  | 'wraith'
+  | 'golem'
+  | 'necro'
+  | 'bomber'
+  | 'warden';
 
 export interface HeroClassDef {
   id: HeroClassId;
@@ -70,6 +100,14 @@ export interface UpgradeDef {
     | 'leech';
 }
 
+export interface MysteryChoice {
+  id: string;
+  title: string;
+  subtitle: string;
+  accent: string;
+  icon: 'sword' | 'heart' | 'bolt' | 'gold' | 'flame' | 'shield';
+}
+
 export interface CampUpgradeDef {
   id: 'vitality' | 'might' | 'haste' | 'greed' | 'ward' | 'mending';
   name: string;
@@ -80,7 +118,7 @@ export interface CampUpgradeDef {
   perRankLabel: string;
 }
 
-export type DifficultyId = 'normal' | 'veteran' | 'nightmare';
+export type DifficultyId = 'normal' | 'veteran' | 'nightmare' | 'torment' | 'abyssal';
 
 export interface DifficultyDef {
   id: DifficultyId;
@@ -89,7 +127,14 @@ export interface DifficultyDef {
   accent: string;
   enemyHpMult: number;
   enemyDmgMult: number;
+  spawnMult: number;
   rewardMult: number;
+}
+
+export interface MutatorFlags {
+  glassCannon: boolean;
+  swarmFrenzy: boolean;
+  turboArena: boolean;
 }
 
 export interface AchievementDef {
@@ -112,9 +157,13 @@ export interface MetaProgression {
   totalKills: number;
   veteranBestFloor: number;
   selectedClass: HeroClassId;
+  selectedSkin: HeroSkinId;
+  unlockedSkins: HeroSkinId[];
   difficulty: DifficultyId;
+  mutators: MutatorFlags;
   selectedMode: GameMode;
   selectedStage: number;
+  selectedMap: number; // 0 = auto cycle per floor, 1..N = fixed starting map theme
   unlockedStage: number;
   stageStars: Record<number, number>;
   touchMode: TouchControlMode;
@@ -139,6 +188,7 @@ export interface FloorTheme {
   torchColor: string;
   ambientTint: string;
   mossColor: string;
+  defaultLayout: MapLayoutId;
   enemyHpScale: number;
   enemyDmgScale: number;
 }
@@ -146,12 +196,13 @@ export interface FloorTheme {
 export interface MinimapBlip {
   nx: number; // 0..1 normalized arena x
   ny: number; // 0..1 normalized arena y
-  kind: 'player' | 'altar' | 'boss' | 'chest' | 'shrine';
+  kind: 'player' | 'altar' | 'boss' | 'chest' | 'shrine' | 'mystery';
 }
 
 export interface HudSnapshot {
   state: GameState;
   heroClass: HeroClassId;
+  heroSkin: HeroSkinId;
   difficulty: DifficultyId;
   gameMode: GameMode;
   stageNumber: number;
@@ -188,9 +239,13 @@ export interface HudSnapshot {
   skill2Name: string;
   skill3ReadyRatio: number; // 0..1
   skill3Name: string;
+  skill4ReadyRatio: number; // 0..1
+  skill4Name: string;
   slayDraftCount: number;
   slayDraftTarget: number;
+  pendingDrafts: number;
   draftReason: 'level' | 'slays';
+  mysteryChoices: MysteryChoice[];
   activeBuff: { kind: 'frenzy' | 'swift'; label: string; timeLeft: number; maxTime: number } | null;
   rerollsLeft: number;
   stats: {
@@ -252,6 +307,8 @@ export interface PlayerEntity {
   skill2Timer: number;
   skill3Cooldown: number;
   skill3Timer: number;
+  skill4Cooldown: number;
+  skill4Timer: number;
   invulnTimer: number;
   hurtTimer: number;
   attackAnimTimer: number;
@@ -284,7 +341,7 @@ export interface EnemyEntity {
   knockY: number;
   attackTimer: number;
   telegraphTimer: number;
-  telegraphType: 'none' | 'orb' | 'slam' | 'charge';
+  telegraphType: 'none' | 'orb' | 'slam' | 'charge' | 'blink' | 'detonate';
   chargeDirX: number;
   chargeDirY: number;
   chargeActiveTimer: number;
@@ -309,7 +366,7 @@ export interface ProjectileEntity {
   coreColor: string;
   pierce: number;
   hitIds: Set<number>;
-  kind: 'arrow' | 'bolt' | 'enemyOrb' | 'ember' | 'shard';
+  kind: 'arrow' | 'bolt' | 'enemyOrb' | 'ember' | 'shard' | 'dagger';
   isCrit: boolean;
   angle: number;
 }
@@ -361,7 +418,7 @@ export interface PickupEntity {
 export interface PropEntity {
   x: number;
   y: number;
-  kind: 'pillar' | 'brazier' | 'crate' | 'chest' | 'shrine_frenzy' | 'shrine_magnet';
+  kind: 'pillar' | 'brazier' | 'crate' | 'chest' | 'shrine_frenzy' | 'shrine_magnet' | 'mystery_box';
   radius: number;
   hp: number;
   maxHp: number;

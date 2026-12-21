@@ -31,8 +31,11 @@ import {
   DifficultyId,
   GameMode,
   HeroClassId,
+  HeroSkinId,
   HudSnapshot,
   MetaProgression,
+  MutatorFlags,
+  MysteryChoice,
   TouchControlMode,
   TouchControlSize,
   UpgradeDef,
@@ -43,12 +46,14 @@ import {
   CAMPAIGN_STAGES,
   countClaimableAchievements,
   DIFFICULTIES,
+  FLOOR_THEMES,
   getAchievementValue,
   getCampCost,
   getCampInvestedGold,
   getStageDef,
   getTotalStars,
   HERO_CLASSES,
+  HERO_SKINS,
 } from '../game/upgrades';
 import { SocialShareButtons } from './SocialShareButtons';
 import { SpritePreview } from './SpritePreview';
@@ -125,9 +130,13 @@ function StatBar({ label, value, max, color }: { label: string; value: number; m
 interface TitleOverlayProps {
   meta: MetaProgression;
   onSelectClass: (id: HeroClassId) => void;
+  onSelectSkin: (id: HeroSkinId) => void;
+  onBuySkin: (id: HeroSkinId) => void;
   onSelectDifficulty: (id: DifficultyId) => void;
+  onToggleMutator: (key: keyof MutatorFlags) => void;
   onSelectMode: (mode: GameMode) => void;
   onSelectStage: (stageId: number) => void;
+  onSelectMap: (mapIdx: number) => void;
   onSetTouchMode: (mode: TouchControlMode) => void;
   onSetTouchSize: (size: TouchControlSize) => void;
   onToggleForceTouch: () => void;
@@ -141,9 +150,13 @@ interface TitleOverlayProps {
 export function TitleOverlay({
   meta,
   onSelectClass,
+  onSelectSkin,
+  onBuySkin,
   onSelectDifficulty,
+  onToggleMutator,
   onSelectMode,
   onSelectStage,
+  onSelectMap,
   onSetTouchMode,
   onSetTouchSize,
   onToggleForceTouch,
@@ -154,14 +167,20 @@ export function TitleOverlay({
   onStart,
 }: TitleOverlayProps) {
   const [tab, setTab] = useState<HubTab>('play');
-  const classIds: HeroClassId[] = ['vanguard', 'arcanist', 'ranger'];
-  const diffIds: DifficultyId[] = ['normal', 'veteran', 'nightmare'];
+  const classIds: HeroClassId[] = ['vanguard', 'arcanist', 'ranger', 'shadowblade', 'paladin', 'pyromancer'];
+  const skinIds: HeroSkinId[] = ['classic', 'ember', 'frost', 'royal'];
+  const diffIds: DifficultyId[] = ['normal', 'veteran', 'nightmare', 'torment', 'abyssal'];
   const selected = HERO_CLASSES[meta.selectedClass];
+  const selectedSkin = HERO_SKINS[meta.selectedSkin];
   const selectedDiff = DIFFICULTIES[meta.difficulty];
   const selectedStage = getStageDef(meta.selectedStage);
   const claimableCount = countClaimableAchievements(meta);
   const investedGold = getCampInvestedGold(meta.campRanks);
   const totalStars = getTotalStars(meta.stageStars);
+
+  const activeMutatorCount =
+    (meta.mutators.glassCannon ? 1 : 0) + (meta.mutators.swarmFrenzy ? 1 : 0) + (meta.mutators.turboArena ? 1 : 0);
+  const totalRewardMult = Number((selectedDiff.rewardMult * (1 + activeMutatorCount * 0.25)).toFixed(2));
 
   const navItems: Array<{ id: HubTab; label: string; note?: string }> = [
     { id: 'play', label: 'Play' },
@@ -170,6 +189,12 @@ export function TitleOverlay({
     { id: 'upgrades', label: 'Upgrades' },
     { id: 'records', label: 'Quests', note: claimableCount > 0 ? `(${claimableCount})` : undefined },
     { id: 'controls', label: 'Controls' },
+  ];
+
+  const mutatorList: Array<{ key: keyof MutatorFlags; label: string; hint: string }> = [
+    { key: 'glassCannon', label: 'Glass Cannon', hint: '+45% DMG · -35% HP' },
+    { key: 'swarmFrenzy', label: 'Swarm Frenzy', hint: '+35% Spawn Rate' },
+    { key: 'turboArena', label: 'Turbo Arena', hint: '+20% Foe Speed' },
   ];
 
   return (
@@ -218,9 +243,9 @@ export function TitleOverlay({
       </header>
 
       {/* Main Content Stage */}
-      <main className="flex-1 w-full max-w-4xl mx-auto flex flex-col justify-center px-3 sm:px-6 py-4 sm:py-6">
+      <main className="flex-1 w-full max-w-5xl mx-auto flex flex-col justify-center px-3 sm:px-6 py-4 sm:py-6">
         {tab === 'play' && (
-          <div className="flex flex-col items-center gap-4 sm:gap-5 text-center">
+          <div className="flex flex-col items-center gap-3.5 sm:gap-4 text-center">
             <div className="flex flex-col items-center">
               <h1
                 className="font-pixel text-3xl sm:text-5xl tracking-wide text-[#fbbf24] drop-shadow-[0_4px_0_#090b10]"
@@ -229,7 +254,7 @@ export function TitleOverlay({
                 EMBERFALL
               </h1>
               <p className="mt-1 text-xs sm:text-sm text-[#cbd5e1] max-w-lg">
-                Conquer 10 citadel stages or climb Endless Tower.
+                Conquer {CAMPAIGN_STAGES.length} citadel stages or climb Endless Tower.
               </p>
             </div>
 
@@ -243,20 +268,28 @@ export function TitleOverlay({
             </div>
 
             {/* Active Hero Preview & Compact Launcher Card */}
-            <div className="landscape-compact-panel w-full max-w-2xl pixel-panel p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
-              <div className="flex flex-row sm:flex-col items-center gap-3 sm:gap-1 shrink-0">
+            <div className="landscape-compact-panel w-full max-w-3xl pixel-panel p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
+              <div className="flex flex-row sm:flex-col items-center gap-3 sm:gap-1.5 shrink-0">
                 <div className="bg-[#0e121c] border-2 border-[#313c54] p-1.5 sm:p-2">
-                  <SpritePreview hero={meta.selectedClass} active={true} size={82} />
+                  <SpritePreview hero={meta.selectedClass} skin={meta.selectedSkin} active={true} size={86} />
                 </div>
                 <div className="text-left sm:text-center">
                   <div className="font-pixel text-sm text-[#f8fafc]">{selected.name}</div>
                   <div className="text-[11px] font-medium" style={{ color: selected.accent }}>
                     {selected.role}
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('heroes')}
+                    className="mt-0.5 text-[10px] hover:underline cursor-pointer"
+                    style={{ color: selectedSkin.accent }}
+                  >
+                    Skin: {selectedSkin.name}
+                  </button>
                 </div>
               </div>
 
-              <div className="flex-1 w-full text-left flex flex-col gap-3">
+              <div className="flex-1 w-full text-left flex flex-col gap-2.5">
                 {/* Mode / Stage quick selector */}
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1">
@@ -264,11 +297,13 @@ export function TitleOverlay({
                     <button
                       type="button"
                       onClick={() => setTab('levels')}
-                      className="text-[#fbbf24] hover:underline font-medium cursor-pointer"
+                      className="text-[#fbbf24] hover:underline font-medium cursor-pointer truncate max-w-[230px]"
                     >
                       {meta.selectedMode === 'campaign'
                         ? `Stage ${selectedStage.id}: ${selectedStage.name}`
-                        : 'Endless Tower'}
+                        : meta.selectedMap > 0
+                        ? `Endless · ${FLOOR_THEMES[meta.selectedMap - 1]?.floorName ?? 'Arena'}`
+                        : 'Endless Tower (All Maps)'}
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 bg-[#0e131e] p-1 border border-[#2a3348]">
@@ -298,9 +333,14 @@ export function TitleOverlay({
                 </div>
 
                 {/* Class + Difficulty compact row */}
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   <div>
-                    <div className="text-[11px] text-[#94a3b8] mb-1">Hero</div>
+                    <div className="flex items-center justify-between text-[11px] text-[#94a3b8] mb-1">
+                      <span>Hero (6)</span>
+                      <button type="button" onClick={() => setTab('heroes')} className="text-[#fbbf24] hover:underline cursor-pointer">
+                        Skins & Stats
+                      </button>
+                    </div>
                     <div className="grid grid-cols-3 gap-1 bg-[#0e131e] p-1 border border-[#2a3348]">
                       {classIds.map((id) => {
                         const cls = HERO_CLASSES[id];
@@ -310,11 +350,12 @@ export function TitleOverlay({
                             key={id}
                             type="button"
                             onClick={() => onSelectClass(id)}
-                            className={`min-h-[36px] text-[10px] font-pixel cursor-pointer ${
+                            className={`min-h-[34px] text-[10px] font-pixel cursor-pointer truncate px-1 ${
                               active ? 'bg-[#232c42] text-[#fbbf24]' : 'text-[#94a3b8] hover:text-[#f8fafc]'
                             }`}
+                            style={active ? { color: cls.accent } : undefined}
                           >
-                            {cls.name.slice(0, 3)}
+                            {cls.name.slice(0, 5)}
                           </button>
                         );
                       })}
@@ -322,9 +363,9 @@ export function TitleOverlay({
                   </div>
                   <div>
                     <div className="text-[11px] text-[#94a3b8] mb-1 truncate">
-                      <span style={{ color: selectedDiff.accent }}>{selectedDiff.name}</span> · {selectedDiff.rewardMult}×
+                      <span style={{ color: selectedDiff.accent }}>{selectedDiff.name}</span> · {totalRewardMult}× Rewards
                     </div>
-                    <div className="grid grid-cols-3 gap-1 bg-[#0e131e] p-1 border border-[#2a3348]">
+                    <div className="grid grid-cols-5 gap-1 bg-[#0e131e] p-1 border border-[#2a3348]">
                       {diffIds.map((id) => {
                         const d = DIFFICULTIES[id];
                         const active = meta.difficulty === id;
@@ -333,16 +374,44 @@ export function TitleOverlay({
                             key={id}
                             type="button"
                             onClick={() => onSelectDifficulty(id)}
-                            className={`min-h-[36px] text-[10px] font-semibold cursor-pointer ${
+                            className={`min-h-[34px] text-[10px] font-semibold cursor-pointer truncate px-0.5 ${
                               active ? 'bg-[#232c42]' : 'text-[#94a3b8] hover:text-[#e2e8f0]'
                             }`}
                             style={active ? { color: d.accent } : undefined}
+                            title={d.name}
                           >
                             {d.name.slice(0, 4)}
                           </button>
                         );
                       })}
                     </div>
+                  </div>
+                </div>
+
+                {/* Optional Challenge Mutators (+25% reward each) */}
+                <div>
+                  <div className="text-[11px] text-[#94a3b8] mb-1">
+                    Challenge Mutators <span className="text-[#fbbf24]">(+25% Gold & Score each)</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {mutatorList.map((m) => {
+                      const on = meta.mutators[m.key];
+                      return (
+                        <button
+                          key={m.key}
+                          type="button"
+                          onClick={() => onToggleMutator(m.key)}
+                          className={`min-h-[38px] px-2 py-1 border text-left transition-colors cursor-pointer ${
+                            on
+                              ? 'bg-[#271b2e] border-[#c084fc] text-[#f3e8ff]'
+                              : 'bg-[#0e131e] border-[#2a3348] text-[#94a3b8] hover:text-[#e2e8f0]'
+                          }`}
+                        >
+                          <div className="text-[10px] font-semibold truncate">{m.label}</div>
+                          <div className="text-[9px] opacity-80 truncate">{m.hint}</div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -381,9 +450,9 @@ export function TitleOverlay({
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="font-pixel text-xl sm:text-2xl text-[#fbbf24]">Citadel Levels</h2>
+                <h2 className="font-pixel text-xl sm:text-2xl text-[#fbbf24]">Citadel Levels ({CAMPAIGN_STAGES.length})</h2>
                 <p className="text-xs text-[#cbd5e1] mt-0.5">
-                  Clear each stage to unlock the next and earn up to 3 stars.
+                  Clear stages across 8 biomes and 5 arena layouts to unlock the next and earn up to 3 stars.
                 </p>
               </div>
               <div className="flex items-center gap-2 font-pixel text-xs text-[#fde047] tabular-nums">
@@ -392,38 +461,41 @@ export function TitleOverlay({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
               {CAMPAIGN_STAGES.map((stage) => {
                 const unlocked = stage.id <= meta.unlockedStage;
                 const stars = meta.stageStars[stage.id] ?? 0;
                 const active = meta.selectedMode === 'campaign' && meta.selectedStage === stage.id;
+                const theme = FLOOR_THEMES[(stage.themeFloor - 1) % FLOOR_THEMES.length];
                 return (
                   <button
                     key={stage.id}
                     type="button"
                     disabled={!unlocked}
                     onClick={() => onSelectStage(stage.id)}
-                    className={`min-h-[104px] p-3 text-left flex flex-col justify-between border-2 transition-all ${
+                    className={`min-h-[100px] p-2.5 text-left flex flex-col justify-between border-2 transition-all ${
                       !unlocked
                         ? 'bg-[#121622]/75 border-[#222a3c] text-[#64748b] cursor-not-allowed opacity-75'
                         : active
-                        ? 'bg-[#1d2538] border-[#fbbf24] shadow-[0_0_16px_rgba(245,158,11,0.2)] cursor-pointer'
+                        ? 'bg-[#1d2538] border-[#fbbf24] shadow-[0_0_14px_rgba(245,158,11,0.2)] cursor-pointer'
                         : 'bg-[#151b29] border-[#2e3850] hover:border-[#4d5e82] cursor-pointer'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className={`font-pixel text-sm ${active ? 'text-[#fbbf24]' : 'text-[#f8fafc]'}`}>
+                      <span className={`font-pixel text-xs ${active ? 'text-[#fbbf24]' : 'text-[#f8fafc]'}`}>
                         {stage.id}
                       </span>
-                      {unlocked ? <StarRow earned={stars} size={12} /> : <Lock className="h-3.5 w-3.5" />}
+                      {unlocked ? <StarRow earned={stars} size={11} /> : <Lock className="h-3 w-3" />}
                     </div>
                     <div className="my-1">
-                      <div className="text-xs font-semibold leading-tight text-[#e2e8f0] line-clamp-2">
+                      <div className="text-[11px] font-semibold leading-tight text-[#e2e8f0] line-clamp-2">
                         {stage.name}
                       </div>
-                      <div className="text-[10px] text-[#94a3b8] mt-0.5 truncate">{stage.subtitle}</div>
+                      <div className="text-[9px] mt-0.5 truncate" style={{ color: unlocked ? theme.accent : '#64748b' }}>
+                        {stage.subtitle}
+                      </div>
                     </div>
-                    <div className="text-[10px] font-mono text-[#fbbf24] tabular-nums">
+                    <div className="text-[9px] font-mono text-[#fbbf24] tabular-nums">
                       +{stage.bonusGold}g · {stage.killGoal} foes
                     </div>
                   </button>
@@ -431,7 +503,54 @@ export function TitleOverlay({
               })}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+            {/* Endless Tower Map Selection */}
+            <div className="pixel-panel p-3 sm:p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div className="text-xs font-pixel text-[#38bdf8]">Endless Tower Arena Map</div>
+                <span className="text-[11px] text-[#94a3b8]">Pick a starting map or cycle all 8 arenas</span>
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-9 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectMap(0);
+                    onSelectMode('endless');
+                  }}
+                  className={`min-h-[38px] px-2 py-1 text-[10px] font-semibold border cursor-pointer truncate ${
+                    meta.selectedMap === 0
+                      ? 'bg-[#1d2b44] border-[#38bdf8] text-[#e0f2fe]'
+                      : 'bg-[#121723] border-[#273147] text-[#94a3b8] hover:text-[#e2e8f0]'
+                  }`}
+                >
+                  Auto Cycle
+                </button>
+                {FLOOR_THEMES.map((theme, idx) => {
+                  const mapId = idx + 1;
+                  const active = meta.selectedMap === mapId;
+                  return (
+                    <button
+                      key={theme.floorName}
+                      type="button"
+                      onClick={() => {
+                        onSelectMap(mapId);
+                        onSelectMode('endless');
+                      }}
+                      className={`min-h-[38px] px-2 py-1 text-[10px] font-semibold border cursor-pointer truncate ${
+                        active
+                          ? 'bg-[#1d2538] text-[#f8fafc]'
+                          : 'bg-[#121723] border-[#273147] text-[#94a3b8] hover:text-[#e2e8f0]'
+                      }`}
+                      style={active ? { borderColor: theme.accent, color: theme.accent } : undefined}
+                      title={theme.floorName}
+                    >
+                      {theme.floorName.split(' ')[0]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
               <button
                 type="button"
                 onClick={() => {
@@ -440,11 +559,14 @@ export function TitleOverlay({
                 }}
                 className="pixel-btn min-h-[44px] inline-flex items-center gap-2 bg-[#1c283d] border-[#38bdf8] text-[#7dd3fc] font-pixel text-xs px-4 py-2.5 cursor-pointer whitespace-nowrap"
               >
-                Endless Tower
+                Play Endless Tower
               </button>
               <button
                 type="button"
-                onClick={onStart}
+                onClick={() => {
+                  onSelectMode('campaign');
+                  onStart();
+                }}
                 className="pixel-btn min-h-[44px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold px-6 py-2.5 cursor-pointer whitespace-nowrap"
               >
                 <Play className="h-4 w-4 fill-current" />
@@ -456,11 +578,78 @@ export function TitleOverlay({
 
         {tab === 'heroes' && (
           <div className="flex flex-col gap-4">
-            <div className="text-center">
-              <h2 className="font-pixel text-xl sm:text-3xl text-[#fbbf24]">Hero Roster</h2>
-              <p className="text-xs sm:text-sm text-[#cbd5e1] mt-1">Compare stats, weapons, and signature skills</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-pixel text-xl sm:text-2xl text-[#fbbf24]">Heroes & Skins</h2>
+                <p className="text-xs sm:text-sm text-[#cbd5e1] mt-0.5">
+                  6 distinct hero classes with unlockable armor skins
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 font-pixel text-sm text-[#fbbf24] tabular-nums">
+                <Coins className="h-4 w-4" />
+                {meta.gold.toLocaleString()}
+              </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+
+            {/* Hero Skin Armory Selector */}
+            <div className="pixel-panel p-3 sm:p-4">
+              <div className="text-xs font-pixel text-[#e2e8f0] mb-2">Hero Skins</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {skinIds.map((skinId) => {
+                  const skin = HERO_SKINS[skinId];
+                  const unlocked = meta.unlockedSkins.includes(skinId);
+                  const equipped = meta.selectedSkin === skinId;
+                  const canAfford = meta.gold >= skin.cost;
+
+                  return (
+                    <div
+                      key={skinId}
+                      className={`p-2.5 border-2 flex flex-col justify-between gap-2 ${
+                        equipped ? 'bg-[#1c2438] border-[#fbbf24]' : 'bg-[#131824] border-[#283247]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <div className="bg-[#0e121c] border border-[#2b354b] p-0.5 shrink-0">
+                          <SpritePreview hero={meta.selectedClass} skin={skinId} active={true} size={40} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold truncate" style={{ color: skin.accent }}>
+                            {skin.name}
+                          </div>
+                          <div className="text-[10px] text-[#94a3b8] line-clamp-1">{skin.tagline}</div>
+                        </div>
+                      </div>
+                      {unlocked ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectSkin(skinId)}
+                          className={`pixel-btn min-h-[34px] text-[11px] font-pixel cursor-pointer ${
+                            equipped ? 'bg-[#f59e0b] text-[#11151f] font-bold' : 'bg-[#1f283c] text-[#f8fafc]'
+                          }`}
+                        >
+                          {equipped ? 'Equipped' : 'Equip'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!canAfford}
+                          onClick={() => onBuySkin(skinId)}
+                          className={`pixel-btn min-h-[34px] text-[11px] font-pixel tabular-nums ${
+                            canAfford
+                              ? 'bg-[#10b981] text-[#052e16] font-bold cursor-pointer'
+                              : 'bg-[#1b2230] text-[#64748b] cursor-not-allowed opacity-75'
+                          }`}
+                        >
+                          Unlock {skin.cost}g
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {classIds.map((id) => {
                 const cls = HERO_CLASSES[id];
                 const isSelected = meta.selectedClass === id;
@@ -473,7 +662,7 @@ export function TitleOverlay({
                   >
                     <div className="flex items-center gap-3">
                       <div className="bg-[#0e121c] border border-[#2b354b] p-1">
-                        <SpritePreview hero={id} active={true} size={62} />
+                        <SpritePreview hero={id} skin={meta.selectedSkin} active={true} size={62} />
                       </div>
                       <div>
                         <div className="font-pixel text-sm sm:text-base text-[#f8fafc]">{cls.name}</div>
@@ -487,10 +676,10 @@ export function TitleOverlay({
                     </div>
 
                     <div className="flex flex-col gap-1.5">
-                      <StatBar label="HP" value={cls.maxHp} max={150} color="#10b981" />
+                      <StatBar label="HP" value={cls.maxHp} max={160} color="#10b981" />
                       <StatBar label="Damage" value={cls.damage} max={30} color="#f87171" />
                       <StatBar label="Speed" value={cls.moveSpeed} max={200} color="#38bdf8" />
-                      <StatBar label="Crit %" value={Math.round(cls.critChance * 100)} max={30} color="#fbbf24" />
+                      <StatBar label="Crit %" value={Math.round(cls.critChance * 100)} max={35} color="#fbbf24" />
                       <StatBar label="Armor" value={cls.armor} max={5} color="#94a3b8" />
                     </div>
 
@@ -599,7 +788,7 @@ export function TitleOverlay({
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
                 {[
                   { label: 'Best Stage', value: meta.bestFloor },
-                  { label: 'Stars', value: `${totalStars}/30` },
+                  { label: 'Stars', value: `${totalStars}/${CAMPAIGN_STAGES.length * 3}` },
                   { label: 'Best Score', value: meta.bestScore.toLocaleString() },
                   { label: 'Best Kills', value: meta.bestKills },
                   { label: 'Best Combo', value: `${meta.bestCombo}x` },
@@ -770,10 +959,10 @@ export function TitleOverlay({
                 <li><span className="text-[#f8fafc] font-semibold">Move:</span> WASD / Arrow keys, or mobile Joystick / D-Pad</li>
                 <li><span className="text-[#f8fafc] font-semibold">Attack:</span> Auto-attacks nearest foe, or tap <span className="text-[#fbbf24]">ATK</span> on mobile for burst strikes</li>
                 <li><span className="text-[#f8fafc] font-semibold">Dash [Space]:</span> Fast dodge with brief invulnerability frames</li>
-                <li><span className="text-[#f8fafc] font-semibold">Skills [E / Q / F]:</span> Class Signature (E), Arc Nova lightning (Q), and Aegis Pulse heal/ward (F)</li>
-                <li><span className="text-[#f8fafc] font-semibold">Skill Drafts:</span> Choose new upgrades on every level-up and every elimination milestone</li>
+                <li><span className="text-[#f8fafc] font-semibold">Skills [E / Q / F / C]:</span> Signature (E), Arc Nova (Q), Aegis Pulse (F), and Frost Wrath (C)</li>
+                <li><span className="text-[#f8fafc] font-semibold">Skill Drafts [U]:</span> Eliminations charge your Draft meter without pausing combat — tap Draft whenever ready</li>
+                <li><span className="text-[#f8fafc] font-semibold">Mystery Boxes:</span> Touch glowing purple chests in the arena to pick 1 of 3 combat blessings</li>
                 <li><span className="text-[#f8fafc] font-semibold">Stage Stars:</span> Clear stage (1★) · 50%+ HP left (2★) · Beat par time or 15x combo (3★)</li>
-                <li><span className="text-[#f8fafc] font-semibold">Shrines:</span> Touch Frenzy (orange) or Soul Magnet (blue) pedestals for huge boosts</li>
               </ul>
             </div>
           </div>
@@ -847,6 +1036,73 @@ export function LevelUpOverlay({ level, reason = 'level', choices, rerollsLeft, 
               </div>
               <div className="sm:mt-3 sm:pt-2 sm:border-t sm:border-[#2a3348] text-xs font-semibold text-[#fbbf24] shrink-0">
                 Pick
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MysteryIcon({ icon, color }: { icon: MysteryChoice['icon']; color: string }) {
+  const props = { className: 'h-6 w-6', style: { color } };
+  switch (icon) {
+    case 'sword':
+      return <Sword {...props} />;
+    case 'heart':
+      return <Heart {...props} />;
+    case 'bolt':
+      return <Zap {...props} />;
+    case 'gold':
+      return <Coins {...props} />;
+    case 'flame':
+      return <Flame {...props} />;
+    case 'shield':
+      return <Shield {...props} />;
+  }
+}
+
+interface MysteryBoxOverlayProps {
+  choices: MysteryChoice[];
+  onSelect: (index: number) => void;
+}
+
+export function MysteryBoxOverlay({ choices, onSelect }: MysteryBoxOverlayProps) {
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/82 backdrop-blur-[2px] overflow-y-auto custom-scroll">
+      <div className="landscape-compact-panel w-full max-w-3xl pixel-panel border-[#c084fc] p-4 sm:p-6 my-auto">
+        <div className="mb-3 sm:mb-5">
+          <h2 className="font-pixel text-xl sm:text-3xl text-[#e879f9]">Mystery Chest</h2>
+          <p className="text-xs sm:text-sm text-[#cbd5e1]">
+            Choose 1 battle blessing to aid your fight
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {choices.map((c, idx) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => onSelect(idx)}
+              className="group min-h-[48px] flex sm:flex-col justify-between items-center sm:items-stretch gap-3 text-left p-3 sm:p-4 bg-[#1a1830] border-2 border-[#433366] hover:border-[#e879f9] hover:bg-[#241f3f] transition-all cursor-pointer"
+            >
+              <div className="flex sm:flex-col items-center sm:items-start gap-3 sm:gap-0 flex-1">
+                <div className="flex items-center justify-between sm:w-full gap-2 sm:mb-2">
+                  <div className="h-10 w-10 flex items-center justify-center bg-[#0f0e1c] border border-[#3d2e5c] shrink-0">
+                    <MysteryIcon icon={c.icon} color={c.accent} />
+                  </div>
+                  <span className="hidden sm:inline font-mono text-xs text-[#a78bfa] tabular-nums">
+                    [{idx + 1}]
+                  </span>
+                </div>
+                <div className="min-w-0">
+                  <div className="font-pixel text-xs sm:text-sm text-[#f8fafc]">{c.title}</div>
+                  <p className="text-[11px] sm:text-xs text-[#cbd5e1] mt-1 leading-snug">{c.subtitle}</p>
+                </div>
+              </div>
+              <div className="sm:mt-3 sm:pt-2 sm:border-t sm:border-[#342850] text-xs font-semibold text-[#e879f9] shrink-0">
+                Claim
               </div>
             </button>
           ))}
@@ -1185,7 +1441,7 @@ export function GameOverOverlay({ hud, meta, onPlayAgain, onOpenCamp, onTitle }:
       <div className="landscape-compact-panel w-full max-w-lg pixel-panel p-5 sm:p-6 text-center my-auto">
         <div className="flex justify-center mb-2">
           <div className="bg-[#0e121b] border border-[#2c364d] px-3 pt-1">
-            <SpritePreview hero={hud.heroClass} active={false} size={56} />
+            <SpritePreview hero={hud.heroClass} skin={hud.heroSkin} active={false} size={56} />
           </div>
         </div>
 

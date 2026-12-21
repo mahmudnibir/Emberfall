@@ -1,14 +1,16 @@
 import { useEffect, useRef } from 'react';
 import { sprites } from '../game/sprites';
-import { AnimState, HeroClassId } from '../game/types';
+import { AnimState, HeroClassId, HeroSkinId } from '../game/types';
+import { HERO_CLASSES } from '../game/upgrades';
 
 interface SpritePreviewProps {
   hero: HeroClassId;
+  skin?: HeroSkinId;
   active?: boolean;
   size?: number;
 }
 
-export function SpritePreview({ hero, active = false, size = 84 }: SpritePreviewProps) {
+export function SpritePreview({ hero, skin = 'classic', active = false, size = 84 }: SpritePreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -19,11 +21,10 @@ export function SpritePreview({ hero, active = false, size = 84 }: SpritePreview
     if (!ctx) return;
 
     let raf = 0;
-    let start = performance.now();
+    const start = performance.now();
 
     const draw = (ts: number) => {
       const elapsed = (ts - start) / 1000;
-      // When hovered/selected, showcase full animation cycle (idle -> run -> attack)
       let state: AnimState = 'idle';
       let frame = Math.floor(elapsed * 4.5);
 
@@ -41,19 +42,17 @@ export function SpritePreview({ hero, active = false, size = 84 }: SpritePreview
         }
       }
 
-      const pack = sprites.getHero(hero, state, frame);
+      const pack = sprites.getHero(hero, skin, state, frame);
       const w = canvas.width;
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
       ctx.imageSmoothingEnabled = false;
 
-      // Ground contact shadow
       ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
       ctx.beginPath();
       ctx.ellipse(w / 2, h * 0.82, w * 0.22, h * 0.06, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Scale sprite crisply into preview frame
       const drawScale = Math.floor((size * 0.82) / pack.normal.width);
       const dw = pack.normal.width * Math.max(2, drawScale);
       const dh = pack.normal.height * Math.max(2, drawScale);
@@ -65,9 +64,8 @@ export function SpritePreview({ hero, active = false, size = 84 }: SpritePreview
         dh
       );
 
-      // Subtle slash glint during attack preview
       if (active && state === 'attack' && frame >= 1 && frame <= 2) {
-        const col = hero === 'vanguard' ? '#f87171' : hero === 'arcanist' ? '#38bdf8' : '#4ade80';
+        const col = HERO_CLASSES[hero].accent;
         ctx.save();
         ctx.strokeStyle = col;
         ctx.globalAlpha = frame === 1 ? 0.85 : 0.45;
@@ -83,7 +81,7 @@ export function SpritePreview({ hero, active = false, size = 84 }: SpritePreview
 
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [hero, active, size]);
+  }, [hero, skin, active, size]);
 
   return (
     <canvas

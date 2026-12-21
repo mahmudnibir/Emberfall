@@ -17,8 +17,10 @@ import {
   DifficultyId,
   GameMode,
   HeroClassId,
+  HeroSkinId,
   HudSnapshot,
   MetaProgression,
+  MutatorFlags,
   TouchControlMode,
   TouchControlSize,
 } from './game/types';
@@ -27,6 +29,7 @@ import {
   CampShrineOverlay,
   GameOverOverlay,
   LevelUpOverlay,
+  MysteryBoxOverlay,
   PauseOverlay,
   StageClearOverlay,
   TitleOverlay,
@@ -35,6 +38,7 @@ import {
   AegisEmblem,
   ArcNovaEmblem,
   DashEmblem,
+  FrostWrathEmblem,
   HeroSkillEmblem,
   MobileControls,
 } from './components/MobileControls';
@@ -82,6 +86,8 @@ export default function App() {
         const m = activeEngine.getMeta();
         setMeta({
           ...m,
+          unlockedSkins: [...m.unlockedSkins],
+          mutators: { ...m.mutators },
           campRanks: { ...m.campRanks },
           classBestFloor: { ...m.classBestFloor },
           stageStars: { ...m.stageStars },
@@ -93,6 +99,8 @@ export default function App() {
     const initialMeta = engine.getMeta();
     setMeta({
       ...initialMeta,
+      unlockedSkins: [...initialMeta.unlockedSkins],
+      mutators: { ...initialMeta.mutators },
       campRanks: { ...initialMeta.campRanks },
       classBestFloor: { ...initialMeta.classBestFloor },
       stageStars: { ...initialMeta.stageStars },
@@ -129,6 +137,16 @@ export default function App() {
           snap.rerollUpgrades();
           return;
         }
+      }
+      if (snap.getState() === 'MYSTERY_BOX') {
+        if (k === '1' || k === '2' || k === '3') {
+          snap.selectMysteryChoice(Number(k) - 1);
+          return;
+        }
+      }
+      if (snap.getState() === 'PLAYING' && k === 'u') {
+        snap.openPendingDraft();
+        return;
       }
       if ((k === 'r' || k === 'enter') && snap.getState() === 'GAME_OVER') {
         snap.startGame();
@@ -190,9 +208,13 @@ export default function App() {
   };
 
   const handleSelectClass = (id: HeroClassId) => engineRef.current?.setHeroClass(id);
+  const handleSelectSkin = (id: HeroSkinId) => engineRef.current?.setHeroSkin(id);
+  const handleBuySkin = (id: HeroSkinId) => engineRef.current?.buyHeroSkin(id);
   const handleSelectDifficulty = (id: DifficultyId) => engineRef.current?.setDifficulty(id);
+  const handleToggleMutator = (key: keyof MutatorFlags) => engineRef.current?.toggleMutator(key);
   const handleSelectMode = (mode: GameMode) => engineRef.current?.setGameMode(mode);
   const handleSelectStage = (stageId: number) => engineRef.current?.selectStage(stageId);
+  const handleSelectMap = (mapIdx: number) => engineRef.current?.setSelectedMap(mapIdx);
   const handleSetTouchMode = (mode: TouchControlMode) => engineRef.current?.setTouchMode(mode);
   const handleSetTouchSize = (size: TouchControlSize) => engineRef.current?.setTouchSize(size);
   const handleToggleForceTouch = () => engineRef.current?.toggleForceTouchControls();
@@ -207,9 +229,12 @@ export default function App() {
   const handleToggleMute = () => engineRef.current?.toggleMute();
   const handleToggleMinimap = () => engineRef.current?.toggleMinimap();
   const handleSelectUpgrade = (idx: number) => engineRef.current?.selectUpgrade(idx);
+  const handleOpenPendingDraft = () => engineRef.current?.openPendingDraft();
+  const handleSelectMystery = (idx: number) => engineRef.current?.selectMysteryChoice(idx);
   const handleReroll = () => engineRef.current?.rerollUpgrades();
 
-  const showActiveHud = hud && (hud.state === 'PLAYING' || hud.state === 'PAUSED' || hud.state === 'LEVEL_UP');
+  const showActiveHud =
+    hud && (hud.state === 'PLAYING' || hud.state === 'PAUSED' || hud.state === 'LEVEL_UP' || hud.state === 'MYSTERY_BOX');
   const showMobileControls = Boolean(hud && hud.state === 'PLAYING' && (isTouchDevice || hud.forceTouchControls));
   const hpPct = hud ? Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100)) : 100;
   const xpPct = hud ? Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100)) : 0;
@@ -284,6 +309,16 @@ export default function App() {
                   style={{ width: `${slayPct}%` }}
                 />
               </div>
+              {hud.pendingDrafts > 0 && (
+                <button
+                  type="button"
+                  onClick={handleOpenPendingDraft}
+                  className="pointer-events-auto mt-0.5 min-h-[28px] w-full px-2 py-1 bg-gradient-to-b from-[#f59e0b] to-[#b45309] border border-[#fde047] border-b-[3px] border-b-[#78350f] text-[#11151f] font-pixel text-[9px] sm:text-[10px] font-bold flex items-center justify-between cursor-pointer active:translate-y-[1px]"
+                >
+                  <span>Draft Skill (+{hud.pendingDrafts})</span>
+                  <span className="hidden sm:inline font-mono text-[9px]">[U]</span>
+                </button>
+              )}
               {hud.activeBuff && (
                 <div className="flex items-center justify-between text-[10px] font-semibold text-[#fb923c] tabular-nums">
                   <span className="inline-flex items-center gap-1">
@@ -440,10 +475,12 @@ export default function App() {
                     : '#94a3b8'
                   : b.kind === 'boss'
                   ? '#f43f5e'
+                  : b.kind === 'mystery'
+                  ? '#e879f9'
                   : b.kind === 'chest'
                   ? '#fbbf24'
                   : '#38bdf8';
-              const sz = b.kind === 'boss' ? 7 : b.kind === 'player' || b.kind === 'altar' ? 5 : 4;
+              const sz = b.kind === 'boss' ? 7 : b.kind === 'player' || b.kind === 'altar' || b.kind === 'mystery' ? 5 : 4;
               return (
                 <span
                   key={`${b.kind}-${i}`}
@@ -541,6 +578,36 @@ export default function App() {
             <span className="relative font-mono text-[9px] px-1 rounded bg-[#090d16]/75 text-[#cbd5e1]">F</span>
           </button>
 
+          {/* Frost Wrath [C] */}
+          <button
+            type="button"
+            onClick={() => engineRef.current?.triggerSkill4()}
+            className={`pointer-events-auto relative overflow-hidden flex items-center gap-2 px-2.5 py-1.5 rounded-md border-2 border-b-4 active:border-b-2 active:translate-y-[2px] text-xs cursor-pointer transition-all ${
+              hud.skill4ReadyRatio >= 0.999
+                ? 'bg-gradient-to-b from-[#0891b2] to-[#164e63] border-[#a5f3fc] border-b-[#083344] text-[#ecfeff]'
+                : 'bg-[#171d2c] border-[#334155] border-b-[#0b0f18] text-[#94a3b8]'
+            }`}
+          >
+            <div
+              className="absolute inset-y-0 left-0 bg-[#67e8f9]/30 transition-[width] duration-75"
+              style={{ width: `${Math.round(hud.skill4ReadyRatio * 100)}%` }}
+            />
+            <FrostWrathEmblem className="relative h-4 w-4 shrink-0" />
+            <span className="relative font-semibold whitespace-nowrap">{hud.skill4Name}</span>
+            <span className="relative font-mono text-[9px] px-1 rounded bg-[#090d16]/75 text-[#cbd5e1]">C</span>
+          </button>
+
+          {hud.pendingDrafts > 0 && (
+            <button
+              type="button"
+              onClick={handleOpenPendingDraft}
+              className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-gradient-to-b from-[#f59e0b] to-[#b45309] border-2 border-[#fde047] border-b-4 border-b-[#78350f] text-[#11151f] font-pixel text-[10px] font-bold cursor-pointer whitespace-nowrap active:translate-y-[2px]"
+            >
+              <span>Draft +{hud.pendingDrafts}</span>
+              <span className="font-mono text-[9px] px-1 rounded bg-[#11151f]/20">U</span>
+            </button>
+          )}
+
           {hud.combo >= 5 && (
             <span className="font-pixel text-xs text-[#fbbf24] tabular-nums pl-1 whitespace-nowrap">
               {hud.combo}x
@@ -571,12 +638,14 @@ export default function App() {
           skillReadyRatio={hud.skillReadyRatio}
           skill2ReadyRatio={hud.skill2ReadyRatio}
           skill3ReadyRatio={hud.skill3ReadyRatio}
+          skill4ReadyRatio={hud.skill4ReadyRatio}
           onMoveVector={(x, y) => engineRef.current?.setJoystick(x, y)}
           onAttack={() => engineRef.current?.triggerAttack()}
           onDash={() => engineRef.current?.triggerDash()}
           onSkill={() => engineRef.current?.triggerSkill()}
           onSkill2={() => engineRef.current?.triggerSkill2()}
           onSkill3={() => engineRef.current?.triggerSkill3()}
+          onSkill4={() => engineRef.current?.triggerSkill4()}
         />
       )}
 
@@ -585,9 +654,13 @@ export default function App() {
         <TitleOverlay
           meta={meta}
           onSelectClass={handleSelectClass}
+          onSelectSkin={handleSelectSkin}
+          onBuySkin={handleBuySkin}
           onSelectDifficulty={handleSelectDifficulty}
+          onToggleMutator={handleToggleMutator}
           onSelectMode={handleSelectMode}
           onSelectStage={handleSelectStage}
+          onSelectMap={handleSelectMap}
           onSetTouchMode={handleSetTouchMode}
           onSetTouchSize={handleSetTouchSize}
           onToggleForceTouch={handleToggleForceTouch}
@@ -607,6 +680,13 @@ export default function App() {
           rerollsLeft={hud.rerollsLeft}
           onSelect={handleSelectUpgrade}
           onReroll={handleReroll}
+        />
+      )}
+
+      {hud?.state === 'MYSTERY_BOX' && (
+        <MysteryBoxOverlay
+          choices={hud.mysteryChoices}
+          onSelect={handleSelectMystery}
         />
       )}
 

@@ -98,6 +98,27 @@ export function AegisEmblem({ className = 'w-6 h-6' }: { className?: string }) {
   );
 }
 
+export function FrostWrathEmblem({ className = 'w-6 h-6' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M16 3V29M5.5 9.5L26.5 22.5M26.5 9.5L5.5 22.5"
+        stroke="#cffafe"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <path
+        d="M13 6L16 9.5L19 6M13 26L16 22.5L19 26M7 13L11 14L9.5 10M25 13L21 14L22.5 10M7 19L11 18L9.5 22M25 19L21 18L22.5 22"
+        stroke="#67e8f9"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="16" cy="16" r="3.2" fill="#e0f2fe" stroke="#164e63" strokeWidth="1.4" />
+    </svg>
+  );
+}
+
 /* ── Reusable deep 3D-beveled logo button ────────────────────────────────── */
 
 interface DeepGameButtonProps {
@@ -217,12 +238,14 @@ interface MobileControlsProps {
   skillReadyRatio: number;
   skill2ReadyRatio: number;
   skill3ReadyRatio: number;
+  skill4ReadyRatio: number;
   onMoveVector: (x: number, y: number) => void;
   onAttack: () => void;
   onDash: () => void;
   onSkill: () => void;
   onSkill2: () => void;
   onSkill3: () => void;
+  onSkill4: () => void;
 }
 
 export function MobileControls({
@@ -232,12 +255,14 @@ export function MobileControls({
   skillReadyRatio,
   skill2ReadyRatio,
   skill3ReadyRatio,
+  skill4ReadyRatio,
   onMoveVector,
   onAttack,
   onDash,
   onSkill,
   onSkill2,
   onSkill3,
+  onSkill4,
 }: MobileControlsProps) {
   const originRef = useRef<{ x: number; y: number; id: number } | null>(null);
   const dpadStateRef = useRef({ up: false, down: false, left: false, right: false });
@@ -300,10 +325,10 @@ export function MobileControls({
   };
 
   const dpadBtnSize = isLarge ? 'h-13 w-13' : 'h-11 w-11';
-  const atkSize = isLarge ? 'h-[78px] w-[78px]' : 'h-[66px] w-[66px]';
-  const skillSize = isLarge ? 'h-[58px] w-[58px]' : 'h-[50px] w-[50px]';
-  const iconCls = isLarge ? 'h-6 w-6' : 'h-5 w-5';
-  const atkIconCls = isLarge ? 'h-9 w-9' : 'h-7 w-7';
+  const atkSize = isLarge ? 'h-[74px] w-[74px]' : 'h-[62px] w-[62px]';
+  const skillSize = isLarge ? 'h-[52px] w-[52px]' : 'h-[45px] w-[45px]';
+  const iconCls = isLarge ? 'h-5 w-5' : 'h-4 w-4';
+  const atkIconCls = isLarge ? 'h-8 w-8' : 'h-7 w-7';
 
   return (
     <>
@@ -401,9 +426,9 @@ export function MobileControls({
       </div>
 
       {/* Right Thumb Deep Beveled RPG Skill Cluster */}
-      <div className="fixed safe-area-bottom-right z-20 flex flex-col items-end gap-2 select-none touch-none">
-        {/* Upper Skill Arc: Arc Nova (Q) & Aegis Pulse (F) */}
-        <div className="flex items-end gap-2 pr-1">
+      <div className="fixed safe-area-bottom-right z-20 flex flex-col items-end gap-1.5 select-none touch-none">
+        {/* Upper Skill Arc: Arc Nova (Q), Aegis Pulse (F), & Frost Wrath (C) */}
+        <div className="flex items-end gap-1.5 pr-0.5">
           <DeepGameButton
             label="NOVA"
             keyBadge="Q"
@@ -436,6 +461,23 @@ export function MobileControls({
             ariaLabel="Aegis Pulse healing ward skill"
             onTrigger={onSkill3}
             icon={<AegisEmblem className={iconCls} />}
+          />
+
+          <DeepGameButton
+            label="WRATH"
+            keyBadge="C"
+            ratio={skill4ReadyRatio}
+            sizeClass={skillSize}
+            accentHex="#67e8f9"
+            topBg="#0891b2"
+            bottomBg="#164e63"
+            lipColor="#083344"
+            ringColor="#a5f3fc"
+            textColor="#ecfeff"
+            readyGlow="rgba(103,232,249,0.48)"
+            ariaLabel="Frost Wrath freeze blast skill"
+            onTrigger={onSkill4}
+            icon={<FrostWrathEmblem className={iconCls} />}
           />
         </div>
 
