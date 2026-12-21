@@ -335,6 +335,7 @@ export default function App() {
       onError: (msg) => setMpError(msg),
     });
 
+    void client.connect();
     void refreshRooms();
 
     return () => {

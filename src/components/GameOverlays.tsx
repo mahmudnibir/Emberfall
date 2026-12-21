@@ -469,9 +469,9 @@ export function TitleOverlay({
       </header>
 
       {/* Main Content Stage */}
-      <main className="flex-1 w-full max-w-5xl mx-auto flex flex-col justify-center px-3 sm:px-6 py-4 sm:py-6">
+      <main className="flex-1 w-full max-w-5xl mx-auto flex flex-col px-3 sm:px-6 py-4 sm:py-6">
         {tab === 'play' && (
-          <div className="flex flex-col items-center justify-center gap-3">
+          <div className="my-auto flex flex-col items-center justify-center gap-3">
             {authError && !profileOpen && (
               <div className="w-full max-w-3xl bg-[#2a131a] border border-[#f43f5e]/60 px-3 py-1.5 text-[11px] text-[#fecdd3] text-center">
                 {authError}
@@ -1171,8 +1171,8 @@ export function TitleOverlay({
                   </>
                 ) : (
                   <>
-                    <WifiOff className="h-4 w-4 text-[#94a3b8]" />
-                    <span className="text-[#94a3b8]">Connecting on room join</span>
+                    <WifiOff className="h-4 w-4 text-[#fbbf24]" />
+                    <span className="text-[#94a3b8]">Connecting to Arena...</span>
                   </>
                 )}
               </div>
