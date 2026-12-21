@@ -1,22 +1,55 @@
+import { useState } from 'react';
 import {
+  ArrowRight,
+  BookOpen,
+  Check,
   Coins,
   Crosshair,
   Flame,
   Footprints,
+  Gamepad2,
   Heart,
+  Lock,
   Magnet,
+  Maximize2,
   Orbit,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   Shield,
+  Smartphone,
   Snowflake,
+  Star,
   Sword,
+  Swords,
   Trophy,
   Zap,
 } from 'lucide-react';
-import { CampUpgradeDef, HeroClassId, HudSnapshot, MetaProgression, UpgradeDef } from '../game/types';
-import { CAMP_UPGRADES, getCampCost, HERO_CLASSES } from '../game/upgrades';
+import {
+  CampUpgradeDef,
+  DifficultyId,
+  GameMode,
+  HeroClassId,
+  HudSnapshot,
+  MetaProgression,
+  TouchControlMode,
+  TouchControlSize,
+  UpgradeDef,
+} from '../game/types';
+import {
+  ACHIEVEMENTS,
+  CAMP_UPGRADES,
+  CAMPAIGN_STAGES,
+  countClaimableAchievements,
+  DIFFICULTIES,
+  getAchievementValue,
+  getCampCost,
+  getCampInvestedGold,
+  getStageDef,
+  getTotalStars,
+  HERO_CLASSES,
+} from '../game/upgrades';
 import { SocialShareButtons } from './SocialShareButtons';
 import { SpritePreview } from './SpritePreview';
 
@@ -27,7 +60,7 @@ function formatTime(sec: number): string {
 }
 
 function UpgradeIcon({ iconKey, color }: { iconKey: UpgradeDef['iconKey']; color: string }) {
-  const props = { className: 'h-6 w-6', style: { color } };
+  const props = { className: 'h-5 w-5 sm:h-6 sm:w-6', style: { color } };
   switch (iconKey) {
     case 'blade':
       return <Sword {...props} />;
@@ -56,102 +89,695 @@ function UpgradeIcon({ iconKey, color }: { iconKey: UpgradeDef['iconKey']; color
   }
 }
 
+type HubTab = 'play' | 'levels' | 'heroes' | 'upgrades' | 'records' | 'controls';
+
+function StarRow({ earned, size = 14 }: { earned: number; size?: number }) {
+  return (
+    <div className="inline-flex items-center gap-0.5" aria-label={`${earned} of 3 stars`}>
+      {[1, 2, 3].map((n) => (
+        <Star
+          key={n}
+          style={{ width: size, height: size }}
+          className={
+            n <= earned
+              ? 'fill-[#fbbf24] text-[#fbbf24]'
+              : 'fill-[#1e2636] text-[#3a4663]'
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
+function StatBar({ label, value, max, color }: { label: string; value: number; max: number; color: string }) {
+  const pct = Math.max(8, Math.min(100, Math.round((value / max) * 100)));
+  return (
+    <div className="flex items-center gap-2 text-xs">
+      <span className="w-12 text-[#94a3b8] shrink-0">{label}</span>
+      <div className="flex-1 h-2 bg-[#0e131e] border border-[#263044]">
+        <div className="h-full transition-[width] duration-200" style={{ width: `${pct}%`, backgroundColor: color }} />
+      </div>
+      <span className="w-8 text-right font-mono text-[11px] text-[#e2e8f0] tabular-nums">{value}</span>
+    </div>
+  );
+}
+
 interface TitleOverlayProps {
   meta: MetaProgression;
   onSelectClass: (id: HeroClassId) => void;
+  onSelectDifficulty: (id: DifficultyId) => void;
+  onSelectMode: (mode: GameMode) => void;
+  onSelectStage: (stageId: number) => void;
+  onSetTouchMode: (mode: TouchControlMode) => void;
+  onSetTouchSize: (size: TouchControlSize) => void;
+  onToggleForceTouch: () => void;
+  onRequestLandscapeFullscreen: () => void;
+  onBuyCamp: (id: CampUpgradeDef['id']) => void;
+  onRefundCamp: () => void;
+  onClaimAchievement: (id: string) => void;
   onStart: () => void;
-  onOpenCamp: () => void;
 }
 
-export function TitleOverlay({ meta, onSelectClass, onStart, onOpenCamp }: TitleOverlayProps) {
+export function TitleOverlay({
+  meta,
+  onSelectClass,
+  onSelectDifficulty,
+  onSelectMode,
+  onSelectStage,
+  onSetTouchMode,
+  onSetTouchSize,
+  onToggleForceTouch,
+  onRequestLandscapeFullscreen,
+  onBuyCamp,
+  onRefundCamp,
+  onClaimAchievement,
+  onStart,
+}: TitleOverlayProps) {
+  const [tab, setTab] = useState<HubTab>('play');
   const classIds: HeroClassId[] = ['vanguard', 'arcanist', 'ranger'];
+  const diffIds: DifficultyId[] = ['normal', 'veteran', 'nightmare'];
   const selected = HERO_CLASSES[meta.selectedClass];
+  const selectedDiff = DIFFICULTIES[meta.difficulty];
+  const selectedStage = getStageDef(meta.selectedStage);
+  const claimableCount = countClaimableAchievements(meta);
+  const investedGold = getCampInvestedGold(meta.campRanks);
+  const totalStars = getTotalStars(meta.stageStars);
+
+  const navItems: Array<{ id: HubTab; label: string; note?: string }> = [
+    { id: 'play', label: 'Play' },
+    { id: 'levels', label: 'Levels' },
+    { id: 'heroes', label: 'Heroes' },
+    { id: 'upgrades', label: 'Upgrades' },
+    { id: 'records', label: 'Quests', note: claimableCount > 0 ? `(${claimableCount})` : undefined },
+    { id: 'controls', label: 'Controls' },
+  ];
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col items-center justify-center p-4 sm:p-6 bg-gradient-to-b from-[#0b0e15]/68 via-[#0b0e15]/52 to-[#0b0e15]/84 overflow-y-auto custom-scroll">
-      <div className="w-full max-w-3xl flex flex-col items-center gap-6 my-auto">
-        {/* Crisp RPG Wordmark */}
-        <div className="text-center">
-          <h1
-            className="font-pixel text-4xl sm:text-6xl tracking-wide text-[#fbbf24] drop-shadow-[0_4px_0_#090b10]"
-            style={{ textWrap: 'balance' }}
-          >
-            EMBERFALL
-          </h1>
-          <p className="mt-2 text-sm sm:text-base text-[#cbd5e1] max-w-lg mx-auto">
-            Slay the horde, defeat each Floor Warden, and ascend the citadel.
-          </p>
-        </div>
+    <div className="fixed inset-0 z-20 flex flex-col bg-gradient-to-b from-[#0b0e15]/80 via-[#0b0e15]/60 to-[#0b0e15]/90 overflow-y-auto custom-scroll">
+      {/* Responsive single-row top navigation bar */}
+      <header className="landscape-compact-header w-full max-w-5xl mx-auto flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 py-3 sm:py-4 border-b border-[#253046]/80">
+        <button
+          type="button"
+          onClick={() => setTab('play')}
+          className="font-pixel text-sm sm:text-xl text-[#fbbf24] whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          EMBERFALL
+        </button>
 
-        {/* Unboxed Best Records */}
-        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs sm:text-sm text-[#e2e8f0] tabular-nums">
-          <span>Best Floor {meta.bestFloor}</span>
-          <span className="text-[#475569]" aria-hidden="true">·</span>
-          <span>Best Score {meta.bestScore.toLocaleString()}</span>
-          <span className="text-[#475569]" aria-hidden="true">·</span>
-          <span className="text-[#fbbf24]">{meta.gold.toLocaleString()} Gold</span>
-        </div>
-
-        {/* 3 Hero Class Cards with Live Animated Pixel Sprites */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full">
-          {classIds.map((id) => {
-            const cls = HERO_CLASSES[id];
-            const isSelected = meta.selectedClass === id;
-            const bestForClass = meta.classBestFloor[id] ?? 1;
+        <nav className="flex items-center gap-0.5 sm:gap-2 overflow-x-auto custom-scroll">
+          {navItems.map((item) => {
+            const active = tab === item.id;
             return (
               <button
-                key={id}
+                key={item.id}
                 type="button"
-                onClick={() => onSelectClass(id)}
-                className={`group flex sm:flex-col items-center gap-3 p-4 text-left sm:text-center border-2 transition-all cursor-pointer ${
-                  isSelected
-                    ? 'bg-[#1b2232]/95 border-[#fbbf24] shadow-[0_0_24px_rgba(245,158,11,0.22)]'
-                    : 'bg-[#141925]/88 border-[#2b3449] hover:border-[#4b5a7a]'
+                onClick={() => setTab(item.id)}
+                className={`min-h-[40px] px-2 sm:px-3 py-1.5 text-[11px] sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'text-[#fbbf24] border-b-2 border-[#fbbf24]'
+                    : 'text-[#cbd5e1] hover:text-[#f8fafc] border-b-2 border-transparent'
                 }`}
               >
-                <div className="flex items-center justify-center bg-[#0e121c] border border-[#2a344a] p-1">
-                  <SpritePreview hero={id} active={isSelected} size={76} />
-                </div>
-                <div className="min-w-0 flex-1 sm:flex-none">
-                  <div className="font-pixel text-base text-[#f8fafc] whitespace-nowrap">{cls.name}</div>
-                  <div className="text-xs font-medium mt-0.5" style={{ color: cls.accent }}>
-                    {cls.role}
-                  </div>
-                  <p className="text-xs text-[#94a3b8] mt-1.5 leading-snug">{cls.portraitNote}</p>
-                  <div className="mt-2 text-[11px] text-[#cbd5e1] tabular-nums">
-                    HP {cls.maxHp} · DMG {cls.damage} · F{bestForClass}
-                  </div>
-                </div>
+                {item.label}
+                {item.note && <span className="ml-1 text-[#4ade80] tabular-nums">{item.note}</span>}
               </button>
             );
           })}
-        </div>
+        </nav>
 
-        {/* Actions */}
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={onStart}
-            className="pixel-btn inline-flex items-center gap-2.5 bg-[#f59e0b] hover:bg-[#fbbf24] text-[#11151f] font-pixel text-base sm:text-lg font-bold px-8 py-3.5 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Play className="h-5 w-5 fill-current" />
-            Play Game
-          </button>
-          <button
-            type="button"
-            onClick={onOpenCamp}
-            className="pixel-btn inline-flex items-center gap-2 bg-[#1c2435] hover:bg-[#263047] text-[#f8fafc] font-semibold text-sm px-5 py-3.5 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Coins className="h-4 w-4 text-[#fbbf24]" />
-            Upgrades ({meta.gold})
-          </button>
+        <div className="hidden md:flex items-center gap-3 font-pixel text-xs whitespace-nowrap shrink-0 tabular-nums">
+          <span className="inline-flex items-center gap-1 text-[#fde047]">
+            <Star className="h-3.5 w-3.5 fill-[#fbbf24] text-[#fbbf24]" />
+            {totalStars}/{CAMPAIGN_STAGES.length * 3}
+          </span>
+          <span className="inline-flex items-center gap-1 text-[#fbbf24]">
+            <Coins className="h-4 w-4" />
+            {meta.gold.toLocaleString()}
+          </span>
         </div>
+      </header>
 
-        {/* Quiet controls line */}
-        <p className="text-xs text-[#94a3b8] text-center">
-          Move: WASD / Arrows · Dash: Space · {selected.skillName}: E · Auto-Attack Enabled
-        </p>
-      </div>
+      {/* Main Content Stage */}
+      <main className="flex-1 w-full max-w-4xl mx-auto flex flex-col justify-center px-3 sm:px-6 py-4 sm:py-6">
+        {tab === 'play' && (
+          <div className="flex flex-col items-center gap-4 sm:gap-5 text-center">
+            <div className="flex flex-col items-center">
+              <h1
+                className="font-pixel text-3xl sm:text-5xl tracking-wide text-[#fbbf24] drop-shadow-[0_4px_0_#090b10]"
+                style={{ textWrap: 'balance' }}
+              >
+                EMBERFALL
+              </h1>
+              <p className="mt-1 text-xs sm:text-sm text-[#cbd5e1] max-w-lg">
+                Conquer 10 citadel stages or climb Endless Tower.
+              </p>
+            </div>
+
+            {/* Quiet unboxed records strip */}
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-[#e2e8f0] tabular-nums">
+              <span>{totalStars}/{CAMPAIGN_STAGES.length * 3} Stars</span>
+              <span className="text-[#475569]" aria-hidden="true">·</span>
+              <span>Best Floor {meta.bestFloor}</span>
+              <span className="text-[#475569]" aria-hidden="true">·</span>
+              <span className="text-[#fbbf24]">{meta.gold.toLocaleString()} Gold</span>
+            </div>
+
+            {/* Active Hero Preview & Compact Launcher Card */}
+            <div className="landscape-compact-panel w-full max-w-2xl pixel-panel p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
+              <div className="flex flex-row sm:flex-col items-center gap-3 sm:gap-1 shrink-0">
+                <div className="bg-[#0e121c] border-2 border-[#313c54] p-1.5 sm:p-2">
+                  <SpritePreview hero={meta.selectedClass} active={true} size={82} />
+                </div>
+                <div className="text-left sm:text-center">
+                  <div className="font-pixel text-sm text-[#f8fafc]">{selected.name}</div>
+                  <div className="text-[11px] font-medium" style={{ color: selected.accent }}>
+                    {selected.role}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex-1 w-full text-left flex flex-col gap-3">
+                {/* Mode / Stage quick selector */}
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-1">
+                    <span className="text-[#94a3b8]">Mode</span>
+                    <button
+                      type="button"
+                      onClick={() => setTab('levels')}
+                      className="text-[#fbbf24] hover:underline font-medium cursor-pointer"
+                    >
+                      {meta.selectedMode === 'campaign'
+                        ? `Stage ${selectedStage.id}: ${selectedStage.name}`
+                        : 'Endless Tower'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 bg-[#0e131e] p-1 border border-[#2a3348]">
+                    <button
+                      type="button"
+                      onClick={() => onSelectMode('campaign')}
+                      className={`min-h-[38px] text-xs font-pixel cursor-pointer whitespace-nowrap ${
+                        meta.selectedMode === 'campaign'
+                          ? 'bg-[#232c42] text-[#fbbf24]'
+                          : 'text-[#94a3b8] hover:text-[#f8fafc]'
+                      }`}
+                    >
+                      Stage {selectedStage.id}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectMode('endless')}
+                      className={`min-h-[38px] text-xs font-pixel cursor-pointer whitespace-nowrap ${
+                        meta.selectedMode === 'endless'
+                          ? 'bg-[#232c42] text-[#38bdf8]'
+                          : 'text-[#94a3b8] hover:text-[#f8fafc]'
+                      }`}
+                    >
+                      Endless
+                    </button>
+                  </div>
+                </div>
+
+                {/* Class + Difficulty compact row */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <div className="text-[11px] text-[#94a3b8] mb-1">Hero</div>
+                    <div className="grid grid-cols-3 gap-1 bg-[#0e131e] p-1 border border-[#2a3348]">
+                      {classIds.map((id) => {
+                        const cls = HERO_CLASSES[id];
+                        const active = meta.selectedClass === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => onSelectClass(id)}
+                            className={`min-h-[36px] text-[10px] font-pixel cursor-pointer ${
+                              active ? 'bg-[#232c42] text-[#fbbf24]' : 'text-[#94a3b8] hover:text-[#f8fafc]'
+                            }`}
+                          >
+                            {cls.name.slice(0, 3)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-[#94a3b8] mb-1 truncate">
+                      <span style={{ color: selectedDiff.accent }}>{selectedDiff.name}</span> · {selectedDiff.rewardMult}×
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 bg-[#0e131e] p-1 border border-[#2a3348]">
+                      {diffIds.map((id) => {
+                        const d = DIFFICULTIES[id];
+                        const active = meta.difficulty === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => onSelectDifficulty(id)}
+                            className={`min-h-[36px] text-[10px] font-semibold cursor-pointer ${
+                              active ? 'bg-[#232c42]' : 'text-[#94a3b8] hover:text-[#e2e8f0]'
+                            }`}
+                            style={active ? { color: d.accent } : undefined}
+                          >
+                            {d.name.slice(0, 4)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Primary Play & Landscape Action */}
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={onStart}
+                    className="pixel-btn min-h-[46px] flex-1 inline-flex items-center justify-center gap-2 bg-[#f59e0b] hover:bg-[#fbbf24] text-[#11151f] font-pixel text-sm sm:text-base font-bold px-5 py-2.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Play className="h-4 w-4 sm:h-5 sm:w-5 fill-current" />
+                    {meta.selectedMode === 'campaign' ? `Play Stage ${selectedStage.id}` : 'Play Endless'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('levels')}
+                    className="pixel-btn min-h-[46px] inline-flex items-center gap-1.5 bg-[#1e2638] text-[#f8fafc] font-semibold text-xs sm:text-sm px-3.5 py-2.5 cursor-pointer whitespace-nowrap"
+                  >
+                    Levels
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onRequestLandscapeFullscreen}
+                    aria-label="Fullscreen landscape mode"
+                    className="pixel-btn min-h-[46px] min-w-[46px] inline-flex items-center justify-center bg-[#1e2638] text-[#cbd5e1] hover:text-[#fbbf24] cursor-pointer"
+                  >
+                    <Maximize2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'levels' && (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-pixel text-xl sm:text-2xl text-[#fbbf24]">Citadel Levels</h2>
+                <p className="text-xs text-[#cbd5e1] mt-0.5">
+                  Clear each stage to unlock the next and earn up to 3 stars.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 font-pixel text-xs text-[#fde047] tabular-nums">
+                <Star className="h-4 w-4 fill-[#fbbf24] text-[#fbbf24]" />
+                {totalStars} / {CAMPAIGN_STAGES.length * 3} Stars
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+              {CAMPAIGN_STAGES.map((stage) => {
+                const unlocked = stage.id <= meta.unlockedStage;
+                const stars = meta.stageStars[stage.id] ?? 0;
+                const active = meta.selectedMode === 'campaign' && meta.selectedStage === stage.id;
+                return (
+                  <button
+                    key={stage.id}
+                    type="button"
+                    disabled={!unlocked}
+                    onClick={() => onSelectStage(stage.id)}
+                    className={`min-h-[104px] p-3 text-left flex flex-col justify-between border-2 transition-all ${
+                      !unlocked
+                        ? 'bg-[#121622]/75 border-[#222a3c] text-[#64748b] cursor-not-allowed opacity-75'
+                        : active
+                        ? 'bg-[#1d2538] border-[#fbbf24] shadow-[0_0_16px_rgba(245,158,11,0.2)] cursor-pointer'
+                        : 'bg-[#151b29] border-[#2e3850] hover:border-[#4d5e82] cursor-pointer'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className={`font-pixel text-sm ${active ? 'text-[#fbbf24]' : 'text-[#f8fafc]'}`}>
+                        {stage.id}
+                      </span>
+                      {unlocked ? <StarRow earned={stars} size={12} /> : <Lock className="h-3.5 w-3.5" />}
+                    </div>
+                    <div className="my-1">
+                      <div className="text-xs font-semibold leading-tight text-[#e2e8f0] line-clamp-2">
+                        {stage.name}
+                      </div>
+                      <div className="text-[10px] text-[#94a3b8] mt-0.5 truncate">{stage.subtitle}</div>
+                    </div>
+                    <div className="text-[10px] font-mono text-[#fbbf24] tabular-nums">
+                      +{stage.bonusGold}g · {stage.killGoal} foes
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectMode('endless');
+                  onStart();
+                }}
+                className="pixel-btn min-h-[44px] inline-flex items-center gap-2 bg-[#1c283d] border-[#38bdf8] text-[#7dd3fc] font-pixel text-xs px-4 py-2.5 cursor-pointer whitespace-nowrap"
+              >
+                Endless Tower
+              </button>
+              <button
+                type="button"
+                onClick={onStart}
+                className="pixel-btn min-h-[44px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold px-6 py-2.5 cursor-pointer whitespace-nowrap"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                Play Stage {selectedStage.id}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {tab === 'heroes' && (
+          <div className="flex flex-col gap-4">
+            <div className="text-center">
+              <h2 className="font-pixel text-xl sm:text-3xl text-[#fbbf24]">Hero Roster</h2>
+              <p className="text-xs sm:text-sm text-[#cbd5e1] mt-1">Compare stats, weapons, and signature skills</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {classIds.map((id) => {
+                const cls = HERO_CLASSES[id];
+                const isSelected = meta.selectedClass === id;
+                return (
+                  <div
+                    key={id}
+                    className={`pixel-panel p-4 flex flex-col gap-3 border-2 ${
+                      isSelected ? 'border-[#fbbf24]' : 'border-[#2c364d]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="bg-[#0e121c] border border-[#2b354b] p-1">
+                        <SpritePreview hero={id} active={true} size={62} />
+                      </div>
+                      <div>
+                        <div className="font-pixel text-sm sm:text-base text-[#f8fafc]">{cls.name}</div>
+                        <div className="text-xs font-medium" style={{ color: cls.accent }}>
+                          {cls.role}
+                        </div>
+                        <div className="text-[11px] text-[#94a3b8] tabular-nums">
+                          Best Stage {meta.classBestFloor[id] ?? 1}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <StatBar label="HP" value={cls.maxHp} max={150} color="#10b981" />
+                      <StatBar label="Damage" value={cls.damage} max={30} color="#f87171" />
+                      <StatBar label="Speed" value={cls.moveSpeed} max={200} color="#38bdf8" />
+                      <StatBar label="Crit %" value={Math.round(cls.critChance * 100)} max={30} color="#fbbf24" />
+                      <StatBar label="Armor" value={cls.armor} max={5} color="#94a3b8" />
+                    </div>
+
+                    <div className="pt-2 border-t border-[#263044] text-[11px] text-[#cbd5e1] space-y-0.5">
+                      <div><span className="text-[#94a3b8]">Weapon:</span> {cls.weaponName}</div>
+                      <div><span className="text-[#94a3b8]">Skill:</span> <span style={{ color: cls.accent }}>{cls.skillName}</span></div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onSelectClass(id)}
+                      className={`pixel-btn min-h-[42px] mt-auto py-2 text-xs font-pixel cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#f59e0b] text-[#11151f] font-bold'
+                          : 'bg-[#1e2638] text-[#f8fafc]'
+                      }`}
+                    >
+                      {isSelected ? 'Selected' : `Choose ${cls.name}`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {tab === 'upgrades' && (
+          <div className="pixel-panel p-4 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 className="font-pixel text-xl sm:text-2xl text-[#fbbf24]">Camp Upgrades</h2>
+                <p className="text-xs text-[#94a3b8] mt-0.5">Permanent bonuses kept across every stage and hero</p>
+              </div>
+              <div className="flex items-center gap-2.5">
+                {investedGold > 0 && (
+                  <button
+                    type="button"
+                    onClick={onRefundCamp}
+                    className="pixel-btn min-h-[40px] inline-flex items-center gap-1.5 bg-[#1e2638] text-[#cbd5e1] text-xs font-semibold px-3 py-2 cursor-pointer whitespace-nowrap"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Refund ({investedGold}g)
+                  </button>
+                )}
+                <div className="flex items-center gap-1.5 font-pixel text-sm sm:text-base text-[#fbbf24] tabular-nums">
+                  <Coins className="h-4 w-4 sm:h-5 sm:w-5" />
+                  {meta.gold.toLocaleString()}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {CAMP_UPGRADES.map((def) => {
+                const rank = meta.campRanks[def.id] ?? 0;
+                const maxed = rank >= def.maxRank;
+                const cost = getCampCost(def, rank);
+                const canAfford = !maxed && meta.gold >= cost;
+
+                return (
+                  <div
+                    key={def.id}
+                    className="flex items-center justify-between gap-3 p-3 bg-[#161c2a] border border-[#2d374e]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-pixel text-xs sm:text-sm text-[#f8fafc]">{def.name}</span>
+                        <span className="text-xs text-[#94a3b8] tabular-nums">
+                          {rank}/{def.maxRank}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#cbd5e1] mt-0.5">{def.perRankLabel} · {def.description}</p>
+                      <div className="flex gap-1 mt-1.5">
+                        {Array.from({ length: def.maxRank }).map((_, idx) => (
+                          <span
+                            key={idx}
+                            className={`h-1.5 flex-1 ${idx < rank ? 'bg-[#fbbf24]' : 'bg-[#263044]'}`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canAfford}
+                      onClick={() => onBuyCamp(def.id)}
+                      className={`pixel-btn min-h-[42px] px-3 py-2 text-xs font-pixel tabular-nums shrink-0 whitespace-nowrap ${
+                        maxed
+                          ? 'bg-[#1f2937] text-[#4ade80] cursor-default opacity-85'
+                          : canAfford
+                          ? 'bg-[#f59e0b] text-[#11151f] cursor-pointer'
+                          : 'bg-[#1e2433] text-[#64748b] cursor-not-allowed opacity-70'
+                      }`}
+                    >
+                      {maxed ? 'MAX' : `${cost}g`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {tab === 'records' && (
+          <div className="flex flex-col gap-4">
+            <div className="pixel-panel p-4 sm:p-5">
+              <h2 className="font-pixel text-lg sm:text-xl text-[#fbbf24] mb-3">Lifetime Records</h2>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
+                {[
+                  { label: 'Best Stage', value: meta.bestFloor },
+                  { label: 'Stars', value: `${totalStars}/30` },
+                  { label: 'Best Score', value: meta.bestScore.toLocaleString() },
+                  { label: 'Best Kills', value: meta.bestKills },
+                  { label: 'Best Combo', value: `${meta.bestCombo}x` },
+                  { label: 'Longest', value: formatTime(meta.bestTime) },
+                ].map((stat) => (
+                  <div key={stat.label} className="bg-[#151b28] border border-[#283247] p-2.5">
+                    <div className="text-[10px] sm:text-[11px] text-[#94a3b8]">{stat.label}</div>
+                    <div className="font-pixel text-xs sm:text-sm text-[#f8fafc] tabular-nums mt-0.5">
+                      {stat.value}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="pixel-panel p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h2 className="font-pixel text-lg sm:text-xl text-[#fbbf24]">Quests</h2>
+                <span className="text-xs text-[#cbd5e1] tabular-nums">
+                  {meta.claimedAchievements.length}/{ACHIEVEMENTS.length} Claimed
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {ACHIEVEMENTS.map((a) => {
+                  const val = getAchievementValue(meta, a.metric);
+                  const pct = Math.min(100, Math.round((val / a.target) * 100));
+                  const done = val >= a.target;
+                  const claimed = meta.claimedAchievements.includes(a.id);
+
+                  return (
+                    <div
+                      key={a.id}
+                      className="flex items-center justify-between gap-3 p-3 bg-[#161c2a] border border-[#2d374e]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-pixel text-xs text-[#f8fafc]">{a.name}</span>
+                          {claimed && <Check className="h-3.5 w-3.5 text-[#4ade80]" />}
+                        </div>
+                        <p className="text-[11px] text-[#94a3b8] mt-0.5">{a.description}</p>
+                        <div className="flex items-center gap-2 mt-1.5">
+                          <div className="flex-1 h-1.5 bg-[#0e131e]">
+                            <div className={`h-full ${done ? 'bg-[#4ade80]' : 'bg-[#f59e0b]'}`} style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="font-mono text-[10px] text-[#cbd5e1] tabular-nums">
+                            {Math.min(val, a.target)}/{a.target}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!done || claimed}
+                        onClick={() => onClaimAchievement(a.id)}
+                        className={`pixel-btn min-h-[40px] px-3 py-1.5 text-xs font-pixel tabular-nums shrink-0 whitespace-nowrap ${
+                          claimed
+                            ? 'bg-[#1a2232] text-[#4ade80] cursor-default opacity-80'
+                            : done
+                            ? 'bg-[#10b981] text-[#052e16] font-bold cursor-pointer'
+                            : 'bg-[#1e2433] text-[#64748b] cursor-not-allowed opacity-75'
+                        }`}
+                      >
+                        {claimed ? 'DONE' : `+${a.rewardGold}g`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'controls' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Mobile & Touch Controls Options */}
+            <div className="pixel-panel p-4 sm:p-5 flex flex-col gap-4">
+              <div className="flex items-center gap-2 text-[#fbbf24]">
+                <Smartphone className="h-5 w-5" />
+                <h2 className="font-pixel text-lg">Mobile Options</h2>
+              </div>
+
+              <div>
+                <div className="text-xs text-[#94a3b8] mb-1.5">Movement Control Style</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSetTouchMode('joystick')}
+                    className={`min-h-[44px] border-2 text-xs font-pixel cursor-pointer ${
+                      meta.touchMode === 'joystick'
+                        ? 'bg-[#232c42] border-[#fbbf24] text-[#fbbf24]'
+                        : 'bg-[#141a27] border-[#2b3449] text-[#cbd5e1]'
+                    }`}
+                  >
+                    Joystick
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSetTouchMode('dpad')}
+                    className={`min-h-[44px] border-2 text-xs font-pixel cursor-pointer ${
+                      meta.touchMode === 'dpad'
+                        ? 'bg-[#232c42] border-[#fbbf24] text-[#fbbf24]'
+                        : 'bg-[#141a27] border-[#2b3449] text-[#cbd5e1]'
+                    }`}
+                  >
+                    D-Pad
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs text-[#94a3b8] mb-1.5">On-Screen Button Size</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSetTouchSize('compact')}
+                    className={`min-h-[44px] border-2 text-xs font-semibold cursor-pointer ${
+                      meta.touchSize === 'compact'
+                        ? 'bg-[#232c42] border-[#fbbf24] text-[#fbbf24]'
+                        : 'bg-[#141a27] border-[#2b3449] text-[#cbd5e1]'
+                    }`}
+                  >
+                    Compact
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSetTouchSize('large')}
+                    className={`min-h-[44px] border-2 text-xs font-semibold cursor-pointer ${
+                      meta.touchSize === 'large'
+                        ? 'bg-[#232c42] border-[#fbbf24] text-[#fbbf24]'
+                        : 'bg-[#141a27] border-[#2b3449] text-[#cbd5e1]'
+                    }`}
+                  >
+                    Large Thumb
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={onToggleForceTouch}
+                  className={`pixel-btn min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 text-xs font-semibold px-3 cursor-pointer ${
+                    meta.forceTouchControls
+                      ? 'bg-[#10b981] text-[#052e16]'
+                      : 'bg-[#1e2638] text-[#e2e8f0]'
+                  }`}
+                >
+                  <Gamepad2 className="h-4 w-4" />
+                  {meta.forceTouchControls ? 'Touch Buttons: Always On' : 'Touch Buttons: Auto'}
+                </button>
+                <button
+                  type="button"
+                  onClick={onRequestLandscapeFullscreen}
+                  className="pixel-btn min-h-[44px] inline-flex items-center justify-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-xs font-bold px-4 cursor-pointer whitespace-nowrap"
+                >
+                  <Maximize2 className="h-4 w-4" />
+                  Landscape Fullscreen
+                </button>
+              </div>
+            </div>
+
+            {/* Quick Keyboard & Objective Guide */}
+            <div className="pixel-panel p-4 sm:p-5 flex flex-col gap-3">
+              <div className="flex items-center gap-2 text-[#38bdf8]">
+                <BookOpen className="h-5 w-5" />
+                <h2 className="font-pixel text-lg">How to Play</h2>
+              </div>
+              <ul className="space-y-2 text-xs text-[#cbd5e1] leading-relaxed">
+                <li><span className="text-[#f8fafc] font-semibold">Move:</span> WASD / Arrow keys, or mobile Joystick / D-Pad</li>
+                <li><span className="text-[#f8fafc] font-semibold">Attack:</span> Auto-attacks nearest foe, or tap <span className="text-[#fbbf24]">ATK</span> on mobile for burst strikes</li>
+                <li><span className="text-[#f8fafc] font-semibold">Dash [Space]:</span> Fast dodge with brief invulnerability frames</li>
+                <li><span className="text-[#f8fafc] font-semibold">Skill [E]:</span> Unleash your class signature attack</li>
+                <li><span className="text-[#f8fafc] font-semibold">Stage Stars:</span> Clear stage (1★) · 50%+ HP left (2★) · Beat par time or 15x combo (3★)</li>
+                <li><span className="text-[#f8fafc] font-semibold">Shrines:</span> Touch Frenzy (orange) or Soul Magnet (blue) pedestals for huge boosts</li>
+              </ul>
+            </div>
+          </div>
+        )}
+      </main>
     </div>
   );
 }
@@ -159,41 +785,62 @@ export function TitleOverlay({ meta, onSelectClass, onStart, onOpenCamp }: Title
 interface LevelUpOverlayProps {
   level: number;
   choices: Array<{ def: UpgradeDef; nextLevel: number }>;
+  rerollsLeft: number;
   onSelect: (index: number) => void;
+  onReroll: () => void;
 }
 
-export function LevelUpOverlay({ level, choices, onSelect }: LevelUpOverlayProps) {
+export function LevelUpOverlay({ level, choices, rerollsLeft, onSelect, onReroll }: LevelUpOverlayProps) {
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#070a10]/78 backdrop-blur-[2px]">
-      <div className="w-full max-w-3xl pixel-panel p-5 sm:p-6">
-        <div className="text-center mb-5">
-          <h2 className="font-pixel text-2xl sm:text-3xl text-[#fbbf24]">Level {level}</h2>
-          <p className="text-sm text-[#cbd5e1] mt-1">Choose one upgrade to strengthen your build</p>
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/82 backdrop-blur-[2px] overflow-y-auto custom-scroll">
+      <div className="landscape-compact-panel w-full max-w-3xl pixel-panel p-4 sm:p-6 my-auto">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-5">
+          <div>
+            <h2 className="font-pixel text-xl sm:text-3xl text-[#fbbf24]">Level {level}</h2>
+            <p className="text-xs sm:text-sm text-[#cbd5e1]">Pick one upgrade</p>
+          </div>
+          <button
+            type="button"
+            disabled={rerollsLeft <= 0}
+            onClick={onReroll}
+            className={`pixel-btn min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-pixel tabular-nums whitespace-nowrap ${
+              rerollsLeft > 0
+                ? 'bg-[#222c42] text-[#f8fafc] cursor-pointer hover:bg-[#2c3854]'
+                : 'bg-[#171c28] text-[#64748b] cursor-not-allowed opacity-70'
+            }`}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Reroll ({rerollsLeft})
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           {choices.map(({ def, nextLevel }, idx) => (
             <button
               key={def.id}
               type="button"
               onClick={() => onSelect(idx)}
-              className="group flex flex-col justify-between text-left p-4 bg-[#1a2030] border-2 border-[#303b54] hover:border-[#fbbf24] hover:bg-[#222b40] transition-all cursor-pointer"
+              className="group min-h-[48px] flex sm:flex-col justify-between items-center sm:items-stretch gap-3 text-left p-3 sm:p-4 bg-[#1a2030] border-2 border-[#303b54] hover:border-[#fbbf24] hover:bg-[#222b40] transition-all cursor-pointer"
             >
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <div className="h-10 w-10 flex items-center justify-center bg-[#0f1420] border border-[#2c364d]">
+              <div className="flex sm:flex-col items-center sm:items-start gap-3 sm:gap-0 flex-1">
+                <div className="flex items-center justify-between sm:w-full gap-2 sm:mb-2">
+                  <div className="h-9 w-9 sm:h-10 sm:w-10 flex items-center justify-center bg-[#0f1420] border border-[#2c364d] shrink-0">
                     <UpgradeIcon iconKey={def.iconKey} color={def.accent} />
                   </div>
-                  <span className="font-mono text-xs text-[#94a3b8] tabular-nums">[{idx + 1}] Lv {nextLevel}</span>
+                  <span className="hidden sm:inline font-mono text-xs text-[#94a3b8] tabular-nums">
+                    [{idx + 1}] Lv {nextLevel}
+                  </span>
                 </div>
-                <div className="font-pixel text-sm text-[#f8fafc]">{def.name}</div>
-                <div className="text-[11px] font-medium mt-0.5 capitalize" style={{ color: def.accent }}>
-                  {def.kind}
+                <div className="min-w-0">
+                  <div className="font-pixel text-xs sm:text-sm text-[#f8fafc]">{def.name}</div>
+                  <div className="text-[11px] font-medium capitalize" style={{ color: def.accent }}>
+                    {def.kind} · Lv {nextLevel}
+                  </div>
+                  <p className="text-[11px] sm:text-xs text-[#cbd5e1] mt-1 leading-snug">{def.description(nextLevel)}</p>
                 </div>
-                <p className="text-xs text-[#cbd5e1] mt-2 leading-relaxed">{def.description(nextLevel)}</p>
               </div>
-              <div className="mt-4 pt-2 border-t border-[#2a3348] text-xs font-semibold text-[#fbbf24] group-hover:translate-x-0.5 transition-transform">
-                Select
+              <div className="sm:mt-3 sm:pt-2 sm:border-t sm:border-[#2a3348] text-xs font-semibold text-[#fbbf24] shrink-0">
+                Pick
               </div>
             </button>
           ))}
@@ -206,26 +853,41 @@ export function LevelUpOverlay({ level, choices, onSelect }: LevelUpOverlayProps
 interface CampShrineOverlayProps {
   meta: MetaProgression;
   onBuy: (id: CampUpgradeDef['id']) => void;
+  onRefund: () => void;
   onBack: () => void;
   onStart: () => void;
 }
 
-export function CampShrineOverlay({ meta, onBuy, onBack, onStart }: CampShrineOverlayProps) {
+export function CampShrineOverlay({ meta, onBuy, onRefund, onBack, onStart }: CampShrineOverlayProps) {
+  const investedGold = getCampInvestedGold(meta.campRanks);
+
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#070a10]/82 backdrop-blur-[2px] overflow-y-auto custom-scroll">
-      <div className="w-full max-w-2xl pixel-panel p-5 sm:p-6 my-auto">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/84 backdrop-blur-[2px] overflow-y-auto custom-scroll">
+      <div className="w-full max-w-2xl pixel-panel p-4 sm:p-6 my-auto">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <h2 className="font-pixel text-2xl text-[#fbbf24]">Camp Upgrades</h2>
-            <p className="text-xs text-[#94a3b8] mt-1">Permanent bonuses kept across every run</p>
+            <h2 className="font-pixel text-xl sm:text-2xl text-[#fbbf24]">Camp Upgrades</h2>
+            <p className="text-xs text-[#94a3b8]">Permanent bonuses kept across every run</p>
           </div>
-          <div className="flex items-center gap-1.5 font-pixel text-base text-[#fbbf24] tabular-nums">
-            <Coins className="h-5 w-5" />
-            {meta.gold.toLocaleString()}
+          <div className="flex items-center gap-2.5">
+            {investedGold > 0 && (
+              <button
+                type="button"
+                onClick={onRefund}
+                className="pixel-btn min-h-[40px] inline-flex items-center gap-1.5 bg-[#1e2638] text-[#cbd5e1] text-xs font-semibold px-3 py-2 cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Refund ({investedGold}g)
+              </button>
+            )}
+            <div className="flex items-center gap-1.5 font-pixel text-sm sm:text-base text-[#fbbf24] tabular-nums">
+              <Coins className="h-4 w-4 sm:h-5 sm:w-5" />
+              {meta.gold.toLocaleString()}
+            </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {CAMP_UPGRADES.map((def) => {
             const rank = meta.campRanks[def.id] ?? 0;
             const maxed = rank >= def.maxRank;
@@ -235,22 +897,20 @@ export function CampShrineOverlay({ meta, onBuy, onBack, onStart }: CampShrineOv
             return (
               <div
                 key={def.id}
-                className="flex items-center justify-between gap-3 p-3.5 bg-[#181f2e] border border-[#2d374e]"
+                className="flex items-center justify-between gap-3 p-3 bg-[#181f2e] border border-[#2d374e]"
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-pixel text-sm text-[#f8fafc]">{def.name}</span>
-                    <span className="text-xs text-[#94a3b8] tabular-nums">
-                      {rank}/{def.maxRank}
-                    </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-pixel text-xs sm:text-sm text-[#f8fafc]">{def.name}</span>
+                    <span className="text-xs text-[#94a3b8] tabular-nums">{rank}/{def.maxRank}</span>
                   </div>
-                  <p className="text-xs text-[#cbd5e1] mt-0.5">{def.perRankLabel} · {def.description}</p>
+                  <p className="text-[11px] text-[#cbd5e1] mt-0.5">{def.perRankLabel} · {def.description}</p>
                 </div>
                 <button
                   type="button"
                   disabled={!canAfford}
                   onClick={() => onBuy(def.id)}
-                  className={`pixel-btn px-3 py-2 text-xs font-pixel tabular-nums shrink-0 whitespace-nowrap ${
+                  className={`pixel-btn min-h-[42px] px-3 py-2 text-xs font-pixel tabular-nums shrink-0 whitespace-nowrap ${
                     maxed
                       ? 'bg-[#1f2937] text-[#4ade80] cursor-default opacity-85'
                       : canAfford
@@ -265,21 +925,21 @@ export function CampShrineOverlay({ meta, onBuy, onBack, onStart }: CampShrineOv
           })}
         </div>
 
-        <div className="mt-6 flex items-center justify-between gap-3">
+        <div className="mt-5 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onBack}
-            className="pixel-btn bg-[#1f2738] text-[#e2e8f0] text-sm font-semibold px-4 py-2.5 cursor-pointer whitespace-nowrap"
+            className="pixel-btn min-h-[44px] bg-[#1f2738] text-[#e2e8f0] text-sm font-semibold px-4 py-2.5 cursor-pointer whitespace-nowrap"
           >
-            Back
+            Main Menu
           </button>
           <button
             type="button"
             onClick={onStart}
-            className="pixel-btn inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold px-6 py-2.5 cursor-pointer whitespace-nowrap"
+            className="pixel-btn min-h-[44px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold px-6 py-2.5 cursor-pointer whitespace-nowrap"
           >
             <Play className="h-4 w-4 fill-current" />
-            Play Game
+            Play Again
           </button>
         </div>
       </div>
@@ -288,40 +948,215 @@ export function CampShrineOverlay({ meta, onBuy, onBack, onStart }: CampShrineOv
 }
 
 interface PauseOverlayProps {
+  hud: HudSnapshot;
   onResume: () => void;
   onRestart: () => void;
   onTitle: () => void;
+  onSetTouchMode: (mode: TouchControlMode) => void;
+  onToggleForceTouch: () => void;
 }
 
-export function PauseOverlay({ onResume, onRestart, onTitle }: PauseOverlayProps) {
+export function PauseOverlay({
+  hud,
+  onResume,
+  onRestart,
+  onTitle,
+  onSetTouchMode,
+  onToggleForceTouch,
+}: PauseOverlayProps) {
+  const diff = DIFFICULTIES[hud.difficulty];
+  const hero = HERO_CLASSES[hud.heroClass];
+
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#070a10]/72 backdrop-blur-[2px]">
-      <div className="w-full max-w-xs pixel-panel p-6 text-center flex flex-col gap-3">
-        <div className="flex items-center justify-center gap-2 text-[#fbbf24]">
-          <Pause className="h-5 w-5" />
-          <h2 className="font-pixel text-2xl">Paused</h2>
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/78 backdrop-blur-[2px] overflow-y-auto custom-scroll">
+      <div className="landscape-compact-panel w-full max-w-lg pixel-panel p-4 sm:p-6 flex flex-col gap-3.5 my-auto">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-[#fbbf24]">
+            <Pause className="h-5 w-5" />
+            <h2 className="font-pixel text-xl sm:text-2xl">Paused</h2>
+          </div>
+          <div className="text-xs font-semibold truncate" style={{ color: diff.accent }}>
+            {hero.name} · {diff.name}
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={onResume}
-          className="pixel-btn mt-2 bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold py-3 cursor-pointer"
-        >
-          Resume
-        </button>
-        <button
-          type="button"
-          onClick={onRestart}
-          className="pixel-btn bg-[#222a3d] text-[#f8fafc] font-semibold text-sm py-2.5 cursor-pointer"
-        >
-          Restart Run
-        </button>
-        <button
-          type="button"
-          onClick={onTitle}
-          className="pixel-btn bg-[#19202f] text-[#cbd5e1] font-semibold text-sm py-2.5 cursor-pointer"
-        >
-          Main Menu
-        </button>
+
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-center">
+          {[
+            { label: 'DMG', value: hud.stats.damage },
+            { label: 'SPD', value: hud.stats.moveSpeed },
+            { label: 'Crit', value: `${hud.stats.critChance}%` },
+            { label: 'ARM', value: hud.stats.armor },
+            { label: 'Atk/s', value: hud.stats.attackSpeed },
+            { label: 'Mag', value: hud.stats.magnetRadius },
+          ].map((s) => (
+            <div key={s.label} className="bg-[#151b28] border border-[#283247] p-2">
+              <div className="text-[10px] text-[#94a3b8]">{s.label}</div>
+              <div className="font-mono text-xs sm:text-sm font-bold text-[#f8fafc] tabular-nums">{s.value}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* Quick Mobile Control Toggles inside Pause */}
+        <div className="flex flex-wrap items-center gap-2 bg-[#151b28] border border-[#283247] p-2.5 text-xs">
+          <span className="text-[#94a3b8] mr-auto">Touch Controls</span>
+          <button
+            type="button"
+            onClick={() => onSetTouchMode(hud.touchMode === 'joystick' ? 'dpad' : 'joystick')}
+            className="min-h-[38px] px-3 bg-[#1e2638] border border-[#35415c] text-[#f8fafc] font-semibold cursor-pointer"
+          >
+            {hud.touchMode === 'joystick' ? 'Joystick' : 'D-Pad'}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleForceTouch}
+            className={`min-h-[38px] px-3 border font-semibold cursor-pointer ${
+              hud.forceTouchControls
+                ? 'bg-[#10b981] border-[#34d399] text-[#052e16]'
+                : 'bg-[#1e2638] border-[#35415c] text-[#cbd5e1]'
+            }`}
+          >
+            {hud.forceTouchControls ? 'Always On' : 'Auto'}
+          </button>
+        </div>
+
+        {hud.activeUpgrades.length > 0 && (
+          <div className="bg-[#151b28] border border-[#283247] p-2.5">
+            <div className="flex items-center gap-1.5 text-[11px] text-[#94a3b8] mb-1">
+              <Swords className="h-3.5 w-3.5" />
+              Active Build
+            </div>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums">
+              {hud.activeUpgrades.map((u) => (
+                <span key={u.id} style={{ color: u.accent }} className="font-medium">
+                  {u.name} Lv {u.level}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-3 gap-2 pt-0.5">
+          <button
+            type="button"
+            onClick={onResume}
+            className="pixel-btn min-h-[46px] bg-[#f59e0b] text-[#11151f] font-pixel text-xs sm:text-sm font-bold cursor-pointer"
+          >
+            Resume
+          </button>
+          <button
+            type="button"
+            onClick={onRestart}
+            className="pixel-btn min-h-[46px] bg-[#222a3d] text-[#f8fafc] font-semibold text-xs sm:text-sm cursor-pointer"
+          >
+            Restart
+          </button>
+          <button
+            type="button"
+            onClick={onTitle}
+            className="pixel-btn min-h-[46px] bg-[#19202f] text-[#cbd5e1] font-semibold text-xs sm:text-sm cursor-pointer"
+          >
+            Menu
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface StageClearOverlayProps {
+  hud: HudSnapshot;
+  meta: MetaProgression;
+  onNextStage: () => void;
+  onReplay: () => void;
+  onOpenCamp: () => void;
+  onTitle: () => void;
+}
+
+export function StageClearOverlay({
+  hud,
+  meta,
+  onNextStage,
+  onReplay,
+  onOpenCamp,
+  onTitle,
+}: StageClearOverlayProps) {
+  const hero = HERO_CLASSES[hud.heroClass];
+  const hasNext = hud.stageNumber < CAMPAIGN_STAGES.length;
+
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/85 backdrop-blur-[2px] overflow-y-auto custom-scroll">
+      <div className="landscape-compact-panel w-full max-w-lg pixel-panel p-5 sm:p-6 text-center my-auto border-[#fbbf24]">
+        <div className="flex justify-center mb-2">
+          <StarRow earned={hud.stageStarsEarned} size={32} />
+        </div>
+        <h2 className="font-pixel text-2xl sm:text-3xl text-[#fde047]">Stage {hud.stageNumber} Clear!</h2>
+        <p className="text-xs sm:text-sm text-[#cbd5e1] mt-1">{hud.stageName}</p>
+        {hud.nextStageUnlocked && (
+          <div className="mt-1.5 text-xs font-pixel text-[#4ade80]">
+            Stage {hud.stageNumber + 1} Unlocked
+          </div>
+        )}
+
+        <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+          {[
+            { label: 'Bonus Gold', value: `+${hud.stageBonusGold}` },
+            { label: 'Score', value: hud.score.toLocaleString() },
+            { label: 'Time', value: formatTime(hud.timeSeconds) },
+            { label: 'Kills', value: hud.kills },
+            { label: 'Combo', value: `${hud.bestRunCombo}x` },
+            { label: 'Bank Gold', value: meta.gold.toLocaleString() },
+          ].map((stat) => (
+            <div key={stat.label} className="bg-[#151b28] border border-[#283247] p-2">
+              <div className="text-[10px] text-[#94a3b8]">{stat.label}</div>
+              <div className="font-pixel text-xs sm:text-sm text-[#f8fafc] tabular-nums mt-0.5">{stat.value}</div>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          {hasNext ? (
+            <button
+              type="button"
+              onClick={onNextStage}
+              className="pixel-btn min-h-[46px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold px-6 py-2.5 cursor-pointer whitespace-nowrap"
+            >
+              Stage {hud.stageNumber + 1}
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onTitle}
+              className="pixel-btn min-h-[46px] inline-flex items-center gap-2 bg-[#10b981] text-[#052e16] font-pixel text-sm font-bold px-6 py-2.5 cursor-pointer whitespace-nowrap"
+            >
+              <Trophy className="h-4 w-4" />
+              Victory!
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onReplay}
+            className="pixel-btn min-h-[46px] bg-[#20283b] text-[#f8fafc] text-xs sm:text-sm font-semibold px-4 py-2.5 cursor-pointer whitespace-nowrap"
+          >
+            Replay
+          </button>
+          <button
+            type="button"
+            onClick={onOpenCamp}
+            className="pixel-btn min-h-[46px] bg-[#1e2638] text-[#fbbf24] text-xs sm:text-sm font-semibold px-4 py-2.5 cursor-pointer whitespace-nowrap"
+          >
+            Upgrades
+          </button>
+        </div>
+
+        <div className="mt-4 pt-3 border-t border-[#283247]">
+          <SocialShareButtons
+            floor={hud.stageNumber}
+            score={hud.score}
+            kills={hud.kills}
+            heroName={hero.name}
+          />
+        </div>
       </div>
     </div>
   );
@@ -337,49 +1172,50 @@ interface GameOverOverlayProps {
 
 export function GameOverOverlay({ hud, meta, onPlayAgain, onOpenCamp, onTitle }: GameOverOverlayProps) {
   const hero = HERO_CLASSES[hud.heroClass];
+  const diff = DIFFICULTIES[hud.difficulty];
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#070a10]/82 backdrop-blur-[2px] overflow-y-auto custom-scroll">
-      <div className="w-full max-w-lg pixel-panel p-6 text-center my-auto">
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/85 backdrop-blur-[2px] overflow-y-auto custom-scroll">
+      <div className="landscape-compact-panel w-full max-w-lg pixel-panel p-5 sm:p-6 text-center my-auto">
         <div className="flex justify-center mb-2">
           <div className="bg-[#0e121b] border border-[#2c364d] px-3 pt-1">
-            <SpritePreview hero={hud.heroClass} active={false} size={64} />
+            <SpritePreview hero={hud.heroClass} active={false} size={56} />
           </div>
         </div>
 
-        <h2 className="font-pixel text-3xl text-[#f43f5e]">Run Ended</h2>
-        <p className="text-xs sm:text-sm text-[#cbd5e1] mt-1">{hud.lastRunCause}</p>
+        <h2 className="font-pixel text-2xl sm:text-3xl text-[#f43f5e]">Run Ended</h2>
+        <p className="text-xs sm:text-sm text-[#cbd5e1] mt-1">
+          {hud.lastRunCause} · <span style={{ color: diff.accent }}>{diff.name}</span>
+        </p>
 
         {(hud.isNewBestScore || hud.isNewBestFloor) && (
-          <div className="mt-3 inline-flex items-center gap-1.5 text-xs font-pixel text-[#fde047]">
+          <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-pixel text-[#fde047]">
             <Trophy className="h-4 w-4" />
-            {hud.isNewBestFloor ? `New Best Floor: ${hud.floor}` : `New Best Score: ${hud.score.toLocaleString()}`}
+            {hud.isNewBestFloor ? `New Best: ${hud.floor}` : `New Best Score: ${hud.score.toLocaleString()}`}
           </div>
         )}
 
-        {/* Crisp tabular run breakdown */}
-        <div className="mt-5 grid grid-cols-2 sm:grid-cols-3 gap-2 text-left">
+        <div className="mt-4 grid grid-cols-3 gap-2 text-center">
           {[
-            { label: 'Floor', value: `${hud.floor}` },
+            { label: hud.gameMode === 'campaign' ? 'Stage' : 'Floor', value: `${hud.floor}` },
             { label: 'Score', value: hud.score.toLocaleString() },
             { label: 'Kills', value: hud.kills.toLocaleString() },
+            { label: 'Best Combo', value: `${hud.bestRunCombo}x` },
             { label: 'Time', value: formatTime(hud.timeSeconds) },
-            { label: 'Gold Earned', value: `+${hud.gold}` },
-            { label: 'Level', value: `${hud.level}` },
+            { label: 'Gold', value: `+${hud.gold}` },
           ].map((stat) => (
-            <div key={stat.label} className="bg-[#151b28] border border-[#283247] p-2.5">
-              <div className="text-[11px] text-[#94a3b8]">{stat.label}</div>
-              <div className="font-pixel text-base text-[#f8fafc] tabular-nums mt-0.5">{stat.value}</div>
+            <div key={stat.label} className="bg-[#151b28] border border-[#283247] p-2">
+              <div className="text-[10px] text-[#94a3b8]">{stat.label}</div>
+              <div className="font-pixel text-xs sm:text-sm text-[#f8fafc] tabular-nums mt-0.5">{stat.value}</div>
             </div>
           ))}
         </div>
 
-        {/* Play Again primary action */}
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
             onClick={onPlayAgain}
-            className="pixel-btn inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold px-6 py-3 cursor-pointer whitespace-nowrap"
+            className="pixel-btn min-h-[46px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold px-6 py-2.5 cursor-pointer whitespace-nowrap"
           >
             <RotateCcw className="h-4 w-4" />
             Play Again
@@ -387,7 +1223,7 @@ export function GameOverOverlay({ hud, meta, onPlayAgain, onOpenCamp, onTitle }:
           <button
             type="button"
             onClick={onOpenCamp}
-            className="pixel-btn inline-flex items-center gap-1.5 bg-[#20283b] text-[#f8fafc] text-sm font-semibold px-4 py-3 cursor-pointer whitespace-nowrap"
+            className="pixel-btn min-h-[46px] inline-flex items-center gap-1.5 bg-[#20283b] text-[#f8fafc] text-xs sm:text-sm font-semibold px-4 py-2.5 cursor-pointer whitespace-nowrap"
           >
             <Coins className="h-4 w-4 text-[#fbbf24]" />
             Upgrades ({meta.gold})
@@ -395,15 +1231,14 @@ export function GameOverOverlay({ hud, meta, onPlayAgain, onOpenCamp, onTitle }:
           <button
             type="button"
             onClick={onTitle}
-            className="pixel-btn bg-[#181f2e] text-[#cbd5e1] text-sm font-semibold px-4 py-3 cursor-pointer whitespace-nowrap"
+            className="pixel-btn min-h-[46px] bg-[#181f2e] text-[#cbd5e1] text-xs sm:text-sm font-semibold px-4 py-2.5 cursor-pointer whitespace-nowrap"
           >
             Menu
           </button>
         </div>
 
-        {/* Authentic original social media share bar */}
-        <div className="mt-5 pt-4 border-t border-[#283247]">
-          <p className="text-xs text-[#94a3b8] mb-2.5">Share your run</p>
+        <div className="mt-4 pt-3 border-t border-[#283247]">
+          <p className="text-xs text-[#94a3b8] mb-2">Share your run</p>
           <SocialShareButtons
             floor={hud.floor}
             score={hud.score}

@@ -4,7 +4,24 @@ export type GameState =
   | 'LEVEL_UP'
   | 'PAUSED'
   | 'CAMP_SHRINE'
+  | 'STAGE_CLEAR'
   | 'GAME_OVER';
+
+export type GameMode = 'campaign' | 'endless';
+export type TouchControlMode = 'joystick' | 'dpad';
+export type TouchControlSize = 'compact' | 'large';
+
+export interface StageDef {
+  id: number;
+  name: string;
+  subtitle: string;
+  themeFloor: number;
+  killGoal: number;
+  parTimeSec: number;
+  bonusGold: number;
+  hpScale: number;
+  dmgScale: number;
+}
 
 export type HeroClassId = 'vanguard' | 'arcanist' | 'ranger';
 
@@ -63,18 +80,51 @@ export interface CampUpgradeDef {
   perRankLabel: string;
 }
 
+export type DifficultyId = 'normal' | 'veteran' | 'nightmare';
+
+export interface DifficultyDef {
+  id: DifficultyId;
+  name: string;
+  tagline: string;
+  accent: string;
+  enemyHpMult: number;
+  enemyDmgMult: number;
+  rewardMult: number;
+}
+
+export interface AchievementDef {
+  id: string;
+  name: string;
+  description: string;
+  rewardGold: number;
+  metric: 'bestFloor' | 'totalKills' | 'bestKills' | 'bestCombo' | 'totalRuns' | 'veteranFloor';
+  target: number;
+}
+
 export interface MetaProgression {
   gold: number;
   bestScore: number;
   bestFloor: number;
   bestKills: number;
+  bestCombo: number;
   bestTime: number;
   totalRuns: number;
   totalKills: number;
+  veteranBestFloor: number;
   selectedClass: HeroClassId;
+  difficulty: DifficultyId;
+  selectedMode: GameMode;
+  selectedStage: number;
+  unlockedStage: number;
+  stageStars: Record<number, number>;
+  touchMode: TouchControlMode;
+  touchSize: TouchControlSize;
+  forceTouchControls: boolean;
   muted: boolean;
+  showMinimap: boolean;
   campRanks: Record<CampUpgradeDef['id'], number>;
   classBestFloor: Record<HeroClassId, number>;
+  claimedAchievements: string[];
 }
 
 export interface FloorTheme {
@@ -93,9 +143,25 @@ export interface FloorTheme {
   enemyDmgScale: number;
 }
 
+export interface MinimapBlip {
+  nx: number; // 0..1 normalized arena x
+  ny: number; // 0..1 normalized arena y
+  kind: 'player' | 'altar' | 'boss' | 'chest' | 'shrine';
+}
+
 export interface HudSnapshot {
   state: GameState;
   heroClass: HeroClassId;
+  difficulty: DifficultyId;
+  gameMode: GameMode;
+  stageNumber: number;
+  stageName: string;
+  stageStarsEarned: number;
+  stageBonusGold: number;
+  nextStageUnlocked: boolean;
+  touchMode: TouchControlMode;
+  touchSize: TouchControlSize;
+  forceTouchControls: boolean;
   hp: number;
   maxHp: number;
   xp: number;
@@ -113,16 +179,30 @@ export interface HudSnapshot {
   score: number;
   kills: number;
   combo: number;
+  bestRunCombo: number;
   timeSeconds: number;
   dashReadyRatio: number; // 0..1
   skillReadyRatio: number; // 0..1
   skillName: string;
+  activeBuff: { kind: 'frenzy' | 'swift'; label: string; timeLeft: number; maxTime: number } | null;
+  rerollsLeft: number;
+  stats: {
+    damage: number;
+    moveSpeed: number;
+    critChance: number;
+    armor: number;
+    attackSpeed: number;
+    magnetRadius: number;
+  };
+  minimap: MinimapBlip[];
+  toast: { title: string; subtitle: string; color: string; id: number } | null;
   activeUpgrades: Array<{ id: string; name: string; level: number; accent: string; kind: UpgradeDef['kind'] }>;
   upgradeChoices: Array<{ def: UpgradeDef; nextLevel: number }>;
   floorBanner: { floor: number; name: string; alpha: number } | null;
   isNewBestScore: boolean;
   isNewBestFloor: boolean;
   muted: boolean;
+  showMinimap: boolean;
   lastRunCause: string;
 }
 
@@ -270,7 +350,7 @@ export interface PickupEntity {
 export interface PropEntity {
   x: number;
   y: number;
-  kind: 'pillar' | 'brazier' | 'crate' | 'chest';
+  kind: 'pillar' | 'brazier' | 'crate' | 'chest' | 'shrine_frenzy' | 'shrine_magnet';
   radius: number;
   hp: number;
   maxHp: number;

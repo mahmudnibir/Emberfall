@@ -1,4 +1,15 @@
-import { CampUpgradeDef, FloorTheme, HeroClassDef, HeroClassId, MetaProgression, UpgradeDef } from './types';
+import {
+  AchievementDef,
+  CampUpgradeDef,
+  DifficultyDef,
+  DifficultyId,
+  FloorTheme,
+  HeroClassDef,
+  HeroClassId,
+  MetaProgression,
+  StageDef,
+  UpgradeDef,
+} from './types';
 
 export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
   vanguard: {
@@ -335,7 +346,132 @@ export const CAMP_UPGRADES: CampUpgradeDef[] = [
   },
 ];
 
+export const DIFFICULTIES: Record<DifficultyId, DifficultyDef> = {
+  normal: {
+    id: 'normal',
+    name: 'Normal',
+    tagline: 'Balanced ascent · 1× Gold & Score',
+    accent: '#4ade80',
+    enemyHpMult: 1.0,
+    enemyDmgMult: 1.0,
+    rewardMult: 1.0,
+  },
+  veteran: {
+    id: 'veteran',
+    name: 'Veteran',
+    tagline: 'Stronger foes · 1.5× Gold & Score',
+    accent: '#fbbf24',
+    enemyHpMult: 1.38,
+    enemyDmgMult: 1.28,
+    rewardMult: 1.5,
+  },
+  nightmare: {
+    id: 'nightmare',
+    name: 'Nightmare',
+    tagline: 'Brutal horde · 2.25× Gold & Score',
+    accent: '#f43f5e',
+    enemyHpMult: 1.85,
+    enemyDmgMult: 1.58,
+    rewardMult: 2.25,
+  },
+};
+
+export const ACHIEVEMENTS: AchievementDef[] = [
+  {
+    id: 'first_run',
+    name: 'First Ascent',
+    description: 'Complete your first run inside the citadel.',
+    rewardGold: 40,
+    metric: 'totalRuns',
+    target: 1,
+  },
+  {
+    id: 'floor_3',
+    name: 'Catacomb Delver',
+    description: 'Reach Floor 3 in any difficulty.',
+    rewardGold: 75,
+    metric: 'bestFloor',
+    target: 3,
+  },
+  {
+    id: 'floor_5',
+    name: 'Sanctum Climber',
+    description: 'Reach Floor 5 in any difficulty.',
+    rewardGold: 140,
+    metric: 'bestFloor',
+    target: 5,
+  },
+  {
+    id: 'combo_25',
+    name: 'Unstoppable',
+    description: 'Chain a 25x defeat combo in one run.',
+    rewardGold: 80,
+    metric: 'bestCombo',
+    target: 25,
+  },
+  {
+    id: 'slay_150',
+    name: 'Citadel Reaper',
+    description: 'Defeat 150 enemies across all runs.',
+    rewardGold: 110,
+    metric: 'totalKills',
+    target: 150,
+  },
+  {
+    id: 'veteran_2',
+    name: 'Veteran Blade',
+    description: 'Reach Floor 2 on Veteran or higher.',
+    rewardGold: 120,
+    metric: 'veteranFloor',
+    target: 2,
+  },
+];
+
+export function getAchievementValue(meta: MetaProgression, metric: AchievementDef['metric']): number {
+  switch (metric) {
+    case 'bestFloor':
+      return meta.bestFloor;
+    case 'totalKills':
+      return meta.totalKills;
+    case 'bestKills':
+      return meta.bestKills;
+    case 'bestCombo':
+      return meta.bestCombo;
+    case 'totalRuns':
+      return meta.totalRuns;
+    case 'veteranFloor':
+      return meta.veteranBestFloor;
+  }
+}
+
+export function countClaimableAchievements(meta: MetaProgression): number {
+  return ACHIEVEMENTS.filter(
+    (a) => !meta.claimedAchievements.includes(a.id) && getAchievementValue(meta, a.metric) >= a.target
+  ).length;
+}
+
 const STORAGE_KEY = 'emberfall_rpg_save_v1';
+
+export const CAMPAIGN_STAGES: StageDef[] = [
+  { id: 1, name: 'Gatehouse Courtyard', subtitle: 'Slimes & Skeletons', themeFloor: 1, killGoal: 12, parTimeSec: 55, bonusGold: 30, hpScale: 0.9, dmgScale: 0.9 },
+  { id: 2, name: 'Torchlit Outer Wall', subtitle: 'Ash Bats join the horde', themeFloor: 1, killGoal: 16, parTimeSec: 65, bonusGold: 42, hpScale: 1.05, dmgScale: 1.0 },
+  { id: 3, name: 'Mossy Cloister', subtitle: 'Ember Imps cast firebolts', themeFloor: 2, killGoal: 18, parTimeSec: 72, bonusGold: 55, hpScale: 1.25, dmgScale: 1.12 },
+  { id: 4, name: 'Overgrown Vault', subtitle: 'Dense cloister ambush', themeFloor: 2, killGoal: 22, parTimeSec: 80, bonusGold: 68, hpScale: 1.45, dmgScale: 1.22 },
+  { id: 5, name: 'Ashen Catacombs', subtitle: 'Crypt Knights enter battle', themeFloor: 3, killGoal: 24, parTimeSec: 88, bonusGold: 85, hpScale: 1.7, dmgScale: 1.35 },
+  { id: 6, name: 'Crypt of Embers', subtitle: 'Fast relentless waves', themeFloor: 3, killGoal: 28, parTimeSec: 95, bonusGold: 100, hpScale: 1.98, dmgScale: 1.48 },
+  { id: 7, name: 'Storm Belfry', subtitle: 'High-voltage gauntlet', themeFloor: 4, killGoal: 30, parTimeSec: 102, bonusGold: 120, hpScale: 2.3, dmgScale: 1.6 },
+  { id: 8, name: 'Lightning Spire', subtitle: 'Elite knights & casters', themeFloor: 4, killGoal: 34, parTimeSec: 112, bonusGold: 145, hpScale: 2.65, dmgScale: 1.74 },
+  { id: 9, name: 'Gilded Hall', subtitle: 'Sanctum guardians await', themeFloor: 5, killGoal: 36, parTimeSec: 120, bonusGold: 175, hpScale: 3.05, dmgScale: 1.9 },
+  { id: 10, name: 'Sovereign Sanctum', subtitle: 'Final Citadel Warden', themeFloor: 5, killGoal: 42, parTimeSec: 135, bonusGold: 260, hpScale: 3.55, dmgScale: 2.1 },
+];
+
+export function getStageDef(id: number): StageDef {
+  return CAMPAIGN_STAGES.find((s) => s.id === id) ?? CAMPAIGN_STAGES[0];
+}
+
+export function getTotalStars(stageStars: Record<number, number>): number {
+  return Object.values(stageStars).reduce((sum, n) => sum + Math.min(3, Math.max(0, n)), 0);
+}
 
 export function defaultMeta(): MetaProgression {
   return {
@@ -343,11 +479,22 @@ export function defaultMeta(): MetaProgression {
     bestScore: 0,
     bestFloor: 1,
     bestKills: 0,
+    bestCombo: 0,
     bestTime: 0,
     totalRuns: 0,
     totalKills: 0,
+    veteranBestFloor: 0,
     selectedClass: 'vanguard',
+    difficulty: 'normal',
+    selectedMode: 'campaign',
+    selectedStage: 1,
+    unlockedStage: 1,
+    stageStars: {},
+    touchMode: 'joystick',
+    touchSize: 'compact',
+    forceTouchControls: false,
     muted: false,
+    showMinimap: true,
     campRanks: {
       vitality: 0,
       might: 0,
@@ -361,6 +508,7 @@ export function defaultMeta(): MetaProgression {
       arcanist: 1,
       ranger: 1,
     },
+    claimedAchievements: [],
   };
 }
 
@@ -376,6 +524,8 @@ export function loadMeta(): MetaProgression {
       ...parsed,
       campRanks: { ...base.campRanks, ...(parsed.campRanks ?? {}) },
       classBestFloor: { ...base.classBestFloor, ...(parsed.classBestFloor ?? {}) },
+      stageStars: { ...(parsed.stageStars ?? {}) },
+      claimedAchievements: Array.isArray(parsed.claimedAchievements) ? parsed.claimedAchievements : [],
     };
   } catch {
     return defaultMeta();
@@ -393,4 +543,15 @@ export function saveMeta(meta: MetaProgression) {
 
 export function getCampCost(def: CampUpgradeDef, currentRank: number): number {
   return def.baseCost + currentRank * def.costStep;
+}
+
+export function getCampInvestedGold(ranks: MetaProgression['campRanks']): number {
+  let total = 0;
+  for (const def of CAMP_UPGRADES) {
+    const r = ranks[def.id] ?? 0;
+    for (let i = 0; i < r; i++) {
+      total += getCampCost(def, i);
+    }
+  }
+  return total;
 }

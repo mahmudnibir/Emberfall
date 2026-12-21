@@ -1,15 +1,39 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Coins, Pause, Skull, Volume2, VolumeX, Wind, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Coins,
+  Flame,
+  Map as MapIcon,
+  Maximize2,
+  Pause,
+  RotateCw,
+  Skull,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  Wind,
+  X,
+} from 'lucide-react';
 import { GameEngine } from './game/engine';
-import { CampUpgradeDef, HeroClassId, HudSnapshot, MetaProgression } from './game/types';
+import {
+  CampUpgradeDef,
+  DifficultyId,
+  GameMode,
+  HeroClassId,
+  HudSnapshot,
+  MetaProgression,
+  TouchControlMode,
+  TouchControlSize,
+} from './game/types';
 import { loadMeta } from './game/upgrades';
 import {
   CampShrineOverlay,
   GameOverOverlay,
   LevelUpOverlay,
   PauseOverlay,
+  StageClearOverlay,
   TitleOverlay,
 } from './components/GameOverlays';
+import { MobileControls } from './components/MobileControls';
 
 function formatTime(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -20,18 +44,28 @@ function formatTime(sec: number): string {
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
-  const joyOriginRef = useRef<{ x: number; y: number; id: number } | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [meta, setMeta] = useState<MetaProgression>(() => loadMeta());
-  const [joyKnob, setJoyKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [isTouch, setIsTouch] = useState(false);
+  const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const [isPortraitMobile, setIsPortraitMobile] = useState(false);
+  const [rotateHintDismissed, setRotateHintDismissed] = useState(false);
 
   useEffect(() => {
-    setIsTouch(
-      typeof window !== 'undefined' &&
-        (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window)
-    );
+    const checkEnv = () => {
+      const coarse =
+        typeof window !== 'undefined' &&
+        (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window || window.innerWidth <= 900);
+      setIsTouchDevice(coarse);
+      setIsPortraitMobile(window.innerWidth < 680 && window.innerHeight > window.innerWidth);
+    };
+    checkEnv();
+    window.addEventListener('resize', checkEnv);
+    window.addEventListener('orientationchange', checkEnv);
+    return () => {
+      window.removeEventListener('resize', checkEnv);
+      window.removeEventListener('orientationchange', checkEnv);
+    };
   }, []);
 
   useEffect(() => {
@@ -42,16 +76,29 @@ export default function App() {
       const activeEngine = engineRef.current;
       if (activeEngine) {
         const m = activeEngine.getMeta();
-        setMeta({ ...m, campRanks: { ...m.campRanks }, classBestFloor: { ...m.classBestFloor } });
+        setMeta({
+          ...m,
+          campRanks: { ...m.campRanks },
+          classBestFloor: { ...m.classBestFloor },
+          stageStars: { ...m.stageStars },
+          claimedAchievements: [...m.claimedAchievements],
+        });
       }
     });
     engineRef.current = engine;
     const initialMeta = engine.getMeta();
-    setMeta({ ...initialMeta, campRanks: { ...initialMeta.campRanks }, classBestFloor: { ...initialMeta.classBestFloor } });
+    setMeta({
+      ...initialMeta,
+      campRanks: { ...initialMeta.campRanks },
+      classBestFloor: { ...initialMeta.classBestFloor },
+      stageStars: { ...initialMeta.stageStars },
+      claimedAchievements: [...initialMeta.claimedAchievements],
+    });
     engine.start();
 
     const onResize = () => engine.handleResize();
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
 
     const onKeyDown = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
@@ -65,12 +112,26 @@ export default function App() {
         snap.togglePause();
         return;
       }
-      if (k === '1' || k === '2' || k === '3') {
-        snap.selectUpgrade(Number(k) - 1);
+      if (k === 'm') {
+        snap.toggleMute();
         return;
+      }
+      if (snap.getState() === 'LEVEL_UP') {
+        if (k === '1' || k === '2' || k === '3') {
+          snap.selectUpgrade(Number(k) - 1);
+          return;
+        }
+        if (k === 'r') {
+          snap.rerollUpgrades();
+          return;
+        }
       }
       if ((k === 'r' || k === 'enter') && snap.getState() === 'GAME_OVER') {
         snap.startGame();
+        return;
+      }
+      if (k === 'enter' && snap.getState() === 'STAGE_CLEAR') {
+        snap.startNextStage();
         return;
       }
       snap.setKey(e.key, true);
@@ -92,6 +153,7 @@ export default function App() {
 
     return () => {
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
@@ -100,50 +162,51 @@ export default function App() {
     };
   }, []);
 
+  const handleRequestLandscapeFullscreen = () => {
+    try {
+      const docEl = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void>;
+      };
+      if (!document.fullscreenElement) {
+        const req = docEl.requestFullscreen?.() ?? docEl.webkitRequestFullscreen?.();
+        if (req && typeof req.then === 'function') {
+          req
+            .then(() => {
+              const ori = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+              ori?.lock?.('landscape')?.catch(() => {});
+            })
+            .catch(() => {});
+        }
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    } catch {
+      // fullscreen/orientation API not permitted in restricted sandbox
+    }
+  };
+
   const handleSelectClass = (id: HeroClassId) => engineRef.current?.setHeroClass(id);
+  const handleSelectDifficulty = (id: DifficultyId) => engineRef.current?.setDifficulty(id);
+  const handleSelectMode = (mode: GameMode) => engineRef.current?.setGameMode(mode);
+  const handleSelectStage = (stageId: number) => engineRef.current?.selectStage(stageId);
+  const handleSetTouchMode = (mode: TouchControlMode) => engineRef.current?.setTouchMode(mode);
+  const handleSetTouchSize = (size: TouchControlSize) => engineRef.current?.setTouchSize(size);
+  const handleToggleForceTouch = () => engineRef.current?.toggleForceTouchControls();
   const handleStart = () => engineRef.current?.startGame();
+  const handleNextStage = () => engineRef.current?.startNextStage();
   const handleOpenCamp = () => engineRef.current?.openCampShrine();
   const handleBuyCamp = (id: CampUpgradeDef['id']) => engineRef.current?.buyCampUpgrade(id);
+  const handleRefundCamp = () => engineRef.current?.refundCampUpgrades();
+  const handleClaimAchievement = (id: string) => engineRef.current?.claimAchievement(id);
   const handleReturnTitle = () => engineRef.current?.returnToTitle();
   const handleTogglePause = () => engineRef.current?.togglePause();
   const handleToggleMute = () => engineRef.current?.toggleMute();
+  const handleToggleMinimap = () => engineRef.current?.toggleMinimap();
   const handleSelectUpgrade = (idx: number) => engineRef.current?.selectUpgrade(idx);
-
-  // Touch virtual joystick handlers
-  const handleJoyStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    const touch = e.changedTouches[0];
-    if (!touch) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    joyOriginRef.current = {
-      x: rect.left + rect.width / 2,
-      y: rect.top + rect.height / 2,
-      id: touch.identifier,
-    };
-  };
-
-  const handleJoyMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    const origin = joyOriginRef.current;
-    if (!origin) return;
-    const touch = Array.from(e.changedTouches).find((t) => t.identifier === origin.id);
-    if (!touch) return;
-    const maxR = 38;
-    const dx = touch.clientX - origin.x;
-    const dy = touch.clientY - origin.y;
-    const dist = Math.hypot(dx, dy);
-    const clamped = Math.min(maxR, dist);
-    const nx = dist > 0 ? (dx / dist) * clamped : 0;
-    const ny = dist > 0 ? (dy / dist) * clamped : 0;
-    setJoyKnob({ x: nx, y: ny });
-    engineRef.current?.setJoystick(nx / maxR, ny / maxR);
-  };
-
-  const handleJoyEnd = () => {
-    joyOriginRef.current = null;
-    setJoyKnob({ x: 0, y: 0 });
-    engineRef.current?.setJoystick(0, 0);
-  };
+  const handleReroll = () => engineRef.current?.rerollUpgrades();
 
   const showActiveHud = hud && (hud.state === 'PLAYING' || hud.state === 'PAUSED' || hud.state === 'LEVEL_UP');
+  const showMobileControls = Boolean(hud && hud.state === 'PLAYING' && (isTouchDevice || hud.forceTouchControls));
   const hpPct = hud ? Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100)) : 100;
   const xpPct = hud ? Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100)) : 0;
 
@@ -156,29 +219,45 @@ export default function App() {
         onMouseMove={(e) => engineRef.current?.setMouseClient(e.clientX, e.clientY)}
       />
 
-      {/* Mute button available in corner on Title Screen */}
+      {/* Mute button neatly placed bottom-right on Title Screen */}
       {hud && hud.state === 'TITLE_MENU' && (
         <button
           type="button"
           onClick={handleToggleMute}
           aria-label={hud.muted ? 'Unmute audio' : 'Mute audio'}
-          className="fixed top-4 right-4 z-30 h-10 w-10 flex items-center justify-center bg-[#151b28]/90 border border-[#2f3950] text-[#e2e8f0] hover:border-[#fbbf24] cursor-pointer"
+          className="fixed safe-area-bottom-right z-30 min-h-[44px] min-w-[44px] flex items-center justify-center bg-[#151b28]/90 border border-[#2f3950] text-[#e2e8f0] hover:border-[#fbbf24] cursor-pointer"
         >
           {hud.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
         </button>
       )}
 
-      {/* Unobtrusive Top Active HUD */}
+      {/* Non-blocking Rotate-for-Landscape hint on portrait phones */}
+      {hud && hud.state === 'PLAYING' && isPortraitMobile && !rotateHintDismissed && (
+        <div className="fixed top-[104px] left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 bg-[#141a28]/94 border border-[#fbbf24]/80 px-3 py-1.5 text-[11px] text-[#f8fafc] shadow-lg whitespace-nowrap">
+          <RotateCw className="h-3.5 w-3.5 text-[#fbbf24]" />
+          <span>Rotate for wider landscape view</span>
+          <button
+            type="button"
+            onClick={() => setRotateHintDismissed(true)}
+            aria-label="Dismiss rotate hint"
+            className="ml-1 text-[#94a3b8] hover:text-white cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Unobtrusive Top Active HUD (safe-area aware for landscape phones!) */}
       {showActiveHud && hud && (
-        <div className="pointer-events-none fixed inset-x-0 top-0 z-10 p-3 sm:p-4 flex flex-col gap-2">
-          <div className="flex items-start justify-between gap-3">
-            {/* Left: HP & XP meters with explicit numbers */}
-            <div className="w-44 sm:w-56 flex flex-col gap-1.5 bg-[#0e131e]/82 border border-[#2b3449] p-2">
-              <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums">
+        <div className="pointer-events-none fixed inset-x-0 top-0 z-10 safe-area-hud flex flex-col gap-1.5">
+          <div className="flex items-start justify-between gap-2">
+            {/* Left: HP, XP & Active Buff */}
+            <div className="w-36 sm:w-52 flex flex-col gap-1 bg-[#0e131e]/86 border border-[#2b3449] p-1.5 sm:p-2">
+              <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold tabular-nums">
                 <span className="text-[#f8fafc]">HP {hud.hp}/{hud.maxHp}</span>
                 <span className="font-pixel text-[#fbbf24]">Lv {hud.level}</span>
               </div>
-              <div className="h-2.5 w-full bg-[#1f2636] overflow-hidden">
+              <div className="h-2 sm:h-2.5 w-full bg-[#1f2636] overflow-hidden">
                 <div
                   className={`h-full transition-[width] duration-100 ${hpPct < 30 ? 'bg-[#f43f5e]' : 'bg-[#10b981]'}`}
                   style={{ width: `${hpPct}%` }}
@@ -190,14 +269,27 @@ export default function App() {
                   style={{ width: `${xpPct}%` }}
                 />
               </div>
+              {hud.activeBuff && (
+                <div className="flex items-center justify-between text-[10px] font-semibold text-[#fb923c] tabular-nums">
+                  <span className="inline-flex items-center gap-1">
+                    <Flame className="h-3 w-3" />
+                    {hud.activeBuff.label}
+                  </span>
+                  <span>{hud.activeBuff.timeLeft.toFixed(1)}s</span>
+                </div>
+              )}
             </div>
 
-            {/* Center: Floor & Tower Ascent progress */}
-            <div className="hidden sm:flex flex-col items-center gap-1 bg-[#0e131e]/82 border border-[#2b3449] px-4 py-2 min-w-[210px]">
-              <div className="flex items-center gap-2 text-xs font-pixel">
-                <span className="text-[#fbbf24]">Floor {hud.floor}</span>
-                <span className="text-[#475569]" aria-hidden="true">·</span>
-                <span className="text-[#e2e8f0] font-sans font-semibold">{hud.floorName}</span>
+            {/* Center: Stage / Floor & Progress */}
+            <div className="flex flex-col items-center gap-0.5 sm:gap-1 bg-[#0e131e]/86 border border-[#2b3449] px-2.5 sm:px-4 py-1.5 sm:py-2 min-w-[120px] sm:min-w-[220px]">
+              <div className="flex items-center gap-1.5 text-[10px] sm:text-xs font-pixel whitespace-nowrap">
+                <span className="text-[#fbbf24]">
+                  {hud.gameMode === 'campaign' ? `Stage ${hud.stageNumber}` : `Floor ${hud.floor}`}
+                </span>
+                <span className="hidden md:inline text-[#475569]" aria-hidden="true">·</span>
+                <span className="hidden md:inline text-[#e2e8f0] font-sans font-semibold truncate max-w-[160px]">
+                  {hud.gameMode === 'campaign' ? hud.stageName : hud.floorName}
+                </span>
               </div>
               {hud.altarPhase === 'charging' && (
                 <div className="w-full h-1.5 bg-[#1f2636] mt-0.5 overflow-hidden">
@@ -208,16 +300,16 @@ export default function App() {
                 </div>
               )}
               {hud.altarPhase === 'portal' && (
-                <div className="text-[11px] font-pixel text-[#fde047]">▲ Stairs Unlocked</div>
+                <div className="text-[10px] font-pixel text-[#fde047] whitespace-nowrap">▲ Stairs Open</div>
               )}
               {hud.altarPhase === 'boss' && (
-                <div className="text-[11px] font-pixel text-[#fb7185]">Defeat Warden</div>
+                <div className="text-[10px] font-pixel text-[#fb7185] whitespace-nowrap">Warden Active</div>
               )}
             </div>
 
-            {/* Right: Gold, Kills, Timer, Audio, Pause */}
-            <div className="pointer-events-auto flex items-center gap-2 bg-[#0e131e]/82 border border-[#2b3449] px-3 py-1.5">
-              <div className="hidden md:flex items-center gap-3 text-xs tabular-nums mr-1">
+            {/* Right: Counters, Fullscreen, Minimap, Mute, Pause (44px tap targets on touch!) */}
+            <div className="pointer-events-auto flex items-center gap-1 bg-[#0e131e]/86 border border-[#2b3449] px-1.5 sm:px-2.5 py-1">
+              <div className="hidden lg:flex items-center gap-3 text-xs tabular-nums mr-1.5">
                 <span className="inline-flex items-center gap-1 text-[#fbbf24]">
                   <Coins className="h-3.5 w-3.5" />
                   {hud.gold}
@@ -230,9 +322,27 @@ export default function App() {
               </div>
               <button
                 type="button"
+                onClick={handleRequestLandscapeFullscreen}
+                aria-label="Toggle fullscreen landscape"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#cbd5e1] hover:text-[#fbbf24] cursor-pointer"
+              >
+                <Maximize2 className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleMinimap}
+                aria-label="Toggle minimap"
+                className={`hidden sm:flex min-h-[36px] min-w-[36px] items-center justify-center cursor-pointer ${
+                  hud.showMinimap ? 'text-[#fbbf24]' : 'text-[#64748b] hover:text-[#cbd5e1]'
+                }`}
+              >
+                <MapIcon className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
                 onClick={handleToggleMute}
                 aria-label={hud.muted ? 'Unmute audio' : 'Mute audio'}
-                className="h-8 w-8 flex items-center justify-center text-[#cbd5e1] hover:text-[#fbbf24] cursor-pointer"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#cbd5e1] hover:text-[#fbbf24] cursor-pointer"
               >
                 {hud.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
@@ -240,30 +350,21 @@ export default function App() {
                 type="button"
                 onClick={handleTogglePause}
                 aria-label="Pause game"
-                className="h-8 w-8 flex items-center justify-center text-[#cbd5e1] hover:text-[#fbbf24] cursor-pointer"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#cbd5e1] hover:text-[#fbbf24] cursor-pointer"
               >
                 <Pause className="h-4 w-4" />
               </button>
             </div>
           </div>
 
-          {/* Mobile compact Floor line */}
-          <div className="flex sm:hidden items-center justify-center gap-2 text-[11px] font-pixel text-[#fbbf24] tabular-nums">
-            <span>F{hud.floor}</span>
-            <span className="text-[#475569]">·</span>
-            <span className="text-[#e2e8f0]">{hud.kills} Slays</span>
-            <span className="text-[#475569]">·</span>
-            <span>{formatTime(hud.timeSeconds)}</span>
-          </div>
-
-          {/* Boss Health Bar when Floor Warden is active */}
+          {/* Boss Health Bar when Warden is active */}
           {hud.bossName && hud.bossMaxHp > 0 && (
-            <div className="mx-auto w-full max-w-md bg-[#0e131e]/90 border-2 border-[#e11d48]/80 px-3 py-1.5 mt-1">
-              <div className="flex items-center justify-between text-[11px] font-pixel tabular-nums mb-1">
+            <div className="mx-auto w-full max-w-sm bg-[#0e131e]/92 border-2 border-[#e11d48]/85 px-3 py-1">
+              <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-pixel tabular-nums mb-0.5">
                 <span className="text-[#fda4af]">{hud.bossName}</span>
                 <span className="text-[#f8fafc]">{hud.bossHp}/{hud.bossMaxHp}</span>
               </div>
-              <div className="h-2.5 w-full bg-[#24131a]">
+              <div className="h-2 w-full bg-[#24131a]">
                 <div
                   className="h-full bg-gradient-to-r from-[#e11d48] to-[#fb7185] transition-[width] duration-100"
                   style={{ width: `${Math.max(0, Math.min(100, (hud.bossHp / hud.bossMaxHp) * 100))}%` }}
@@ -274,14 +375,14 @@ export default function App() {
         </div>
       )}
 
-      {/* Dramatic Floor Ascent Banner */}
+      {/* Dramatic Stage / Floor Banner */}
       {hud && hud.state === 'PLAYING' && hud.floorBanner && (
         <div
-          className="pointer-events-none fixed inset-x-0 top-24 z-10 flex flex-col items-center justify-center transition-opacity duration-300"
+          className="pointer-events-none fixed inset-x-0 top-20 sm:top-24 z-10 flex flex-col items-center justify-center transition-opacity duration-300"
           style={{ opacity: hud.floorBanner.alpha }}
         >
-          <div className="font-pixel text-xl sm:text-3xl text-[#fbbf24] drop-shadow-[0_3px_0_#090b10]">
-            Floor {hud.floorBanner.floor}
+          <div className="font-pixel text-lg sm:text-3xl text-[#fbbf24] drop-shadow-[0_3px_0_#090b10]">
+            {hud.gameMode === 'campaign' ? `Stage ${hud.floorBanner.floor}` : `Floor ${hud.floorBanner.floor}`}
           </div>
           <div className="text-xs sm:text-sm font-semibold text-[#e2e8f0] drop-shadow-[0_2px_0_#090b10]">
             {hud.floorBanner.name}
@@ -289,9 +390,66 @@ export default function App() {
         </div>
       )}
 
-      {/* Desktop Bottom Cooldown Bar & Active Build Summary */}
-      {hud && hud.state === 'PLAYING' && (
-        <div className="pointer-events-none fixed bottom-3 left-1/2 -translate-x-1/2 z-10 hidden sm:flex items-center gap-2.5 bg-[#0e131e]/82 border border-[#2b3449] px-3 py-2">
+      {/* Compact Milestone / Shrine Toast */}
+      {hud && hud.state === 'PLAYING' && hud.toast && (
+        <div
+          key={hud.toast.id}
+          className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-20 bg-[#0e131e]/92 border-2 px-3.5 py-1.5 text-center shadow-lg ${
+            showMobileControls ? 'top-[76px]' : 'bottom-20'
+          }`}
+          style={{ borderColor: hud.toast.color }}
+        >
+          <div className="font-pixel text-[11px] sm:text-xs" style={{ color: hud.toast.color }}>
+            {hud.toast.title}
+          </div>
+          <div className="text-[10px] sm:text-[11px] text-[#e2e8f0]">{hud.toast.subtitle}</div>
+        </div>
+      )}
+
+      {/* Corner Mini-Map Radar (placed above right controls when mobile controls active) */}
+      {hud && hud.state === 'PLAYING' && hud.showMinimap && (
+        <div
+          className={`pointer-events-none fixed z-10 hidden sm:block w-[112px] h-[72px] bg-[#0d111a]/88 border-2 border-[#2d374e] p-1 ${
+            showMobileControls ? 'top-16 right-3' : 'bottom-3 right-3'
+          }`}
+          aria-hidden="true"
+        >
+          <div className="relative w-full h-full bg-[#151b28]">
+            {hud.minimap.map((b, i) => {
+              const color =
+                b.kind === 'player'
+                  ? '#f8fafc'
+                  : b.kind === 'altar'
+                  ? hud.altarPhase === 'portal'
+                    ? '#fde047'
+                    : '#94a3b8'
+                  : b.kind === 'boss'
+                  ? '#f43f5e'
+                  : b.kind === 'chest'
+                  ? '#fbbf24'
+                  : '#38bdf8';
+              const sz = b.kind === 'boss' ? 7 : b.kind === 'player' || b.kind === 'altar' ? 5 : 4;
+              return (
+                <span
+                  key={`${b.kind}-${i}`}
+                  className="absolute -translate-x-1/2 -translate-y-1/2"
+                  style={{
+                    left: `${Math.max(5, Math.min(95, b.nx * 100))}%`,
+                    top: `${Math.max(6, Math.min(94, b.ny * 100))}%`,
+                    width: sz,
+                    height: sz,
+                    backgroundColor: color,
+                  }}
+                />
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Desktop Bottom Cooldown Bar (hidden when mobile touch controls are active so nothing overlaps) */}
+      {hud && hud.state === 'PLAYING' && !showMobileControls && (
+        <div className="pointer-events-none fixed bottom-3 left-1/2 -translate-x-1/2 z-10 hidden sm:flex items-center gap-2.5 bg-[#0e131e]/86 border border-[#2b3449] px-3 py-2">
           <button
             type="button"
             onClick={() => engineRef.current?.triggerDash()}
@@ -341,38 +499,18 @@ export default function App() {
         </div>
       )}
 
-      {/* Touch Controls for mobile / tablet players */}
-      {hud && hud.state === 'PLAYING' && isTouch && (
-        <>
-          <div
-            onTouchStart={handleJoyStart}
-            onTouchMove={handleJoyMove}
-            onTouchEnd={handleJoyEnd}
-            onTouchCancel={handleJoyEnd}
-            className="fixed bottom-5 left-5 z-20 h-24 w-24 rounded-full bg-[#111622]/55 border-2 border-[#3b4764]/80 flex items-center justify-center touch-none"
-          >
-            <div
-              className="h-10 w-10 rounded-full bg-[#fbbf24]/80 border-2 border-[#fef3c7]/80 pointer-events-none"
-              style={{ transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)` }}
-            />
-          </div>
-          <div className="fixed bottom-5 right-5 z-20 flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => engineRef.current?.triggerDash()}
-              className="h-14 w-14 rounded-full bg-[#1c283d]/85 border-2 border-[#38bdf8] text-[#e0f2fe] font-pixel text-[10px] active:scale-95"
-            >
-              DASH
-            </button>
-            <button
-              type="button"
-              onClick={() => engineRef.current?.triggerSkill()}
-              className="h-16 w-16 rounded-full bg-[#3b2509]/85 border-2 border-[#fbbf24] text-[#fef08a] font-pixel text-[10px] active:scale-95"
-            >
-              SKILL
-            </button>
-          </div>
-        </>
+      {/* Mobile Touch Controls (Joystick or D-Pad + ATK / DASH / SKILL) */}
+      {showMobileControls && hud && (
+        <MobileControls
+          mode={hud.touchMode}
+          size={hud.touchSize}
+          dashReadyRatio={hud.dashReadyRatio}
+          skillReadyRatio={hud.skillReadyRatio}
+          onMoveVector={(x, y) => engineRef.current?.setJoystick(x, y)}
+          onAttack={() => engineRef.current?.triggerAttack()}
+          onDash={() => engineRef.current?.triggerDash()}
+          onSkill={() => engineRef.current?.triggerSkill()}
+        />
       )}
 
       {/* State Overlays */}
@@ -380,8 +518,17 @@ export default function App() {
         <TitleOverlay
           meta={meta}
           onSelectClass={handleSelectClass}
+          onSelectDifficulty={handleSelectDifficulty}
+          onSelectMode={handleSelectMode}
+          onSelectStage={handleSelectStage}
+          onSetTouchMode={handleSetTouchMode}
+          onSetTouchSize={handleSetTouchSize}
+          onToggleForceTouch={handleToggleForceTouch}
+          onRequestLandscapeFullscreen={handleRequestLandscapeFullscreen}
+          onBuyCamp={handleBuyCamp}
+          onRefundCamp={handleRefundCamp}
+          onClaimAchievement={handleClaimAchievement}
           onStart={handleStart}
-          onOpenCamp={handleOpenCamp}
         />
       )}
 
@@ -389,7 +536,9 @@ export default function App() {
         <LevelUpOverlay
           level={hud.level}
           choices={hud.upgradeChoices}
+          rerollsLeft={hud.rerollsLeft}
           onSelect={handleSelectUpgrade}
+          onReroll={handleReroll}
         />
       )}
 
@@ -397,6 +546,7 @@ export default function App() {
         <CampShrineOverlay
           meta={meta}
           onBuy={handleBuyCamp}
+          onRefund={handleRefundCamp}
           onBack={handleReturnTitle}
           onStart={handleStart}
         />
@@ -404,8 +554,22 @@ export default function App() {
 
       {hud?.state === 'PAUSED' && (
         <PauseOverlay
+          hud={hud}
           onResume={handleTogglePause}
           onRestart={handleStart}
+          onTitle={handleReturnTitle}
+          onSetTouchMode={handleSetTouchMode}
+          onToggleForceTouch={handleToggleForceTouch}
+        />
+      )}
+
+      {hud?.state === 'STAGE_CLEAR' && (
+        <StageClearOverlay
+          hud={hud}
+          meta={meta}
+          onNextStage={handleNextStage}
+          onReplay={handleStart}
+          onOpenCamp={handleOpenCamp}
           onTitle={handleReturnTitle}
         />
       )}

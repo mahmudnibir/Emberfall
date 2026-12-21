@@ -2,14 +2,17 @@ import { sound } from './audio';
 import { sprites } from './sprites';
 import {
   CampUpgradeDef,
+  DifficultyId,
   EnemyEntity,
   EnemyKind,
   FloatingText,
+  GameMode,
   GameState,
   HeroClassId,
   HudSnapshot,
   LightningArc,
   MetaProgression,
+  MinimapBlip,
   ParticleEntity,
   PickupEntity,
   PlayerEntity,
@@ -17,12 +20,19 @@ import {
   PropEntity,
   RingEffect,
   SlashEffect,
+  TouchControlMode,
+  TouchControlSize,
   UpgradeDef,
 } from './types';
 import {
+  ACHIEVEMENTS,
   CAMP_UPGRADES,
+  CAMPAIGN_STAGES,
+  DIFFICULTIES,
   getCampCost,
+  getCampInvestedGold,
   getFloorTheme,
+  getStageDef,
   HERO_CLASSES,
   loadMeta,
   saveMeta,
@@ -112,6 +122,16 @@ export class GameEngine {
   private isNewBestScore = false;
   private isNewBestFloor = false;
   private lastRunCause = 'Overwhelmed by the Horde';
+  private bestRunCombo = 0;
+  private rerollsLeft = 2;
+  private frenzyTimer = 0;
+  private toast: { title: string; subtitle: string; color: string; id: number; timer: number } | null = null;
+  private nextToastId = 1;
+  private firedToasts = new Set<string>();
+  private cameraZoom = 1;
+  private stageStarsEarned = 0;
+  private stageBonusGold = 0;
+  private nextStageUnlocked = false;
 
   private input: InputState = {
     up: false,
@@ -160,6 +180,56 @@ export class GameEngine {
     this.pushHud();
   }
 
+  setDifficulty(diff: DifficultyId) {
+    sound.playClick();
+    this.meta.difficulty = diff;
+    saveMeta(this.meta);
+    this.pushHud();
+  }
+
+  setGameMode(mode: GameMode) {
+    sound.playClick();
+    this.meta.selectedMode = mode;
+    saveMeta(this.meta);
+    this.pushHud();
+  }
+
+  selectStage(stageId: number) {
+    if (stageId > this.meta.unlockedStage && stageId !== 1) return;
+    sound.playClick();
+    this.meta.selectedStage = Math.max(1, Math.min(CAMPAIGN_STAGES.length, stageId));
+    this.meta.selectedMode = 'campaign';
+    saveMeta(this.meta);
+    this.pushHud();
+  }
+
+  setTouchMode(mode: TouchControlMode) {
+    sound.playClick();
+    this.meta.touchMode = mode;
+    saveMeta(this.meta);
+    this.pushHud();
+  }
+
+  setTouchSize(size: TouchControlSize) {
+    sound.playClick();
+    this.meta.touchSize = size;
+    saveMeta(this.meta);
+    this.pushHud();
+  }
+
+  toggleForceTouchControls() {
+    sound.playClick();
+    this.meta.forceTouchControls = !this.meta.forceTouchControls;
+    saveMeta(this.meta);
+    this.pushHud();
+  }
+
+  toggleMinimap() {
+    this.meta.showMinimap = !this.meta.showMinimap;
+    saveMeta(this.meta);
+    this.pushHud();
+  }
+
   toggleMute() {
     this.meta.muted = !this.meta.muted;
     sound.setMuted(this.meta.muted);
@@ -194,6 +264,42 @@ export class GameEngine {
     this.pushHud();
   }
 
+  refundCampUpgrades() {
+    const refund = getCampInvestedGold(this.meta.campRanks);
+    if (refund <= 0) return;
+    this.meta.gold += refund;
+    this.meta.campRanks = {
+      vitality: 0,
+      might: 0,
+      haste: 0,
+      ward: 0,
+      greed: 0,
+      mending: 0,
+    };
+    saveMeta(this.meta);
+    sound.playClick();
+    this.pushHud();
+  }
+
+  claimAchievement(id: string) {
+    if (this.meta.claimedAchievements.includes(id)) return;
+    const def = ACHIEVEMENTS.find((a) => a.id === id);
+    if (!def) return;
+    this.meta.claimedAchievements.push(id);
+    this.meta.gold += def.rewardGold;
+    saveMeta(this.meta);
+    sound.playChest();
+    this.pushHud();
+  }
+
+  rerollUpgrades() {
+    if (this.state !== 'LEVEL_UP' || this.rerollsLeft <= 0) return;
+    this.rerollsLeft -= 1;
+    sound.playClick();
+    this.upgradeChoices = this.rollUpgradeChoices();
+    this.pushHud();
+  }
+
   startGame() {
     sound.unlock();
     sound.playClick();
@@ -215,6 +321,14 @@ export class GameEngine {
     }
   }
 
+  startNextStage() {
+    const next = Math.min(CAMPAIGN_STAGES.length, this.meta.selectedStage + 1);
+    this.meta.selectedStage = next;
+    this.meta.selectedMode = 'campaign';
+    saveMeta(this.meta);
+    this.startGame();
+  }
+
   triggerDash() {
     sound.unlock();
     this.input.dashQueued = true;
@@ -223,6 +337,20 @@ export class GameEngine {
   triggerSkill() {
     sound.unlock();
     this.input.skillQueued = true;
+  }
+
+  triggerAttack() {
+    sound.unlock();
+    if (this.state !== 'PLAYING') return;
+    if (this.player.attackTimer > 0.14) return;
+    const target = this.findNearestEnemy(this.player.x, this.player.y, this.player.attackRange + 85);
+    if (target) {
+      this.player.aimAngle = Math.atan2(target.y - this.player.y, target.x - this.player.x);
+      this.player.facing = Math.cos(this.player.aimAngle) >= 0 ? 1 : -1;
+    }
+    this.performPrimaryAttack();
+    this.player.attackTimer = this.player.attackCooldown;
+    this.player.attackAnimTimer = 0.24;
   }
 
   selectUpgrade(index: number) {
@@ -261,8 +389,8 @@ export class GameEngine {
     const rect = this.canvas.getBoundingClientRect();
     const sx = clientX - rect.left;
     const sy = clientY - rect.top;
-    this.input.mouseWorldX = this.cameraX + (sx - this.viewW / 2);
-    this.input.mouseWorldY = this.cameraY + (sy - this.viewH / 2);
+    this.input.mouseWorldX = this.cameraX + (sx - this.viewW / 2) / this.cameraZoom;
+    this.input.mouseWorldY = this.cameraY + (sy - this.viewH / 2) / this.cameraZoom;
     this.input.mouseActive = true;
   }
 
@@ -270,7 +398,11 @@ export class GameEngine {
     const rect = this.canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.viewW = Math.max(320, rect.width || window.innerWidth);
-    this.viewH = Math.max(320, rect.height || window.innerHeight);
+    this.viewH = Math.max(260, rect.height || window.innerHeight);
+    // Responsive camera zoom: keeps landscape phones and narrow viewports showing plenty of the battlefield
+    const zoomW = this.viewW / 960;
+    const zoomH = this.viewH / 560;
+    this.cameraZoom = Math.max(0.68, Math.min(1.06, Math.min(zoomW, zoomH)));
     this.canvas.width = Math.round(this.viewW * dpr);
     this.canvas.height = Math.round(this.viewH * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -353,9 +485,18 @@ export class GameEngine {
       stepTimer: 0,
     };
 
-    this.floor = 1;
+    if (this.meta.selectedMode === 'campaign' && !isPreview) {
+      const stage = getStageDef(this.meta.selectedStage);
+      this.floor = stage.themeFloor;
+      this.floorKillsTarget = stage.killGoal;
+    } else {
+      this.floor = 1;
+      this.floorKillsTarget = 16;
+    }
     this.floorKills = 0;
-    this.floorKillsTarget = 16;
+    this.stageStarsEarned = 0;
+    this.stageBonusGold = 0;
+    this.nextStageUnlocked = false;
     this.altarPhase = 'charging';
     this.ascending = false;
     this.ascendTimer = 0;
@@ -374,6 +515,11 @@ export class GameEngine {
     this.leechCounter = 0;
     this.isNewBestScore = false;
     this.isNewBestFloor = false;
+    this.bestRunCombo = 0;
+    this.rerollsLeft = 2;
+    this.frenzyTimer = 0;
+    this.toast = null;
+    this.firedToasts.clear();
 
     this.enemies = [];
     this.projectiles = [];
@@ -458,14 +604,15 @@ export class GameEngine {
       });
     }
 
-    // Breakable crates & one treasure chest per floor
+    // Breakable crates, treasure chest, and one arena Power Shrine per floor
     for (let i = 0; i < 4; i++) {
       this.spawnRandomCrate('crate');
     }
     this.spawnRandomCrate('chest');
+    this.spawnRandomCrate(Math.random() < 0.55 ? 'shrine_frenzy' : 'shrine_magnet');
   }
 
-  private spawnRandomCrate(kind: 'crate' | 'chest') {
+  private spawnRandomCrate(kind: 'crate' | 'chest' | 'shrine_frenzy' | 'shrine_magnet') {
     for (let tries = 0; tries < 18; tries++) {
       const x = WALL_PAD + 80 + Math.random() * (ARENA_W - WALL_PAD * 2 - 160);
       const y = WALL_PAD + 150 + Math.random() * (ARENA_H - WALL_PAD * 2 - 210);
@@ -528,6 +675,11 @@ export class GameEngine {
     this.timeSeconds += dt;
     this.shakeMag = Math.max(0, this.shakeMag - dt * 24);
     this.floorBannerTimer = Math.max(0, this.floorBannerTimer - dt);
+    if (this.frenzyTimer > 0) this.frenzyTimer = Math.max(0, this.frenzyTimer - dt);
+    if (this.toast) {
+      this.toast.timer -= dt;
+      if (this.toast.timer <= 0) this.toast = null;
+    }
 
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
@@ -702,6 +854,12 @@ export class GameEngine {
         }
         continue;
       }
+      if (prop.kind === 'shrine_frenzy' || prop.kind === 'shrine_magnet') {
+        if (!prop.opened && Math.hypot(p.x - prop.x, p.y - prop.y) < p.radius + prop.radius + 14) {
+          this.activateShrine(prop);
+        }
+        continue;
+      }
       const dx = p.x - prop.x;
       const dy = p.y - prop.y;
       const dist = Math.hypot(dx, dy);
@@ -753,8 +911,9 @@ export class GameEngine {
       if (p.afterimages[i].alpha <= 0) p.afterimages.splice(i, 1);
     }
 
-    // Auto-attack cadence
-    p.attackTimer -= dt;
+    // Auto-attack cadence (boosted by Frenzy shrine buff!)
+    const attackRateMult = this.frenzyTimer > 0 ? 1.55 : 1;
+    p.attackTimer -= dt * attackRateMult;
     if (p.attackTimer <= 0) {
       const targetInRange = this.findNearestEnemy(p.x, p.y, p.attackRange + 55);
       const crateInRange = this.findNearestCrate(p.x, p.y, p.attackRange + 20);
@@ -1195,8 +1354,12 @@ export class GameEngine {
       warden: { hp: 560, dmg: 28, spd: 78, r: 26, xp: 120, gold: 1.0, score: 650 },
     };
     const cfg = configs[kind];
-    const hp = Math.round(cfg.hp * theme.enemyHpScale);
-    const dmg = Math.round(cfg.dmg * theme.enemyDmgScale);
+    const diff = DIFFICULTIES[this.meta.difficulty];
+    const stage = this.meta.selectedMode === 'campaign' ? getStageDef(this.meta.selectedStage) : null;
+    const hpBaseScale = stage ? stage.hpScale : theme.enemyHpScale;
+    const dmgBaseScale = stage ? stage.dmgScale : theme.enemyDmgScale;
+    const hp = Math.round(cfg.hp * hpBaseScale * diff.enemyHpMult);
+    const dmg = Math.round(cfg.dmg * dmgBaseScale * diff.enemyDmgMult);
     const e: EnemyEntity = {
       id: this.nextEnemyId++,
       kind,
@@ -1212,7 +1375,7 @@ export class GameEngine {
       speed: cfg.spd,
       xpValue: Math.round(cfg.xp * (1 + (this.floor - 1) * 0.12)),
       goldChance: cfg.gold,
-      scoreValue: cfg.score * this.floor,
+      scoreValue: Math.round(cfg.score * this.floor * diff.rewardMult),
       animTime: Math.random() * 5,
       hurtTimer: 0,
       knockX: 0,
@@ -1464,6 +1627,11 @@ export class GameEngine {
     }
     this.combo += 1;
     this.comboTimer = 2.6;
+    if (this.combo > this.bestRunCombo) this.bestRunCombo = this.combo;
+    if (this.combo === 25 && !this.firedToasts.has('combo25')) {
+      this.firedToasts.add('combo25');
+      this.showToast('25x Combo!', 'Unstoppable milestone reached', '#fbbf24');
+    }
     const comboBonus = Math.min(2, 1 + Math.floor(this.combo / 12) * 0.15);
     this.score += Math.round(e.scoreValue * comboBonus);
 
@@ -1487,6 +1655,7 @@ export class GameEngine {
       this.altarPhase = 'portal';
       this.spawnRing(this.altarX, this.altarY, 12, 110, 0.7, '#fde047', 5, true);
       sound.playAscend();
+      this.showToast('Warden Defeated!', 'Follow the golden arrow to ascend', '#fde047');
       this.texts.push({
         x: this.altarX,
         y: this.altarY - 26,
@@ -1498,9 +1667,10 @@ export class GameEngine {
         scale: 1.25,
       });
       // Boss shower of loot
+      const rewardMult = DIFFICULTIES[this.meta.difficulty].rewardMult;
       for (let i = 0; i < 6; i++) {
         this.spawnPickup(e.x + (Math.random() - 0.5) * 44, e.y + (Math.random() - 0.5) * 44, 'xp_lg', Math.round(e.xpValue / 6));
-        this.spawnPickup(e.x + (Math.random() - 0.5) * 44, e.y + (Math.random() - 0.5) * 44, 'gold', 10);
+        this.spawnPickup(e.x + (Math.random() - 0.5) * 44, e.y + (Math.random() - 0.5) * 44, 'gold', Math.round(10 * rewardMult));
       }
       this.spawnPickup(e.x, e.y, 'potion', 38);
       this.pushHud();
@@ -1512,11 +1682,33 @@ export class GameEngine {
 
     if (Math.random() < e.goldChance) {
       const greedMult = 1 + this.meta.campRanks.greed * 0.2;
-      this.spawnPickup(e.x + 8, e.y + 4, 'gold', Math.max(1, Math.round((2 + this.floor) * greedMult)));
+      const diffMult = DIFFICULTIES[this.meta.difficulty].rewardMult;
+      this.spawnPickup(e.x + 8, e.y + 4, 'gold', Math.max(1, Math.round((2 + this.floor) * greedMult * diffMult)));
     }
     if (Math.random() < 0.045) {
       this.spawnPickup(e.x - 8, e.y + 4, 'potion', 28);
     }
+  }
+
+  private activateShrine(prop: PropEntity) {
+    prop.opened = true;
+    sound.playLevelUp();
+    if (prop.kind === 'shrine_frenzy') {
+      this.frenzyTimer = 8.5;
+      this.spawnRing(prop.x, prop.y, 10, 88, 0.45, '#f97316', 5, true);
+      this.showToast('Frenzy Shrine', '+55% Attack Speed for 8.5s', '#fb923c');
+    } else {
+      for (const pk of this.pickups) {
+        pk.magnetized = true;
+      }
+      this.spawnRing(prop.x, prop.y, 10, 120, 0.5, '#38bdf8', 5, true);
+      this.showToast('Soul Shrine', 'Every gem & coin pulled to you!', '#7dd3fc');
+    }
+    this.pushHud();
+  }
+
+  private showToast(title: string, subtitle: string, color: string) {
+    this.toast = { title, subtitle, color, id: this.nextToastId++, timer: 3.1 };
   }
 
   private damagePlayer(rawAmount: number, cause: string) {
@@ -1782,6 +1974,53 @@ export class GameEngine {
   private completeAscend() {
     this.ascending = false;
     this.ascendTimer = 0;
+
+    // Campaign Mode: entering the unlocked stairwell completes the stage with 1-3 Stars!
+    if (this.meta.selectedMode === 'campaign') {
+      const stage = getStageDef(this.meta.selectedStage);
+      let stars = 1;
+      if (this.player.hp / Math.max(1, this.player.maxHp) >= 0.5) stars += 1;
+      if (this.timeSeconds <= stage.parTimeSec || this.bestRunCombo >= 15) stars += 1;
+      const diffMult = DIFFICULTIES[this.meta.difficulty].rewardMult;
+      const bonusGold = Math.round(stage.bonusGold * diffMult * (0.75 + stars * 0.25));
+
+      this.stageStarsEarned = stars;
+      this.stageBonusGold = bonusGold;
+      this.score += 500 * stage.id + stars * 200;
+
+      const prevStars = this.meta.stageStars[stage.id] ?? 0;
+      if (stars > prevStars) this.meta.stageStars[stage.id] = stars;
+
+      this.nextStageUnlocked = false;
+      if (stage.id >= this.meta.unlockedStage && stage.id < CAMPAIGN_STAGES.length) {
+        this.meta.unlockedStage = stage.id + 1;
+        this.nextStageUnlocked = true;
+      }
+
+      this.meta.gold += this.runGold + bonusGold;
+      this.meta.totalRuns += 1;
+      this.meta.totalKills += this.kills;
+      this.isNewBestScore = this.score > this.meta.bestScore;
+      this.isNewBestFloor = stage.id > this.meta.bestFloor;
+      if (this.isNewBestScore) this.meta.bestScore = this.score;
+      if (this.isNewBestFloor) this.meta.bestFloor = stage.id;
+      if (this.kills > this.meta.bestKills) this.meta.bestKills = this.kills;
+      if (this.bestRunCombo > this.meta.bestCombo) this.meta.bestCombo = this.bestRunCombo;
+      if (this.timeSeconds > this.meta.bestTime) this.meta.bestTime = this.timeSeconds;
+      if ((this.meta.difficulty === 'veteran' || this.meta.difficulty === 'nightmare') && stage.id > this.meta.veteranBestFloor) {
+        this.meta.veteranBestFloor = stage.id;
+      }
+      if (stage.id > (this.meta.classBestFloor[this.meta.selectedClass] ?? 1)) {
+        this.meta.classBestFloor[this.meta.selectedClass] = stage.id;
+      }
+      saveMeta(this.meta);
+      sound.playAscend();
+      this.state = 'STAGE_CLEAR';
+      this.pushHud();
+      return;
+    }
+
+    // Endless Tower Mode: climb to next floor
     this.floor += 1;
     this.floorKills = 0;
     this.floorKillsTarget = 16 + this.floor * 5;
@@ -1817,7 +2056,11 @@ export class GameEngine {
     if (this.isNewBestScore) this.meta.bestScore = this.score;
     if (this.isNewBestFloor) this.meta.bestFloor = this.floor;
     if (this.kills > this.meta.bestKills) this.meta.bestKills = this.kills;
+    if (this.bestRunCombo > this.meta.bestCombo) this.meta.bestCombo = this.bestRunCombo;
     if (this.timeSeconds > this.meta.bestTime) this.meta.bestTime = this.timeSeconds;
+    if ((this.meta.difficulty === 'veteran' || this.meta.difficulty === 'nightmare') && this.floor > this.meta.veteranBestFloor) {
+      this.meta.veteranBestFloor = this.floor;
+    }
     if (this.floor > (this.meta.classBestFloor[this.meta.selectedClass] ?? 1)) {
       this.meta.classBestFloor[this.meta.selectedClass] = this.floor;
     }
@@ -2085,14 +2328,13 @@ export class GameEngine {
     ctx.fillStyle = theme.wallTop;
     ctx.fillRect(0, 0, this.viewW, this.viewH);
 
-    // Camera transform with micro screen shake
+    // Camera transform with responsive landscape zoom & micro screen shake
     const sx = (Math.random() - 0.5) * this.shakeMag;
     const sy = (Math.random() - 0.5) * this.shakeMag;
     ctx.save();
-    ctx.translate(
-      Math.round(this.viewW / 2 - this.cameraX + sx),
-      Math.round(this.viewH / 2 - this.cameraY + sy)
-    );
+    ctx.translate(Math.round(this.viewW / 2 + sx), Math.round(this.viewH / 2 + sy));
+    ctx.scale(this.cameraZoom, this.cameraZoom);
+    ctx.translate(Math.round(-this.cameraX), Math.round(-this.cameraY));
 
     // 1. Pre-baked cobblestone arena
     if (this.tilePatternCanvas) {
@@ -2155,10 +2397,68 @@ export class GameEngine {
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, this.viewW, this.viewH);
 
+    // Diegetic off-screen waypoint arrows for effortless navigation
+    if (this.state === 'PLAYING') {
+      this.drawWaypoints(ctx);
+    }
+
     // Floor climb fade transition
     if (this.floorFadeAlpha > 0) {
       ctx.fillStyle = `rgba(10, 12, 18, ${this.floorFadeAlpha})`;
       ctx.fillRect(0, 0, this.viewW, this.viewH);
+    }
+  }
+
+  private drawWaypoints(ctx: CanvasRenderingContext2D) {
+    const targets: Array<{ x: number; y: number; color: string; label: string }> = [];
+    if (this.altarPhase === 'portal') {
+      targets.push({ x: this.altarX, y: this.altarY, color: '#fde047', label: 'STAIRS' });
+    }
+    const boss = this.enemies.find((e) => e.kind === 'warden');
+    if (boss) {
+      targets.push({ x: boss.x, y: boss.y, color: '#fb7185', label: 'WARDEN' });
+    }
+    for (const pr of this.props) {
+      if ((pr.kind === 'chest' || pr.kind === 'shrine_frenzy' || pr.kind === 'shrine_magnet') && !pr.opened) {
+        targets.push({
+          x: pr.x,
+          y: pr.y,
+          color: pr.kind === 'chest' ? '#fbbf24' : pr.kind === 'shrine_frenzy' ? '#fb923c' : '#38bdf8',
+          label: pr.kind === 'chest' ? 'CHEST' : 'SHRINE',
+        });
+      }
+    }
+
+    const padX = 44;
+    const padY = 66;
+    for (const t of targets) {
+      const sx = (t.x - this.cameraX) * this.cameraZoom + this.viewW / 2;
+      const sy = (t.y - this.cameraY) * this.cameraZoom + this.viewH / 2;
+      if (sx > padX && sx < this.viewW - padX && sy > padY && sy < this.viewH - padY) continue;
+      const ang = Math.atan2(sy - this.viewH / 2, sx - this.viewW / 2);
+      const ex = Math.max(padX, Math.min(this.viewW - padX, sx));
+      const ey = Math.max(padY, Math.min(this.viewH - padY, sy));
+
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(ang);
+      ctx.fillStyle = '#090d16';
+      ctx.beginPath();
+      ctx.moveTo(14, 0);
+      ctx.lineTo(-8, -9);
+      ctx.lineTo(-4, 0);
+      ctx.lineTo(-8, 9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = t.color;
+      ctx.beginPath();
+      ctx.moveTo(11, 0);
+      ctx.lineTo(-6, -6);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-6, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
   }
 
@@ -2297,6 +2597,37 @@ export class GameEngine {
           ctx.arc(prop.x, prop.y, 26, 0, Math.PI * 2);
           ctx.fill();
         }
+      }
+      return;
+    }
+
+    if (prop.kind === 'shrine_frenzy' || prop.kind === 'shrine_magnet') {
+      const col = prop.kind === 'shrine_frenzy' ? '#fb923c' : '#38bdf8';
+      const pulse = 0.5 + 0.5 * Math.sin(this.worldTime * 5);
+      // Stone pedestal
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(Math.round(prop.x - 14), Math.round(prop.y - 6), 28, 18);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(Math.round(prop.x - 12), Math.round(prop.y - 4), 24, 14);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(Math.round(prop.x - 10), Math.round(prop.y - 6), 20, 4);
+      if (!prop.opened) {
+        // Floating glowing rune crystal
+        const cy = prop.y - 18 - pulse * 4;
+        ctx.save();
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.22;
+        ctx.beginPath();
+        ctx.arc(prop.x, prop.y, 28 + pulse * 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(Math.round(prop.x - 7), Math.round(cy - 7), 14, 14);
+        ctx.fillStyle = col;
+        ctx.fillRect(Math.round(prop.x - 5), Math.round(cy - 5), 10, 10);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(Math.round(prop.x - 2), Math.round(cy - 2), 4, 4);
       }
     }
   }
@@ -2556,19 +2887,55 @@ export class GameEngine {
       return { id, name: def.name, level, accent: def.accent, kind: def.kind };
     });
 
+    const minimap: MinimapBlip[] = [
+      { nx: this.player.x / ARENA_W, ny: this.player.y / ARENA_H, kind: 'player' },
+      { nx: this.altarX / ARENA_W, ny: this.altarY / ARENA_H, kind: 'altar' },
+    ];
+    if (boss) {
+      minimap.push({ nx: boss.x / ARENA_W, ny: boss.y / ARENA_H, kind: 'boss' });
+    }
+    for (const pr of this.props) {
+      if (pr.opened) continue;
+      if (pr.kind === 'chest') {
+        minimap.push({ nx: pr.x / ARENA_W, ny: pr.y / ARENA_H, kind: 'chest' });
+      } else if (pr.kind === 'shrine_frenzy' || pr.kind === 'shrine_magnet') {
+        minimap.push({ nx: pr.x / ARENA_W, ny: pr.y / ARENA_H, kind: 'shrine' });
+      }
+    }
+
+    const stage = getStageDef(this.meta.selectedStage);
+    const displayFloorLabel =
+      this.meta.selectedMode === 'campaign'
+        ? `Stage ${stage.id}: ${stage.name}`
+        : theme.floorName;
+
     this.onHudUpdate({
       state: this.state,
       heroClass: this.meta.selectedClass,
+      difficulty: this.meta.difficulty,
+      gameMode: this.meta.selectedMode,
+      stageNumber: stage.id,
+      stageName: stage.name,
+      stageStarsEarned: this.stageStarsEarned,
+      stageBonusGold: this.stageBonusGold,
+      nextStageUnlocked: this.nextStageUnlocked,
+      touchMode: this.meta.touchMode,
+      touchSize: this.meta.touchSize,
+      forceTouchControls: this.meta.forceTouchControls,
       hp: Math.ceil(this.player.hp),
       maxHp: Math.ceil(this.player.maxHp),
       xp: Math.floor(this.player.xp),
       xpToNext: this.player.xpToNext,
       level: this.player.level,
-      floor: this.floor,
-      floorName: theme.floorName,
+      floor: this.meta.selectedMode === 'campaign' ? stage.id : this.floor,
+      floorName: displayFloorLabel,
       floorProgress: Math.min(1, this.floorKills / Math.max(1, this.floorKillsTarget)),
       altarPhase: this.altarPhase,
-      bossName: boss ? `Citadel Warden · Floor ${this.floor}` : null,
+      bossName: boss
+        ? this.meta.selectedMode === 'campaign'
+          ? `Stage ${stage.id} Warden`
+          : `Citadel Warden · Floor ${this.floor}`
+        : null,
       bossHp: boss ? Math.max(0, Math.ceil(boss.hp)) : 0,
       bossMaxHp: boss ? boss.maxHp : 0,
       gold: this.runGold,
@@ -2576,19 +2943,42 @@ export class GameEngine {
       score: this.score,
       kills: this.kills,
       combo: this.combo,
+      bestRunCombo: this.bestRunCombo,
       timeSeconds: this.timeSeconds,
       dashReadyRatio: 1 - Math.min(1, this.player.dashTimer / Math.max(0.01, this.player.dashCooldown)),
       skillReadyRatio: 1 - Math.min(1, this.player.skillTimer / Math.max(0.01, this.player.skillCooldown)),
       skillName: HERO_CLASSES[this.meta.selectedClass].skillName,
+      activeBuff:
+        this.frenzyTimer > 0
+          ? { kind: 'frenzy', label: 'Frenzy', timeLeft: this.frenzyTimer, maxTime: 8.5 }
+          : null,
+      rerollsLeft: this.rerollsLeft,
+      stats: {
+        damage: Math.round(this.player.damage),
+        moveSpeed: Math.round(this.player.moveSpeed),
+        critChance: Math.round(this.player.critChance * 100),
+        armor: Math.round(this.player.armor),
+        attackSpeed: Number((1 / Math.max(0.1, this.player.attackCooldown)).toFixed(2)),
+        magnetRadius: Math.round(this.player.magnetRadius),
+      },
+      minimap,
+      toast: this.toast
+        ? { title: this.toast.title, subtitle: this.toast.subtitle, color: this.toast.color, id: this.toast.id }
+        : null,
       activeUpgrades,
       upgradeChoices: this.upgradeChoices,
       floorBanner:
         this.floorBannerTimer > 0
-          ? { floor: this.floor, name: theme.floorName, alpha: Math.min(1, this.floorBannerTimer * 0.9) }
+          ? {
+              floor: this.meta.selectedMode === 'campaign' ? stage.id : this.floor,
+              name: this.meta.selectedMode === 'campaign' ? stage.name : theme.floorName,
+              alpha: Math.min(1, this.floorBannerTimer * 0.9),
+            }
           : null,
       isNewBestScore: this.isNewBestScore,
       isNewBestFloor: this.isNewBestFloor,
       muted: this.meta.muted,
+      showMinimap: this.meta.showMinimap,
       lastRunCause: this.lastRunCause,
     });
   }
