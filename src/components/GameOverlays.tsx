@@ -3,7 +3,6 @@ import {
   ArrowRight,
   BookOpen,
   Check,
-  Coins,
   Copy,
   Crosshair,
   Crown,
@@ -25,11 +24,9 @@ import {
   Shield,
   Smartphone,
   Snowflake,
-  Star,
   Sword,
   Swords,
   Trophy,
-  User as UserIcon,
   Users,
   Wifi,
   WifiOff,
@@ -69,6 +66,15 @@ import {
   HERO_SKINS,
 } from '../game/upgrades';
 import type { EndlessLeaderboardEntry } from '../firebase';
+import {
+  PixelCoin,
+  PixelShield,
+  PixelStar,
+  PixelSword,
+  PixelSwords,
+  PixelTower,
+  PixelUser,
+} from './PixelIcons';
 import { SocialShareButtons } from './SocialShareButtons';
 import { SpritePreview } from './SpritePreview';
 
@@ -114,15 +120,7 @@ function StarRow({ earned, size = 14 }: { earned: number; size?: number }) {
   return (
     <div className="inline-flex items-center gap-0.5" aria-label={`${earned} of 3 stars`}>
       {[1, 2, 3].map((n) => (
-        <Star
-          key={n}
-          style={{ width: size, height: size }}
-          className={
-            n <= earned
-              ? 'fill-[#fbbf24] text-[#fbbf24]'
-              : 'fill-[#1e2636] text-[#3a4663]'
-          }
-        />
+        <PixelStar key={n} size={size} filled={n <= earned} />
       ))}
     </div>
   );
@@ -229,6 +227,10 @@ export function TitleOverlay({
   onStart,
 }: TitleOverlayProps) {
   const [tab, setTab] = useState<HubTab>('play');
+  const [playType, setPlayType] = useState<'campaign' | 'endless' | 'duel_1v1' | 'coop'>(() =>
+    meta.selectedMode === 'endless' ? 'endless' : 'campaign'
+  );
+  const [profileOpen, setProfileOpen] = useState<boolean>(false);
   const [mpCreateMode, setMpCreateMode] = useState<MultiplayerMode>('duel_1v1');
   const [mpMapTheme, setMpMapTheme] = useState<number>(1);
   const [mpPublic, setMpPublic] = useState<boolean>(true);
@@ -273,10 +275,23 @@ export function TitleOverlay({
     window.setTimeout(() => setCopiedCode(false), 1800);
   };
 
+  const shortProfileName = authUser
+    ? (authUser.displayName || authUser.email || 'Hero').split(' ')[0].slice(0, 11)
+    : (guestName.trim() || 'Guest').slice(0, 11);
+
   return (
     <div className="fixed inset-0 z-20 flex flex-col bg-gradient-to-b from-[#0b0e15]/80 via-[#0b0e15]/60 to-[#0b0e15]/90 overflow-y-auto custom-scroll">
-      {/* Responsive single-row top navigation bar */}
-      <header className="landscape-compact-header w-full max-w-5xl mx-auto flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 py-2.5 sm:py-3.5 border-b border-[#253046]/80">
+      {/* Click-away backdrop for header profile popover */}
+      {profileOpen && (
+        <div
+          className="fixed inset-0 z-30"
+          onClick={() => setProfileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Clean single-row top navigation bar with Coin & Profile */}
+      <header className="landscape-compact-header relative z-40 w-full max-w-5xl mx-auto flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6 py-2.5 sm:py-3.5 border-b border-[#253046]/80">
         <button
           type="button"
           onClick={() => setTab('play')}
@@ -310,127 +325,173 @@ export function TitleOverlay({
           })}
         </nav>
 
-        <div className="hidden md:flex items-center gap-3 font-pixel text-xs whitespace-nowrap shrink-0 tabular-nums">
-          <span className="inline-flex items-center gap-1 text-[#fde047]">
-            <Star className="h-3.5 w-3.5 fill-[#fbbf24] text-[#fbbf24]" />
-            {totalStars}/{CAMPAIGN_STAGES.length * 3}
-          </span>
-          <span className="inline-flex items-center gap-1 text-[#fbbf24]">
-            <Coins className="h-4 w-4" />
-            {meta.gold.toLocaleString()}
-          </span>
-        </div>
-      </header>
+        {/* Right Header Cluster: Stars (lg+), Pixel Coin Gold, and Profile Popover Trigger */}
+        <div className="relative flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="hidden lg:inline-flex items-center gap-1.5 bg-[#0c101a] border-2 border-[#2a344b] px-2 py-1 font-pixel text-[11px] text-[#fde047] tabular-nums">
+            <PixelStar size={14} filled />
+            <span>{totalStars}/{CAMPAIGN_STAGES.length * 3}</span>
+          </div>
 
-      {/* Account & Cloud Sync Strip */}
-      <div className="w-full max-w-5xl mx-auto px-3 sm:px-6 pt-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111623]/90 border border-[#253046] px-3 py-1.5 text-xs">
-          {authUser ? (
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <UserIcon className="h-3.5 w-3.5 text-[#38bdf8] shrink-0" />
-              <span className="font-semibold text-[#f8fafc] truncate max-w-[160px] sm:max-w-[240px]">
-                {authUser.displayName || authUser.email || 'Citadel Hero'}
-              </span>
-              <span className="text-[#475569]" aria-hidden="true">·</span>
+          <div
+            className="inline-flex items-center gap-1.5 bg-[#0c101a] border-2 border-[#3a2f18] px-2 sm:px-2.5 py-1 font-pixel text-[11px] sm:text-xs text-[#fbbf24] tabular-nums"
+            title="Gold Coins"
+          >
+            <PixelCoin size={17} />
+            <span>{meta.gold.toLocaleString()}</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setProfileOpen((v) => !v)}
+            aria-expanded={profileOpen}
+            aria-label="Account profile and cloud save"
+            className={`pixel-btn min-h-[34px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+              authUser
+                ? 'bg-[#152436] border-[#38bdf8]/70 text-[#e0f2fe]'
+                : 'bg-[#161d2c] border-[#313c54] text-[#cbd5e1] hover:text-[#f8fafc]'
+            }`}
+          >
+            <PixelUser size={15} />
+            <span className="hidden sm:inline max-w-[82px] truncate">{shortProfileName}</span>
+            {authUser && (
               <span
-                className={
+                className={`text-[9px] font-pixel ${
                   cloudStatus === 'synced'
                     ? 'text-[#4ade80]'
-                    : cloudStatus === 'syncing'
-                    ? 'text-[#fbbf24]'
                     : cloudStatus === 'error'
                     ? 'text-[#f87171]'
-                    : 'text-[#94a3b8]'
-                }
+                    : 'text-[#fbbf24]'
+                }`}
               >
-                {cloudStatus === 'synced'
-                  ? 'Cloud Synced'
-                  : cloudStatus === 'syncing'
-                  ? 'Syncing Cloud...'
-                  : cloudStatus === 'error'
-                  ? 'Cloud Rules Needed'
-                  : 'Local Save'}
+                {cloudStatus === 'synced' ? '●' : '◐'}
               </span>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className="text-[#94a3b8] whitespace-nowrap">Guest Name:</span>
-              <input
-                type="text"
-                value={guestName}
-                maxLength={22}
-                onChange={(e) => onChangeGuestName(e.target.value)}
-                aria-label="Guest display name"
-                className="w-28 sm:w-36 bg-[#0a0e17] border border-[#2e3a54] focus:border-[#fbbf24] outline-none px-2 py-1 text-xs text-[#f8fafc]"
-                placeholder="Wanderer"
-              />
-              <span className="hidden sm:inline text-[#64748b] text-[11px]">Local save · Sign in for Cloud &amp; Ranks</span>
+            )}
+          </button>
+
+          {/* Profile & Cloud Account Popover */}
+          {profileOpen && (
+            <div className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 z-50 w-[calc(100vw-1.5rem)] max-w-xs pixel-panel border-[#38bdf8]/60 p-4 flex flex-col gap-3 text-left shadow-2xl">
+              {authUser ? (
+                <>
+                  <div className="flex items-center gap-2.5 pb-2.5 border-b border-[#273248]">
+                    <div className="h-9 w-9 bg-[#0c111b] border border-[#38bdf8]/60 flex items-center justify-center shrink-0">
+                      <PixelUser size={22} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-pixel text-xs text-[#f8fafc] truncate">
+                        {authUser.displayName || 'Citadel Hero'}
+                      </div>
+                      <div className="text-[11px] text-[#94a3b8] truncate">{authUser.email}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between text-xs bg-[#0e131f] border border-[#263146] px-2.5 py-2">
+                    <span className="text-[#94a3b8]">Progress</span>
+                    <span
+                      className={`font-semibold ${
+                        cloudStatus === 'synced'
+                          ? 'text-[#4ade80]'
+                          : cloudStatus === 'syncing'
+                          ? 'text-[#fbbf24]'
+                          : 'text-[#f87171]'
+                      }`}
+                    >
+                      {cloudStatus === 'synced'
+                        ? 'Cloud Synced'
+                        : cloudStatus === 'syncing'
+                        ? 'Syncing...'
+                        : 'Rules Needed'}
+                    </span>
+                  </div>
+                  {authError && (
+                    <div className="bg-[#2a131a] border border-[#f43f5e]/60 px-2.5 py-1.5 text-[11px] text-[#fecdd3]">
+                      {authError}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSignOut();
+                      setProfileOpen(false);
+                    }}
+                    className="pixel-btn min-h-[38px] inline-flex items-center justify-center gap-1.5 bg-[#1e2638] text-[#e2e8f0] text-xs font-semibold cursor-pointer"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    Sign Out
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-2.5 pb-2 border-b border-[#273248]">
+                    <div className="h-9 w-9 bg-[#0c111b] border border-[#313c54] flex items-center justify-center shrink-0">
+                      <PixelUser size={22} />
+                    </div>
+                    <div>
+                      <div className="font-pixel text-xs text-[#f8fafc]">Guest Mode</div>
+                      <div className="text-[11px] text-[#94a3b8]">Saved locally on this device</div>
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="guest-name-input" className="block text-[11px] text-[#94a3b8] mb-1">
+                      Display Name (1v1 / Co-op)
+                    </label>
+                    <input
+                      id="guest-name-input"
+                      type="text"
+                      value={guestName}
+                      maxLength={22}
+                      onChange={(e) => onChangeGuestName(e.target.value)}
+                      className="w-full min-h-[38px] bg-[#0a0e17] border-2 border-[#2e3a54] focus:border-[#fbbf24] outline-none px-2.5 text-xs text-[#f8fafc]"
+                      placeholder="Wanderer"
+                    />
+                  </div>
+                  {authError && (
+                    <div className="bg-[#2a131a] border border-[#f43f5e]/60 px-2.5 py-1.5 text-[11px] text-[#fecdd3]">
+                      {authError}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={onGoogleSignIn}
+                    className="pixel-btn min-h-[42px] inline-flex items-center justify-center gap-2 bg-[#38bdf8] text-[#082f49] font-pixel text-xs font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    <LogIn className="h-4 w-4" />
+                    {authLoading ? 'Signing in...' : 'Google Sign-In'}
+                  </button>
+                  <p className="text-[10px] text-[#94a3b8] leading-snug">
+                    Sign in with Google for cross-device cloud saves &amp; Endless Leaderboard entries.
+                  </p>
+                </>
+              )}
             </div>
           )}
-
-          <div className="flex items-center gap-2 ml-auto">
-            {authUser ? (
-              <button
-                type="button"
-                onClick={onSignOut}
-                className="min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#1b2233] hover:bg-[#252f46] border border-[#313e59] text-[#cbd5e1] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Sign Out
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={authLoading}
-                onClick={onGoogleSignIn}
-                className="min-h-[32px] inline-flex items-center gap-1.5 px-3 py-1 bg-[#1e293b] hover:bg-[#283548] border border-[#38bdf8]/70 text-[#e0f2fe] text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
-              >
-                <LogIn className="h-3.5 w-3.5 text-[#38bdf8]" />
-                {authLoading ? 'Signing in...' : 'Google Sign-In'}
-              </button>
-            )}
-          </div>
         </div>
-        {authError && (
-          <div className="mt-1.5 bg-[#2a131a] border border-[#f43f5e]/60 px-3 py-1.5 text-[11px] text-[#fecdd3]">
-            {authError}
-          </div>
-        )}
-      </div>
+      </header>
 
       {/* Main Content Stage */}
       <main className="flex-1 w-full max-w-5xl mx-auto flex flex-col justify-center px-3 sm:px-6 py-4 sm:py-6">
         {tab === 'play' && (
-          <div className="flex flex-col items-center gap-3.5 sm:gap-4 text-center">
-            <div className="flex flex-col items-center">
-              <h1
-                className="font-pixel text-3xl sm:text-5xl tracking-wide text-[#fbbf24] drop-shadow-[0_4px_0_#090b10]"
-                style={{ textWrap: 'balance' }}
-              >
-                EMBERFALL
-              </h1>
-              <p className="mt-1 text-xs sm:text-sm text-[#cbd5e1] max-w-lg">
-                Conquer {CAMPAIGN_STAGES.length} citadel stages or climb Endless Tower.
-              </p>
-            </div>
+          <div className="flex flex-col items-center justify-center gap-3">
+            {authError && !profileOpen && (
+              <div className="w-full max-w-3xl bg-[#2a131a] border border-[#f43f5e]/60 px-3 py-1.5 text-[11px] text-[#fecdd3] text-center">
+                {authError}
+              </div>
+            )}
 
-            {/* Quiet unboxed records strip */}
-            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-[#e2e8f0] tabular-nums">
-              <span>{totalStars}/{CAMPAIGN_STAGES.length * 3} Stars</span>
-              <span className="text-[#475569]" aria-hidden="true">·</span>
-              <span>Best Floor {meta.bestFloor}</span>
-              <span className="text-[#475569]" aria-hidden="true">·</span>
-              <span className="text-[#fbbf24]">{meta.gold.toLocaleString()} Gold</span>
-            </div>
-
-            {/* Active Hero Preview & Compact Launcher Card */}
-            <div className="landscape-compact-panel w-full max-w-3xl pixel-panel p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
-              <div className="flex flex-row sm:flex-col items-center gap-3 sm:gap-1.5 shrink-0">
-                <div className="bg-[#0e121c] border-2 border-[#313c54] p-1.5 sm:p-2">
-                  <SpritePreview hero={meta.selectedClass} skin={meta.selectedSkin} active={true} size={86} />
-                </div>
+            {/* Clean Centered Play Launcher Card */}
+            <div className="landscape-compact-panel w-full max-w-3xl pixel-panel p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
+              {/* Hero Showcase Column */}
+              <div className="flex flex-row sm:flex-col items-center gap-3 sm:gap-2 shrink-0 sm:w-40">
+                <button
+                  type="button"
+                  onClick={() => setTab('heroes')}
+                  className="bg-[#0e121c] border-2 border-[#313c54] hover:border-[#fbbf24] p-2 transition-colors cursor-pointer"
+                  title="Customize Hero & Skin"
+                >
+                  <SpritePreview hero={meta.selectedClass} skin={meta.selectedSkin} active={true} size={92} />
+                </button>
                 <div className="text-left sm:text-center">
-                  <div className="font-pixel text-sm text-[#f8fafc]">{selected.name}</div>
+                  <div className="font-pixel text-sm sm:text-base text-[#f8fafc]">{selected.name}</div>
                   <div className="text-[11px] font-medium" style={{ color: selected.accent }}>
                     {selected.role}
                   </div>
@@ -440,64 +501,128 @@ export function TitleOverlay({
                     className="mt-0.5 text-[10px] hover:underline cursor-pointer"
                     style={{ color: selectedSkin.accent }}
                   >
-                    Skin: {selectedSkin.name}
+                    {selectedSkin.name} · Change
                   </button>
+                  <div className="mt-2 hidden sm:flex items-center justify-center gap-2 text-[10px] text-[#94a3b8] tabular-nums">
+                    <span>Best F{meta.bestFloor}</span>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-1 text-[#fde047]">
+                      <PixelStar size={11} filled />
+                      {totalStars}
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              <div className="flex-1 w-full text-left flex flex-col gap-2.5">
-                {/* Mode / Stage quick selector */}
+              {/* Play Type & Launch Controls */}
+              <div className="flex-1 w-full text-left flex flex-col gap-3">
+                {/* 4 Play Type Options */}
                 <div>
-                  <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="text-[#94a3b8]">Mode</span>
-                    <button
-                      type="button"
-                      onClick={() => setTab('levels')}
-                      className="text-[#fbbf24] hover:underline font-medium cursor-pointer truncate max-w-[230px]"
-                    >
-                      {meta.selectedMode === 'campaign'
-                        ? `Stage ${selectedStage.id}: ${selectedStage.name}`
-                        : meta.selectedMap > 0
-                        ? `Endless · ${FLOOR_THEMES[meta.selectedMap - 1]?.floorName ?? 'Arena'}`
-                        : 'Endless Tower (All Maps)'}
-                    </button>
+                  <div className="flex items-center justify-between text-[11px] text-[#94a3b8] mb-1.5">
+                    <span className="font-semibold text-[#cbd5e1]">Play Type</span>
+                    {(playType === 'campaign' || playType === 'endless') && (
+                      <button
+                        type="button"
+                        onClick={() => setTab('levels')}
+                        className="text-[#fbbf24] hover:underline font-medium cursor-pointer truncate max-w-[210px]"
+                      >
+                        {playType === 'campaign'
+                          ? `Stage ${selectedStage.id}: ${selectedStage.name}`
+                          : meta.selectedMap > 0
+                          ? FLOOR_THEMES[meta.selectedMap - 1]?.floorName
+                          : 'All 8 Tower Maps'}
+                      </button>
+                    )}
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 bg-[#0e131e] p-1 border border-[#2a3348]">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                     <button
                       type="button"
-                      onClick={() => onSelectMode('campaign')}
-                      className={`min-h-[38px] text-xs font-pixel cursor-pointer whitespace-nowrap ${
-                        meta.selectedMode === 'campaign'
-                          ? 'bg-[#232c42] text-[#fbbf24]'
-                          : 'text-[#94a3b8] hover:text-[#f8fafc]'
+                      onClick={() => {
+                        setPlayType('campaign');
+                        onSelectMode('campaign');
+                      }}
+                      className={`min-h-[54px] p-2 border-2 flex flex-col justify-between text-left transition-colors cursor-pointer ${
+                        playType === 'campaign'
+                          ? 'bg-[#22293d] border-[#fbbf24] text-[#fef3c7]'
+                          : 'bg-[#0e131e] border-[#263046] text-[#94a3b8] hover:text-[#e2e8f0]'
                       }`}
                     >
-                      Stage {selectedStage.id}
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-pixel text-[11px]">Campaign</span>
+                        <PixelSword size={14} />
+                      </div>
+                      <span className="text-[10px] opacity-80 truncate">Stage {selectedStage.id}/{CAMPAIGN_STAGES.length}</span>
                     </button>
+
                     <button
                       type="button"
-                      onClick={() => onSelectMode('endless')}
-                      className={`min-h-[38px] text-xs font-pixel cursor-pointer whitespace-nowrap ${
-                        meta.selectedMode === 'endless'
-                          ? 'bg-[#232c42] text-[#38bdf8]'
-                          : 'text-[#94a3b8] hover:text-[#f8fafc]'
+                      onClick={() => {
+                        setPlayType('endless');
+                        onSelectMode('endless');
+                      }}
+                      className={`min-h-[54px] p-2 border-2 flex flex-col justify-between text-left transition-colors cursor-pointer ${
+                        playType === 'endless'
+                          ? 'bg-[#142538] border-[#38bdf8] text-[#e0f2fe]'
+                          : 'bg-[#0e131e] border-[#263046] text-[#94a3b8] hover:text-[#e2e8f0]'
                       }`}
                     >
-                      Endless
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-pixel text-[11px]">Endless</span>
+                        <PixelTower size={14} />
+                      </div>
+                      <span className="text-[10px] opacity-80 truncate">Ranked Climb</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlayType('duel_1v1');
+                        setMpCreateMode('duel_1v1');
+                      }}
+                      className={`min-h-[54px] p-2 border-2 flex flex-col justify-between text-left transition-colors cursor-pointer ${
+                        playType === 'duel_1v1'
+                          ? 'bg-[#2b1521] border-[#f43f5e] text-[#ffe4e6]'
+                          : 'bg-[#0e131e] border-[#263046] text-[#94a3b8] hover:text-[#e2e8f0]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-pixel text-[11px]">1v1 Duel</span>
+                        <PixelSwords size={14} />
+                      </div>
+                      <span className="text-[10px] opacity-80 truncate">PvP Arena</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlayType('coop');
+                        setMpCreateMode('coop');
+                      }}
+                      className={`min-h-[54px] p-2 border-2 flex flex-col justify-between text-left transition-colors cursor-pointer ${
+                        playType === 'coop'
+                          ? 'bg-[#122926] border-[#10b981] text-[#d1fae5]'
+                          : 'bg-[#0e131e] border-[#263046] text-[#94a3b8] hover:text-[#e2e8f0]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-pixel text-[11px]">2P Co-op</span>
+                        <PixelShield size={14} />
+                      </div>
+                      <span className="text-[10px] opacity-80 truncate">Team Survival</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Class + Difficulty compact row */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {/* Hero & Difficulty Strip */}
+                <div className={`grid gap-2 ${playType === 'campaign' || playType === 'endless' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
                   <div>
                     <div className="flex items-center justify-between text-[11px] text-[#94a3b8] mb-1">
-                      <span>Hero (6)</span>
+                      <span>Hero</span>
                       <button type="button" onClick={() => setTab('heroes')} className="text-[#fbbf24] hover:underline cursor-pointer">
-                        Skins & Stats
+                        Skins &amp; Stats
                       </button>
                     </div>
-                    <div className="grid grid-cols-3 gap-1 bg-[#0e131e] p-1 border border-[#2a3348]">
+                    <div className="grid grid-cols-6 md:grid-cols-3 gap-1 bg-[#0e131e] p-1 border border-[#2a3348]">
                       {classIds.map((id) => {
                         const cls = HERO_CLASSES[id];
                         const active = meta.selectedClass === id;
@@ -517,38 +642,38 @@ export function TitleOverlay({
                       })}
                     </div>
                   </div>
-                  <div>
-                    <div className="text-[11px] text-[#94a3b8] mb-1 truncate">
-                      <span style={{ color: selectedDiff.accent }}>{selectedDiff.name}</span> · {totalRewardMult}× Rewards
+
+                  {(playType === 'campaign' || playType === 'endless') && (
+                    <div>
+                      <div className="text-[11px] text-[#94a3b8] mb-1 truncate">
+                        <span style={{ color: selectedDiff.accent }}>{selectedDiff.name}</span> · {totalRewardMult}× Gold
+                      </div>
+                      <div className="grid grid-cols-5 gap-1 bg-[#0e131e] p-1 border border-[#2a3348]">
+                        {diffIds.map((id) => {
+                          const d = DIFFICULTIES[id];
+                          const active = meta.difficulty === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => onSelectDifficulty(id)}
+                              className={`min-h-[34px] text-[10px] font-semibold cursor-pointer truncate px-0.5 ${
+                                active ? 'bg-[#232c42]' : 'text-[#94a3b8] hover:text-[#e2e8f0]'
+                              }`}
+                              style={active ? { color: d.accent } : undefined}
+                              title={d.name}
+                            >
+                              {d.name.slice(0, 4)}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div className="grid grid-cols-5 gap-1 bg-[#0e131e] p-1 border border-[#2a3348]">
-                      {diffIds.map((id) => {
-                        const d = DIFFICULTIES[id];
-                        const active = meta.difficulty === id;
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => onSelectDifficulty(id)}
-                            className={`min-h-[34px] text-[10px] font-semibold cursor-pointer truncate px-0.5 ${
-                              active ? 'bg-[#232c42]' : 'text-[#94a3b8] hover:text-[#e2e8f0]'
-                            }`}
-                            style={active ? { color: d.accent } : undefined}
-                            title={d.name}
-                          >
-                            {d.name.slice(0, 4)}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  )}
                 </div>
 
-                {/* Optional Challenge Mutators (+25% reward each) */}
-                <div>
-                  <div className="text-[11px] text-[#94a3b8] mb-1">
-                    Challenge Mutators <span className="text-[#fbbf24]">(+25% Gold & Score each)</span>
-                  </div>
+                {/* Compact Mutators for Solo Runs OR Room Info for Multiplayer */}
+                {playType === 'campaign' || playType === 'endless' ? (
                   <div className="grid grid-cols-3 gap-1.5">
                     {mutatorList.map((m) => {
                       const on = meta.mutators[m.key];
@@ -557,7 +682,7 @@ export function TitleOverlay({
                           key={m.key}
                           type="button"
                           onClick={() => onToggleMutator(m.key)}
-                          className={`min-h-[38px] px-2 py-1 border text-left transition-colors cursor-pointer ${
+                          className={`min-h-[36px] px-2 py-1 border text-left transition-colors cursor-pointer ${
                             on
                               ? 'bg-[#271b2e] border-[#c084fc] text-[#f3e8ff]'
                               : 'bg-[#0e131e] border-[#2a3348] text-[#94a3b8] hover:text-[#e2e8f0]'
@@ -569,34 +694,79 @@ export function TitleOverlay({
                       );
                     })}
                   </div>
-                </div>
+                ) : (
+                  <div className="bg-[#0e131e] border border-[#2a3348] px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-[#cbd5e1]">
+                      {mpRoom
+                        ? `Active Room: ${mpRoom.code} (${mpRoom.players.length}/2)`
+                        : playType === 'duel_1v1'
+                        ? 'Fight another player live with 5-digit room codes or open lobbies.'
+                        : 'Survive endless floors with a friend — stand near fallen ally to revive.'}
+                    </span>
+                  </div>
+                )}
 
-                {/* Primary Play & Landscape Action */}
-                <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={onStart}
-                    className="pixel-btn min-h-[46px] flex-1 inline-flex items-center justify-center gap-2 bg-[#f59e0b] hover:bg-[#fbbf24] text-[#11151f] font-pixel text-sm sm:text-base font-bold px-5 py-2.5 cursor-pointer whitespace-nowrap"
-                  >
-                    <Play className="h-4 w-4 sm:h-5 sm:w-5 fill-current" />
-                    {meta.selectedMode === 'campaign' ? `Play Stage ${selectedStage.id}` : 'Play Endless'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab('multi');
-                      onRefreshRooms();
-                    }}
-                    className="pixel-btn min-h-[46px] inline-flex items-center gap-1.5 bg-[#1e2638] border-[#38bdf8]/60 text-[#7dd3fc] font-semibold text-xs sm:text-sm px-3.5 py-2.5 cursor-pointer whitespace-nowrap"
-                  >
-                    <Swords className="h-4 w-4" />
-                    1v1 / Co-op
-                  </button>
+                {/* Primary Launch Row */}
+                <div className="flex items-center gap-2 pt-0.5">
+                  {playType === 'campaign' || playType === 'endless' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={onStart}
+                        className="pixel-btn min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 bg-[#f59e0b] hover:bg-[#fbbf24] text-[#11151f] font-pixel text-sm sm:text-base font-bold px-5 py-2.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <Play className="h-4 w-4 sm:h-5 sm:w-5 fill-current" />
+                        {playType === 'campaign' ? `Play Stage ${selectedStage.id}` : 'Play Endless'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab('levels')}
+                        className="pixel-btn min-h-[48px] bg-[#1e2638] text-[#e2e8f0] text-xs sm:text-sm font-semibold px-3.5 cursor-pointer whitespace-nowrap"
+                      >
+                        Stages
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!mpRoom) {
+                            onCreateRoom(playType, mpMapTheme, true);
+                          }
+                          setTab('multi');
+                          onRefreshRooms();
+                        }}
+                        className={`pixel-btn min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 font-pixel text-xs sm:text-sm font-bold px-5 py-2.5 cursor-pointer whitespace-nowrap ${
+                          playType === 'duel_1v1'
+                            ? 'bg-[#f43f5e] text-[#fff1f2]'
+                            : 'bg-[#10b981] text-[#052e16]'
+                        }`}
+                      >
+                        <Swords className="h-4 w-4" />
+                        {mpRoom
+                          ? `Open Room (${mpRoom.code})`
+                          : playType === 'duel_1v1'
+                          ? 'Create 1v1 Room'
+                          : 'Create Co-op Room'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab('multi');
+                          onRefreshRooms();
+                        }}
+                        className="pixel-btn min-h-[48px] bg-[#1e2638] text-[#e2e8f0] text-xs sm:text-sm font-semibold px-3.5 cursor-pointer whitespace-nowrap"
+                      >
+                        Join / Browse
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={onRequestLandscapeFullscreen}
                     aria-label="Fullscreen landscape mode"
-                    className="pixel-btn min-h-[46px] min-w-[46px] inline-flex items-center justify-center bg-[#1e2638] text-[#cbd5e1] hover:text-[#fbbf24] cursor-pointer"
+                    className="pixel-btn min-h-[48px] min-w-[48px] inline-flex items-center justify-center bg-[#1e2638] text-[#cbd5e1] hover:text-[#fbbf24] cursor-pointer"
                   >
                     <Maximize2 className="h-4 w-4" />
                   </button>
@@ -616,7 +786,7 @@ export function TitleOverlay({
                 </p>
               </div>
               <div className="flex items-center gap-2 font-pixel text-xs text-[#fde047] tabular-nums">
-                <Star className="h-4 w-4 fill-[#fbbf24] text-[#fbbf24]" />
+                <PixelStar size={16} filled />
                 {totalStars} / {CAMPAIGN_STAGES.length * 3} Stars
               </div>
             </div>
@@ -746,7 +916,7 @@ export function TitleOverlay({
                 </p>
               </div>
               <div className="flex items-center gap-1.5 font-pixel text-sm text-[#fbbf24] tabular-nums">
-                <Coins className="h-4 w-4" />
+                <PixelCoin size={18} />
                 {meta.gold.toLocaleString()}
               </div>
             </div>
@@ -1346,7 +1516,7 @@ export function TitleOverlay({
                   </button>
                 )}
                 <div className="flex items-center gap-1.5 font-pixel text-sm sm:text-base text-[#fbbf24] tabular-nums">
-                  <Coins className="h-4 w-4 sm:h-5 sm:w-5" />
+                  <PixelCoin size={19} />
                   {meta.gold.toLocaleString()}
                 </div>
               </div>
@@ -1676,7 +1846,7 @@ function MysteryIcon({ icon, color }: { icon: MysteryChoice['icon']; color: stri
     case 'bolt':
       return <Zap {...props} />;
     case 'gold':
-      return <Coins {...props} />;
+      return <PixelCoin size={24} />;
     case 'flame':
       return <Flame {...props} />;
     case 'shield':
@@ -1764,7 +1934,7 @@ export function CampShrineOverlay({ meta, onBuy, onRefund, onBack, onStart }: Ca
               </button>
             )}
             <div className="flex items-center gap-1.5 font-pixel text-sm sm:text-base text-[#fbbf24] tabular-nums">
-              <Coins className="h-4 w-4 sm:h-5 sm:w-5" />
+              <PixelCoin size={19} />
               {meta.gold.toLocaleString()}
             </div>
           </div>
@@ -2108,7 +2278,7 @@ export function GameOverOverlay({ hud, meta, onPlayAgain, onOpenCamp, onTitle }:
             onClick={onOpenCamp}
             className="pixel-btn min-h-[46px] inline-flex items-center gap-1.5 bg-[#20283b] text-[#f8fafc] text-xs sm:text-sm font-semibold px-4 py-2.5 cursor-pointer whitespace-nowrap"
           >
-            <Coins className="h-4 w-4 text-[#fbbf24]" />
+            <PixelCoin size={16} />
             Upgrades ({meta.gold})
           </button>
           <button

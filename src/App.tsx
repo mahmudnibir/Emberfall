@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
-  Coins,
   Flame,
   LogOut,
   Map as MapIcon,
   Maximize2,
   Pause,
   RotateCw,
-  Skull,
   Volume2,
   VolumeX,
   X,
@@ -60,6 +58,7 @@ import {
   HeroSkillEmblem,
   MobileControls,
 } from './components/MobileControls';
+import { PixelCoin, PixelSkull } from './components/PixelIcons';
 
 function formatTime(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -713,12 +712,12 @@ export default function App() {
             {/* Right: Counters, Fullscreen, Minimap, Mute, Pause/Leave */}
             <div className="pointer-events-auto flex items-center gap-1 bg-[#0e131e]/86 border border-[#2b3449] px-1.5 sm:px-2.5 py-1">
               <div className="hidden lg:flex items-center gap-3 text-xs tabular-nums mr-1.5">
-                <span className="inline-flex items-center gap-1 text-[#fbbf24]">
-                  <Coins className="h-3.5 w-3.5" />
+                <span className="inline-flex items-center gap-1.5 text-[#fbbf24]">
+                  <PixelCoin size={16} />
                   {hud.gold}
                 </span>
-                <span className="inline-flex items-center gap-1 text-[#e2e8f0]">
-                  <Skull className="h-3.5 w-3.5 text-[#94a3b8]" />
+                <span className="inline-flex items-center gap-1.5 text-[#e2e8f0]">
+                  <PixelSkull size={15} />
                   {hud.kills}
                 </span>
                 <span className="font-mono text-[#cbd5e1]">{formatTime(hud.timeSeconds)}</span>
