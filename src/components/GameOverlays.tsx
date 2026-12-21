@@ -770,7 +770,8 @@ export function TitleOverlay({
                 <li><span className="text-[#f8fafc] font-semibold">Move:</span> WASD / Arrow keys, or mobile Joystick / D-Pad</li>
                 <li><span className="text-[#f8fafc] font-semibold">Attack:</span> Auto-attacks nearest foe, or tap <span className="text-[#fbbf24]">ATK</span> on mobile for burst strikes</li>
                 <li><span className="text-[#f8fafc] font-semibold">Dash [Space]:</span> Fast dodge with brief invulnerability frames</li>
-                <li><span className="text-[#f8fafc] font-semibold">Skill [E]:</span> Unleash your class signature attack</li>
+                <li><span className="text-[#f8fafc] font-semibold">Skills [E / Q / F]:</span> Class Signature (E), Arc Nova lightning (Q), and Aegis Pulse heal/ward (F)</li>
+                <li><span className="text-[#f8fafc] font-semibold">Skill Drafts:</span> Choose new upgrades on every level-up and every elimination milestone</li>
                 <li><span className="text-[#f8fafc] font-semibold">Stage Stars:</span> Clear stage (1★) · 50%+ HP left (2★) · Beat par time or 15x combo (3★)</li>
                 <li><span className="text-[#f8fafc] font-semibold">Shrines:</span> Touch Frenzy (orange) or Soul Magnet (blue) pedestals for huge boosts</li>
               </ul>
@@ -784,20 +785,25 @@ export function TitleOverlay({
 
 interface LevelUpOverlayProps {
   level: number;
+  reason?: 'level' | 'slays';
   choices: Array<{ def: UpgradeDef; nextLevel: number }>;
   rerollsLeft: number;
   onSelect: (index: number) => void;
   onReroll: () => void;
 }
 
-export function LevelUpOverlay({ level, choices, rerollsLeft, onSelect, onReroll }: LevelUpOverlayProps) {
+export function LevelUpOverlay({ level, reason = 'level', choices, rerollsLeft, onSelect, onReroll }: LevelUpOverlayProps) {
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/82 backdrop-blur-[2px] overflow-y-auto custom-scroll">
       <div className="landscape-compact-panel w-full max-w-3xl pixel-panel p-4 sm:p-6 my-auto">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-5">
           <div>
-            <h2 className="font-pixel text-xl sm:text-3xl text-[#fbbf24]">Level {level}</h2>
-            <p className="text-xs sm:text-sm text-[#cbd5e1]">Pick one upgrade</p>
+            <h2 className="font-pixel text-xl sm:text-3xl text-[#fbbf24]">
+              {reason === 'slays' ? 'Skill Draft!' : `Level ${level}`}
+            </h2>
+            <p className="text-xs sm:text-sm text-[#cbd5e1]">
+              {reason === 'slays' ? 'Elimination bonus — pick one upgrade' : 'Pick one upgrade'}
+            </p>
           </div>
           <button
             type="button"

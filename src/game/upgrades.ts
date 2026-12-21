@@ -287,6 +287,33 @@ export const UPGRADE_CATALOG: UpgradeDef[] = [
     iconKey: 'leech',
     description: () => 'Heal HP on every 10th kill & +0.9 HP/s regen',
   },
+  {
+    id: 'tempest_coil',
+    name: 'Arc Nova+',
+    kind: 'skill',
+    accent: '#38bdf8',
+    maxLevel: 5,
+    iconKey: 'bolt',
+    description: (lvl) => `Boosts [Q] Arc Nova: +2 targets, +28% DMG & shorter CD (Lv ${lvl})`,
+  },
+  {
+    id: 'sanctuary_ward',
+    name: 'Aegis Pulse+',
+    kind: 'skill',
+    accent: '#34d399',
+    maxLevel: 5,
+    iconKey: 'shield',
+    description: (lvl) => `Boosts [F] Aegis Pulse: +5% heal, wider ward & push (Lv ${lvl})`,
+  },
+  {
+    id: 'valor_surge',
+    name: 'Valor Surge',
+    kind: 'skill',
+    accent: '#fbbf24',
+    maxLevel: 4,
+    iconKey: 'flame',
+    description: (lvl) => `-15% cooldown & +15% power on all active skills (Lv ${lvl})`,
+  },
 ];
 
 export const CAMP_UPGRADES: CampUpgradeDef[] = [

@@ -52,6 +52,8 @@ export interface InputState {
   right: boolean;
   dashQueued: boolean;
   skillQueued: boolean;
+  skill2Queued: boolean;
+  skill3Queued: boolean;
   joyX: number;
   joyY: number;
   mouseWorldX: number;
@@ -132,6 +134,10 @@ export class GameEngine {
   private stageStarsEarned = 0;
   private stageBonusGold = 0;
   private nextStageUnlocked = false;
+  private slayDraftCount = 0;
+  private slayDraftTarget = 8;
+  private slayDraftStep = 0;
+  private draftReason: 'level' | 'slays' = 'level';
 
   private input: InputState = {
     up: false,
@@ -140,6 +146,8 @@ export class GameEngine {
     right: false,
     dashQueued: false,
     skillQueued: false,
+    skill2Queued: false,
+    skill3Queued: false,
     joyX: 0,
     joyY: 0,
     mouseWorldX: ARENA_W / 2,
@@ -339,6 +347,16 @@ export class GameEngine {
     this.input.skillQueued = true;
   }
 
+  triggerSkill2() {
+    sound.unlock();
+    this.input.skill2Queued = true;
+  }
+
+  triggerSkill3() {
+    sound.unlock();
+    this.input.skill3Queued = true;
+  }
+
   triggerAttack() {
     sound.unlock();
     if (this.state !== 'PLAYING') return;
@@ -375,8 +393,14 @@ export class GameEngine {
     if (pressed && (k === ' ' || k === 'shift')) {
       this.input.dashQueued = true;
     }
-    if (pressed && (k === 'e' || k === 'q')) {
+    if (pressed && k === 'e') {
       this.input.skillQueued = true;
+    }
+    if (pressed && k === 'q') {
+      this.input.skill2Queued = true;
+    }
+    if (pressed && k === 'f') {
+      this.input.skill3Queued = true;
     }
   }
 
@@ -475,6 +499,10 @@ export class GameEngine {
       dashDirY: 0,
       skillCooldown: cls.skillCooldown,
       skillTimer: 0,
+      skill2Cooldown: 8.5,
+      skill2Timer: 0,
+      skill3Cooldown: 11.0,
+      skill3Timer: 0,
       invulnTimer: 0,
       hurtTimer: 0,
       attackAnimTimer: 0,
@@ -518,6 +546,10 @@ export class GameEngine {
     this.bestRunCombo = 0;
     this.rerollsLeft = 2;
     this.frenzyTimer = 0;
+    this.slayDraftCount = 0;
+    this.slayDraftTarget = 8;
+    this.slayDraftStep = 0;
+    this.draftReason = 'level';
     this.toast = null;
     this.firedToasts.clear();
 
@@ -766,6 +798,8 @@ export class GameEngine {
     p.attackAnimTimer = Math.max(0, p.attackAnimTimer - dt);
     p.dashTimer = Math.max(0, p.dashTimer - dt);
     p.skillTimer = Math.max(0, p.skillTimer - dt);
+    p.skill2Timer = Math.max(0, p.skill2Timer - dt);
+    p.skill3Timer = Math.max(0, p.skill3Timer - dt);
 
     // Passive HP regeneration
     if (p.regenPerSec > 0 && p.hp < p.maxHp) {
@@ -804,11 +838,23 @@ export class GameEngine {
       }
     }
 
-    // Trigger Active Special Skill
+    // Trigger Active Special Skills (E = Class Skill, Q = Arc Nova, F = Aegis Pulse)
     if (this.input.skillQueued) {
       this.input.skillQueued = false;
       if (p.skillTimer <= 0) {
         this.castClassSkill();
+      }
+    }
+    if (this.input.skill2Queued) {
+      this.input.skill2Queued = false;
+      if (p.skill2Timer <= 0) {
+        this.castArcNova();
+      }
+    }
+    if (this.input.skill3Queued) {
+      this.input.skill3Queued = false;
+      if (p.skill3Timer <= 0) {
+        this.castAegisPulse();
       }
     }
 
@@ -1050,6 +1096,9 @@ export class GameEngine {
     this.shakeMag = Math.max(this.shakeMag, 8);
     this.hitStop = 0.04;
 
+    const valorLvl = this.upgradeLevels.get('valor_surge') ?? 0;
+    const skillMult = 1 + valorLvl * 0.15;
+
     if (heroId === 'vanguard') {
       // Whirlwind Slam: huge 360° golden-crimson cleave & shockwave
       const r = 132;
@@ -1069,10 +1118,10 @@ export class GameEngine {
       for (const e of this.enemies) {
         const d = Math.hypot(e.x - p.x, e.y - p.y);
         if (d <= r + e.radius) {
-          this.damageEnemy(e, p.damage * 2.9, Math.atan2(e.y - p.y, e.x - p.x), 270, true);
+          this.damageEnemy(e, p.damage * 2.9 * skillMult, Math.atan2(e.y - p.y, e.x - p.x), 270, true);
         }
       }
-      this.hitCratesInRadius(p.x, p.y, r, p.damage * 3);
+      this.hitCratesInRadius(p.x, p.y, r, p.damage * 3 * skillMult);
       this.spawnBurst(p.x, p.y, 18, '#fbbf24', 220);
       return;
     }
@@ -1085,7 +1134,7 @@ export class GameEngine {
       this.spawnBurst(p.x, p.y, 24, '#38bdf8', 250);
       for (const e of this.enemies) {
         if (Math.hypot(e.x - p.x, e.y - p.y) <= r + e.radius) {
-          this.damageEnemy(e, p.damage * 2.6, Math.atan2(e.y - p.y, e.x - p.x), 190, true);
+          this.damageEnemy(e, p.damage * 2.6 * skillMult, Math.atan2(e.y - p.y, e.x - p.x), 190, true);
           e.burnTimer = 2.6;
         }
       }
@@ -1098,7 +1147,7 @@ export class GameEngine {
           vx: Math.cos(ang) * 340,
           vy: Math.sin(ang) * 340,
           radius: 8,
-          damage: p.damage * 1.15,
+          damage: p.damage * 1.15 * skillMult,
           life: 0.75,
           maxLife: 0.75,
           fromPlayer: true,
@@ -1124,7 +1173,7 @@ export class GameEngine {
         vx: Math.cos(ang) * 530,
         vy: Math.sin(ang) * 530,
         radius: 6,
-        damage: p.damage * 1.55,
+        damage: p.damage * 1.55 * skillMult,
         life: 0.95,
         maxLife: 0.95,
         fromPlayer: true,
@@ -1138,6 +1187,97 @@ export class GameEngine {
       });
     }
     this.spawnBurst(p.x, p.y, 14, '#86efac', 190);
+  }
+
+  private castArcNova() {
+    const p = this.player;
+    const tempestLvl = this.upgradeLevels.get('tempest_coil') ?? 0;
+    const valorLvl = this.upgradeLevels.get('valor_surge') ?? 0;
+    p.skill2Timer = p.skill2Cooldown;
+    p.attackAnimTimer = 0.28;
+    sound.playLightning();
+    this.shakeMag = Math.max(this.shakeMag, 6);
+
+    const maxTargets = 4 + tempestLvl * 2;
+    const range = 290 + tempestLvl * 30;
+    const dmg = p.damage * (2.15 + tempestLvl * 0.6) * (1 + valorLvl * 0.15);
+
+    this.spawnRing(p.x, p.y, 14, 118, 0.34, '#38bdf8', 5, true);
+    this.spawnBurst(p.x, p.y, 16, '#7dd3fc', 210);
+
+    const candidates = [...this.enemies]
+      .filter((e) => e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) <= range)
+      .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))
+      .slice(0, maxTargets);
+
+    let prevX = p.x;
+    let prevY = p.y - 8;
+    for (const target of candidates) {
+      this.spawnLightningArc(prevX, prevY, target.x, target.y, '#38bdf8');
+      this.spawnLightningArc(p.x, p.y - 10, target.x, target.y, '#e0f2fe');
+      this.damageEnemy(target, dmg, Math.atan2(target.y - p.y, target.x - p.x), 120, true);
+      prevX = target.x;
+      prevY = target.y;
+    }
+
+    if (candidates.length === 0) {
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        this.spawnLightningArc(p.x, p.y, p.x + Math.cos(ang) * 100, p.y + Math.sin(ang) * 100, '#38bdf8');
+      }
+    }
+  }
+
+  private castAegisPulse() {
+    const p = this.player;
+    const wardLvl = this.upgradeLevels.get('sanctuary_ward') ?? 0;
+    const valorLvl = this.upgradeLevels.get('valor_surge') ?? 0;
+    p.skill3Timer = p.skill3Cooldown;
+    p.invulnTimer = Math.max(p.invulnTimer, 0.85 + wardLvl * 0.15);
+    sound.playPickup('potion');
+    this.shakeMag = Math.max(this.shakeMag, 5);
+
+    const radius = 155 + wardLvl * 26;
+    const healAmt = Math.round(p.maxHp * (0.18 + wardLvl * 0.05) * (1 + valorLvl * 0.1));
+    this.healPlayer(healAmt);
+
+    this.spawnRing(p.x, p.y, 16, radius, 0.42, '#34d399', 6, true);
+    this.spawnRing(p.x, p.y, 10, radius * 0.65, 0.3, '#a7f3d0', 3);
+    this.spawnBurst(p.x, p.y, 20, '#34d399', 220);
+
+    // Clear enemy projectiles within the ward radius
+    let cleared = 0;
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const pr = this.projectiles[i];
+      if (!pr.fromPlayer && Math.hypot(pr.x - p.x, pr.y - p.y) <= radius + pr.radius) {
+        this.spawnBurst(pr.x, pr.y, 4, '#6ee7b7', 90);
+        this.projectiles.splice(i, 1);
+        cleared += 1;
+      }
+    }
+
+    // Knockback & chip damage enemies inside ward
+    const knockForce = 320 + wardLvl * 50;
+    const chipDmg = p.damage * (0.95 + wardLvl * 0.25) * (1 + valorLvl * 0.15);
+    for (const e of this.enemies) {
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      if (d <= radius + e.radius) {
+        this.damageEnemy(e, chipDmg, Math.atan2(e.y - p.y, e.x - p.x), knockForce);
+      }
+    }
+
+    if (cleared > 0) {
+      this.texts.push({
+        x: p.x,
+        y: p.y - 38,
+        vy: -28,
+        text: `WARD +${cleared}`,
+        color: '#6ee7b7',
+        life: 0.9,
+        maxLife: 0.9,
+        scale: 1,
+      });
+    }
   }
 
   private updatePassiveWeapons(dt: number) {
@@ -1688,6 +1828,25 @@ export class GameEngine {
     if (Math.random() < 0.045) {
       this.spawnPickup(e.x - 8, e.y + 4, 'potion', 28);
     }
+
+    // Elimination-milestone mid-round skill upgrade draft
+    this.slayDraftCount += 1;
+    if (this.slayDraftCount >= this.slayDraftTarget && this.state === 'PLAYING') {
+      this.slayDraftCount = 0;
+      this.slayDraftStep += 1;
+      this.slayDraftTarget = 8 + this.slayDraftStep * 2;
+      const choices = this.rollUpgradeChoices();
+      if (choices.length > 0) {
+        this.upgradeChoices = choices;
+        this.draftReason = 'slays';
+        this.state = 'LEVEL_UP';
+        sound.playLevelUp();
+        this.showToast('Skill Draft Ready!', 'Elimination bonus unlocked', '#fbbf24');
+        this.pushHud();
+      } else {
+        this.healPlayer(24);
+      }
+    }
   }
 
   private activateShrine(prop: PropEntity) {
@@ -1905,6 +2064,7 @@ export class GameEngine {
       sound.playLevelUp();
       this.upgradeChoices = this.rollUpgradeChoices();
       if (this.upgradeChoices.length > 0) {
+        this.draftReason = 'level';
         this.state = 'LEVEL_UP';
         this.pushHud();
       } else {
@@ -1956,6 +2116,19 @@ export class GameEngine {
       case 'life_leech':
         p.lifeLeech += 1;
         p.regenPerSec += 0.9;
+        break;
+      case 'tempest_coil':
+        p.skill2Cooldown = Math.max(4.0, p.skill2Cooldown * 0.88);
+        p.skill2Timer = Math.min(p.skill2Timer, 0.2);
+        break;
+      case 'sanctuary_ward':
+        p.skill3Cooldown = Math.max(5.5, p.skill3Cooldown * 0.9);
+        p.skill3Timer = Math.min(p.skill3Timer, 0.2);
+        break;
+      case 'valor_surge':
+        p.skillCooldown = Math.max(2.5, p.skillCooldown * 0.85);
+        p.skill2Cooldown = Math.max(3.5, p.skill2Cooldown * 0.85);
+        p.skill3Cooldown = Math.max(4.5, p.skill3Cooldown * 0.85);
         break;
       default:
         break;
@@ -2948,6 +3121,13 @@ export class GameEngine {
       dashReadyRatio: 1 - Math.min(1, this.player.dashTimer / Math.max(0.01, this.player.dashCooldown)),
       skillReadyRatio: 1 - Math.min(1, this.player.skillTimer / Math.max(0.01, this.player.skillCooldown)),
       skillName: HERO_CLASSES[this.meta.selectedClass].skillName,
+      skill2ReadyRatio: 1 - Math.min(1, this.player.skill2Timer / Math.max(0.01, this.player.skill2Cooldown)),
+      skill2Name: 'Arc Nova',
+      skill3ReadyRatio: 1 - Math.min(1, this.player.skill3Timer / Math.max(0.01, this.player.skill3Cooldown)),
+      skill3Name: 'Aegis Pulse',
+      slayDraftCount: this.slayDraftCount,
+      slayDraftTarget: this.slayDraftTarget,
+      draftReason: this.draftReason,
       activeBuff:
         this.frenzyTimer > 0
           ? { kind: 'frenzy', label: 'Frenzy', timeLeft: this.frenzyTimer, maxTime: 8.5 }

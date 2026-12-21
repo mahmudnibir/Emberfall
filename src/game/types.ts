@@ -184,6 +184,13 @@ export interface HudSnapshot {
   dashReadyRatio: number; // 0..1
   skillReadyRatio: number; // 0..1
   skillName: string;
+  skill2ReadyRatio: number; // 0..1
+  skill2Name: string;
+  skill3ReadyRatio: number; // 0..1
+  skill3Name: string;
+  slayDraftCount: number;
+  slayDraftTarget: number;
+  draftReason: 'level' | 'slays';
   activeBuff: { kind: 'frenzy' | 'swift'; label: string; timeLeft: number; maxTime: number } | null;
   rerollsLeft: number;
   stats: {
@@ -241,6 +248,10 @@ export interface PlayerEntity {
   dashDirY: number;
   skillCooldown: number;
   skillTimer: number;
+  skill2Cooldown: number;
+  skill2Timer: number;
+  skill3Cooldown: number;
+  skill3Timer: number;
   invulnTimer: number;
   hurtTimer: number;
   attackAnimTimer: number;
