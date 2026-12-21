@@ -30,10 +30,11 @@ import {
   RingEffect,
   RoomLobbyState,
   RoomPlayerInfo,
+  SkillRanks,
+  SkillSlotId,
   SlashEffect,
   TouchControlMode,
   TouchControlSize,
-  UpgradeDef,
 } from './types';
 import {
   ACHIEVEMENTS,
@@ -130,7 +131,6 @@ export class GameEngine {
   private ambientEmbers: Array<{ x: number; y: number; vx: number; vy: number; s: number; a: number }> = [];
 
   private upgradeLevels = new Map<string, number>();
-  private upgradeChoices: Array<{ def: UpgradeDef; nextLevel: number }> = [];
   private mysteryChoices: MysteryChoice[] = [];
   private orbitAngle = 0;
   private orbitHitCooldown = new Map<number, number>();
@@ -142,7 +142,6 @@ export class GameEngine {
   private isNewBestFloor = false;
   private lastRunCause = 'Overwhelmed by the Horde';
   private bestRunCombo = 0;
-  private rerollsLeft = 2;
   private frenzyTimer = 0;
   private toast: { title: string; subtitle: string; color: string; id: number; timer: number } | null = null;
   private nextToastId = 1;
@@ -151,11 +150,11 @@ export class GameEngine {
   private stageStarsEarned = 0;
   private stageBonusGold = 0;
   private nextStageUnlocked = false;
-  private slayDraftCount = 0;
-  private slayDraftTarget = 10;
-  private slayDraftStep = 0;
-  private pendingDrafts = 0;
-  private draftReason: 'level' | 'slays' = 'level';
+  private slayBoostCount = 0;
+  private slayBoostTarget = 10;
+  private slayBoostStep = 0;
+  private skillPoints = 0;
+  private skillRanks: SkillRanks = { dash: 1, skill1: 1, skill2: 1, skill3: 1, skill4: 1 };
 
   private input: InputState = {
     up: false,
@@ -387,14 +386,6 @@ export class GameEngine {
     this.meta.gold += def.rewardGold;
     saveMeta(this.meta);
     sound.playChest();
-    this.pushHud();
-  }
-
-  rerollUpgrades() {
-    if (this.state !== 'LEVEL_UP' || this.rerollsLeft <= 0) return;
-    this.rerollsLeft -= 1;
-    sound.playClick();
-    this.upgradeChoices = this.rollUpgradeChoices();
     this.pushHud();
   }
 
@@ -751,20 +742,73 @@ export class GameEngine {
     this.input.skill4Queued = true;
   }
 
-  openPendingDraft() {
-    if (this.state !== 'PLAYING' || this.pendingDrafts <= 0) return;
+  upgradeSkill(slot: SkillSlotId) {
+    if (this.state !== 'PLAYING' || this.skillPoints <= 0) return;
+    const cur = this.skillRanks[slot];
+    if (cur >= 5) return;
     sound.unlock();
-    this.pendingDrafts -= 1;
-    const choices = this.rollUpgradeChoices();
-    if (choices.length > 0) {
-      this.upgradeChoices = choices;
-      this.draftReason = 'slays';
-      this.state = 'LEVEL_UP';
-      sound.playLevelUp();
-      this.pushHud();
+    this.skillPoints -= 1;
+    const next = cur + 1;
+    this.skillRanks[slot] = next;
+    const p = this.player;
+
+    let label = 'Dash';
+    let color = '#60a5fa';
+    if (slot === 'dash') {
+      p.dashCooldown = Math.max(0.55, p.dashCooldown * 0.86);
+      p.moveSpeed *= 1.05;
+      p.dashTimer = 0;
+      label = 'Dash';
+      color = '#60a5fa';
+    } else if (slot === 'skill1') {
+      p.skillCooldown = Math.max(2.2, p.skillCooldown * 0.89);
+      p.skillTimer = 0;
+      label = HERO_CLASSES[this.meta.selectedClass].skillName;
+      color = '#fbbf24';
+    } else if (slot === 'skill2') {
+      p.skill2Cooldown = Math.max(3.2, p.skill2Cooldown * 0.89);
+      p.skill2Timer = 0;
+      label = 'Arc Nova';
+      color = '#38bdf8';
+    } else if (slot === 'skill3') {
+      p.skill3Cooldown = Math.max(4.0, p.skill3Cooldown * 0.9);
+      p.skill3Timer = 0;
+      label = 'Aegis Pulse';
+      color = '#34d399';
+    } else if (slot === 'skill4') {
+      p.skill4Cooldown = Math.max(3.6, p.skill4Cooldown * 0.89);
+      p.skill4Timer = 0;
+      label = 'Frost Wrath';
+      color = '#67e8f9';
+    }
+
+    sound.playLevelUp();
+    this.spawnRing(p.x, p.y, 12, 76, 0.34, color, 4, true);
+    this.spawnBurst(p.x, p.y, 12, color, 150);
+    this.texts.push({
+      x: p.x,
+      y: p.y - 34,
+      vy: -48,
+      text: `${label.toUpperCase()} LV ${next}!`,
+      color: '#fde047',
+      life: 0.95,
+      maxLife: 0.95,
+      scale: 1.15,
+    });
+    this.pushHud();
+  }
+
+  private grantSkillPoint(sourceLabel: string) {
+    const hasOpenSlot = (Object.values(this.skillRanks) as number[]).some((r) => r < 5);
+    if (hasOpenSlot) {
+      this.skillPoints += 1;
+      this.showToast(sourceLabel, 'Tap + Boost Mark on any skill (or 1–5) to upgrade!', '#fde047');
     } else {
+      const p = this.player;
+      p.maxHp += 20;
+      p.damage *= 1.06;
       this.healPlayer(35);
-      this.pushHud();
+      this.showToast('Max Skill Mastery!', '+20 Max HP, +6% DMG & Heal', '#fde047');
     }
   }
 
@@ -781,12 +825,13 @@ export class GameEngine {
     switch (choice.id) {
       case 'relic_tome': {
         const rolled = this.rollUpgradeChoices();
+        this.grantSkillPoint('Mythic Relic Tome!');
         if (rolled.length > 0) {
           this.applyUpgrade(rolled[0].def.id);
-          this.showToast('Relic Granted!', `${rolled[0].def.name} Lv ${rolled[0].nextLevel}`, choice.accent);
+          this.showToast('Relic + Skill Point!', `${rolled[0].def.name} Lv ${rolled[0].nextLevel} & +1 Skill Boost`, choice.accent);
         } else {
           p.damage *= 1.15;
-          this.showToast('Relic Empowered!', '+15% Damage boost', choice.accent);
+          this.showToast('Relic Empowered!', '+15% Damage & +1 Skill Boost', choice.accent);
         }
         break;
       }
@@ -854,19 +899,6 @@ export class GameEngine {
     this.player.attackAnimTimer = 0.24;
   }
 
-  selectUpgrade(index: number) {
-    if (this.state !== 'LEVEL_UP') return;
-    const choice = this.upgradeChoices[index];
-    if (!choice) return;
-    sound.unlock();
-    sound.playClick();
-    this.applyUpgrade(choice.def.id);
-    this.upgradeChoices = [];
-    this.state = 'PLAYING';
-    this.spawnRing(this.player.x, this.player.y, 16, 72, 0.35, choice.def.accent, 3);
-    this.pushHud();
-  }
-
   setKey(key: string, pressed: boolean) {
     const k = key.toLowerCase();
     if (k === 'w' || k === 'arrowup') this.input.up = pressed;
@@ -888,8 +920,12 @@ export class GameEngine {
     if (pressed && k === 'c') {
       this.input.skill4Queued = true;
     }
-    if (pressed && k === 'u') {
-      this.openPendingDraft();
+    if (pressed && this.state === 'PLAYING' && this.skillPoints > 0) {
+      if (k === '1') this.upgradeSkill('dash');
+      else if (k === '2') this.upgradeSkill('skill1');
+      else if (k === '3') this.upgradeSkill('skill2');
+      else if (k === '4') this.upgradeSkill('skill3');
+      else if (k === '5') this.upgradeSkill('skill4');
     }
   }
 
@@ -1046,13 +1082,12 @@ export class GameEngine {
     this.isNewBestScore = false;
     this.isNewBestFloor = false;
     this.bestRunCombo = 0;
-    this.rerollsLeft = 2;
     this.frenzyTimer = 0;
-    this.slayDraftCount = 0;
-    this.slayDraftTarget = 10;
-    this.slayDraftStep = 0;
-    this.pendingDrafts = 0;
-    this.draftReason = 'level';
+    this.slayBoostCount = 0;
+    this.slayBoostTarget = 10;
+    this.slayBoostStep = 0;
+    this.skillPoints = 0;
+    this.skillRanks = { dash: 1, skill1: 1, skill2: 1, skill3: 1, skill4: 1 };
     this.mysteryChoices = [];
     this.toast = null;
     this.firedToasts.clear();
@@ -1066,7 +1101,6 @@ export class GameEngine {
     this.particles = [];
     this.texts = [];
     this.upgradeLevels.clear();
-    this.upgradeChoices = [];
     this.orbitHitCooldown.clear();
     this.lightningTimer = 2.0;
     this.frostTimer = 3.2;
@@ -1227,7 +1261,7 @@ export class GameEngine {
       return;
     }
 
-    if (this.state === 'PAUSED' || this.state === 'LEVEL_UP' || this.state === 'MYSTERY_BOX') {
+    if (this.state === 'PAUSED' || this.state === 'MYSTERY_BOX') {
       return;
     }
 
@@ -1911,10 +1945,12 @@ export class GameEngine {
     this.hitStop = 0.04;
 
     const valorLvl = this.upgradeLevels.get('valor_surge') ?? 0;
-    const skillMult = 1 + valorLvl * 0.15;
+    const s1Bonus = Math.max(0, this.skillRanks.skill1 - 1);
+    const skillMult = (1 + valorLvl * 0.15) * (1 + s1Bonus * 0.22);
+    const radiusBonus = 1 + s1Bonus * 0.1;
 
     if (heroId === 'vanguard') {
-      const r = 136;
+      const r = Math.round(136 * radiusBonus);
       this.slashes.push({
         x: p.x,
         y: p.y,
@@ -1945,11 +1981,11 @@ export class GameEngine {
     }
 
     if (heroId === 'paladin') {
-      const r = 175;
-      const healAmt = Math.round(p.maxHp * 0.14);
+      const r = Math.round(175 * radiusBonus);
+      const healAmt = Math.round(p.maxHp * (0.14 + s1Bonus * 0.03));
       this.healPlayer(healAmt);
       if (this.mpMode === 'duel_1v1') this.netClient?.sendSelfHeal(healAmt);
-      p.invulnTimer = Math.max(p.invulnTimer, 0.9);
+      p.invulnTimer = Math.max(p.invulnTimer, 0.9 + s1Bonus * 0.12);
       this.spawnRing(p.x, p.y, 20, r, 0.42, '#fde047', 6, true);
       if (this.mpMode !== 'solo') {
         this.netClient?.sendCombatEvent({ kind: 'ring', x: p.x, y: p.y, maxRadius: r, color: '#fde047', lineWidth: 6 });
@@ -1960,7 +1996,7 @@ export class GameEngine {
       this.spawnBurst(p.x, p.y, 22, '#fef08a', 230);
       for (const e of this.enemies) {
         if (Math.hypot(e.x - p.x, e.y - p.y) <= r + e.radius) {
-          e.slowTimer = Math.max(e.slowTimer, 2.2);
+          e.slowTimer = Math.max(e.slowTimer, 2.2 + s1Bonus * 0.35);
           this.damageEnemy(e, p.damage * 2.8 * skillMult, Math.atan2(e.y - p.y, e.x - p.x), 300, true);
         }
       }
@@ -1969,33 +2005,35 @@ export class GameEngine {
     }
 
     if (heroId === 'shadowblade') {
-      p.invulnTimer = Math.max(p.invulnTimer, 0.75);
+      p.invulnTimer = Math.max(p.invulnTimer, 0.75 + s1Bonus * 0.1);
+      const r = Math.round(120 * radiusBonus);
       this.slashes.push({
         x: p.x,
         y: p.y,
         angle: p.aimAngle,
         arc: Math.PI * 2,
-        radius: 120,
+        radius: r,
         life: 0.28,
         maxLife: 0.28,
         color: '#c084fc',
         coreColor: '#f5d0fe',
         heavy: true,
       });
-      this.spawnRing(p.x, p.y, 14, 120, 0.3, '#a855f7', 5, true);
+      this.spawnRing(p.x, p.y, 14, r, 0.3, '#a855f7', 5, true);
       if (this.mpMode !== 'solo') {
-        this.netClient?.sendCombatEvent({ kind: 'ring', x: p.x, y: p.y, maxRadius: 120, color: '#a855f7', lineWidth: 5 });
+        this.netClient?.sendCombatEvent({ kind: 'ring', x: p.x, y: p.y, maxRadius: r, color: '#a855f7', lineWidth: 5 });
       }
-      if (this.mpMode === 'duel_1v1' && this.remotePlayer?.alive && Math.hypot(this.remotePlayer.x - p.x, this.remotePlayer.y - p.y) <= 125) {
+      if (this.mpMode === 'duel_1v1' && this.remotePlayer?.alive && Math.hypot(this.remotePlayer.x - p.x, this.remotePlayer.y - p.y) <= r + 5) {
         this.sendPvpStrike(p.damage * 2.1 * skillMult, Math.atan2(this.remotePlayer.y - p.y, this.remotePlayer.x - p.x), 180, true);
       }
       for (const e of this.enemies) {
-        if (Math.hypot(e.x - p.x, e.y - p.y) <= 125 + e.radius) {
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= r + 5 + e.radius) {
           this.damageEnemy(e, p.damage * 2.3 * skillMult, Math.atan2(e.y - p.y, e.x - p.x), 180, true);
         }
       }
-      for (let i = 0; i < 8; i++) {
-        const ang = (i / 8) * Math.PI * 2 + p.aimAngle;
+      const daggerCount = 8 + s1Bonus * 2;
+      for (let i = 0; i < daggerCount; i++) {
+        const ang = (i / daggerCount) * Math.PI * 2 + p.aimAngle;
         const proj: ProjectileEntity = {
           x: p.x + Math.cos(ang) * 14,
           y: p.y + Math.sin(ang) * 14,
@@ -2023,7 +2061,7 @@ export class GameEngine {
 
     if (heroId === 'arcanist' || heroId === 'pyromancer') {
       const isPyro = heroId === 'pyromancer';
-      const r = isPyro ? 172 : 155;
+      const r = Math.round((isPyro ? 172 : 155) * radiusBonus);
       this.spawnRing(p.x, p.y, 20, r, 0.4, isPyro ? '#f97316' : '#38bdf8', 6, true);
       if (this.mpMode !== 'solo') {
         this.netClient?.sendCombatEvent({ kind: 'ring', x: p.x, y: p.y, maxRadius: r, color: isPyro ? '#f97316' : '#38bdf8', lineWidth: 6 });
@@ -2039,7 +2077,7 @@ export class GameEngine {
           e.burnTimer = isPyro ? 4.0 : 2.6;
         }
       }
-      const boltCount = isPyro ? 10 : 8;
+      const boltCount = (isPyro ? 10 : 8) + s1Bonus * 2;
       for (let i = 0; i < boltCount; i++) {
         const ang = (i / boltCount) * Math.PI * 2;
         const proj: ProjectileEntity = {
@@ -2066,10 +2104,11 @@ export class GameEngine {
       return;
     }
 
-    // Ranger: Arrow Storm — 12 piercing golden-emerald arrows
-    this.spawnRing(p.x, p.y, 10, 68, 0.28, '#4ade80', 4);
-    for (let i = 0; i < 12; i++) {
-      const ang = (i / 12) * Math.PI * 2 + p.aimAngle;
+    // Ranger: Arrow Storm — 12+ piercing golden-emerald arrows
+    this.spawnRing(p.x, p.y, 10, Math.round(68 * radiusBonus), 0.28, '#4ade80', 4);
+    const arrowCount = 12 + s1Bonus * 2;
+    for (let i = 0; i < arrowCount; i++) {
+      const ang = (i / arrowCount) * Math.PI * 2 + p.aimAngle;
       const proj: ProjectileEntity = {
         x: p.x + Math.cos(ang) * 14,
         y: p.y + Math.sin(ang) * 14,
@@ -2096,7 +2135,7 @@ export class GameEngine {
 
   private castArcNova() {
     const p = this.player;
-    const tempestLvl = this.upgradeLevels.get('tempest_coil') ?? 0;
+    const tempestLvl = (this.upgradeLevels.get('tempest_coil') ?? 0) + Math.max(0, this.skillRanks.skill2 - 1);
     const valorLvl = this.upgradeLevels.get('valor_surge') ?? 0;
     p.skill2Timer = p.skill2Cooldown;
     p.attackAnimTimer = 0.28;
@@ -2148,7 +2187,7 @@ export class GameEngine {
 
   private castAegisPulse() {
     const p = this.player;
-    const wardLvl = this.upgradeLevels.get('sanctuary_ward') ?? 0;
+    const wardLvl = (this.upgradeLevels.get('sanctuary_ward') ?? 0) + Math.max(0, this.skillRanks.skill3 - 1);
     const valorLvl = this.upgradeLevels.get('valor_surge') ?? 0;
     p.skill3Timer = p.skill3Cooldown;
     p.invulnTimer = Math.max(p.invulnTimer, 0.85 + wardLvl * 0.15);
@@ -2207,7 +2246,7 @@ export class GameEngine {
 
   private castFrostWrath() {
     const p = this.player;
-    const glacierLvl = this.upgradeLevels.get('glacier_core') ?? 0;
+    const glacierLvl = (this.upgradeLevels.get('glacier_core') ?? 0) + Math.max(0, this.skillRanks.skill4 - 1);
     const valorLvl = this.upgradeLevels.get('valor_surge') ?? 0;
     p.skill4Timer = p.skill4Cooldown;
     p.attackAnimTimer = 0.28;
@@ -2922,15 +2961,14 @@ export class GameEngine {
       this.spawnPickup(e.x - 8, e.y + 4, 'potion', 28);
     }
 
-    // Bank elimination-milestone skill drafts WITHOUT interrupting active combat!
-    this.slayDraftCount += 1;
-    if (this.slayDraftCount >= this.slayDraftTarget && this.state === 'PLAYING') {
-      this.slayDraftCount = 0;
-      this.slayDraftStep += 1;
-      this.slayDraftTarget = 10 + this.slayDraftStep * 3;
-      this.pendingDrafts += 1;
+    // Grant instant MLBB-style Skill Boost point on elimination milestones without interrupting combat
+    this.slayBoostCount += 1;
+    if (this.slayBoostCount >= this.slayBoostTarget && this.state === 'PLAYING') {
+      this.slayBoostCount = 0;
+      this.slayBoostStep += 1;
+      this.slayBoostTarget = 10 + this.slayBoostStep * 3;
       sound.playChest();
-      this.showToast('Skill Draft Ready!', 'Tap Draft badge or press [U] anytime', '#fbbf24');
+      this.grantSkillPoint('Kill Milestone!');
       this.pushHud();
     }
   }
@@ -3222,33 +3260,30 @@ export class GameEngine {
       p.xp -= p.xpToNext;
       p.level += 1;
       p.xpToNext = Math.round(p.xpToNext * 1.32 + 24);
+      p.maxHp += 8;
+      p.damage += 2;
+      this.healPlayer(14);
       leveled = true;
-      if (this.rollUpgradeChoices().length > 0) {
-        this.pendingDrafts += 1;
-      } else {
-        this.healPlayer(35);
-      }
+      this.grantSkillPoint(`Level ${p.level}!`);
     }
     if (leveled) {
       sound.playLevelUp();
       this.spawnRing(p.x, p.y, 12, 68, 0.35, '#fbbf24', 3);
-      this.healPlayer(10);
       this.texts.push({
         x: p.x,
         y: p.y - 30,
         vy: -44,
-        text: `LEVEL ${p.level}!`,
+        text: `LEVEL ${p.level}! +1 SKILL`,
         color: '#fde047',
-        life: 0.9,
-        maxLife: 0.9,
-        scale: 1.2,
+        life: 0.95,
+        maxLife: 0.95,
+        scale: 1.15,
       });
-      this.showToast(`Level ${p.level}!`, 'Skill Draft banked — tap Draft or [U] anytime', '#fbbf24');
       this.pushHud();
     }
   }
 
-  private rollUpgradeChoices(): Array<{ def: UpgradeDef; nextLevel: number }> {
+  private rollUpgradeChoices(): Array<{ def: (typeof UPGRADE_CATALOG)[number]; nextLevel: number }> {
     const pool = UPGRADE_CATALOG.filter((u) => (this.upgradeLevels.get(u.id) ?? 0) < u.maxLevel);
     const shuffled = [...pool].sort(() => Math.random() - 0.5);
     return shuffled.slice(0, 3).map((def) => ({
@@ -4346,10 +4381,27 @@ export class GameEngine {
   private pushHud() {
     const boss = this.enemies.find((e) => e.kind === 'warden');
     const theme = getFloorTheme(this.themeFloor);
-    const activeUpgrades = Array.from(this.upgradeLevels.entries()).map(([id, level]) => {
-      const def = UPGRADE_CATALOG.find((u) => u.id === id)!;
-      return { id, name: def.name, level, accent: def.accent, kind: def.kind };
-    });
+    const activeUpgrades = [
+      ...(this.skillRanks.dash > 1
+        ? [{ id: 'skill_dash', name: 'Dash', level: this.skillRanks.dash, accent: '#60a5fa', kind: 'skill' as const }]
+        : []),
+      ...(this.skillRanks.skill1 > 1
+        ? [{ id: 'skill_1', name: HERO_CLASSES[this.meta.selectedClass].skillName, level: this.skillRanks.skill1, accent: '#fbbf24', kind: 'skill' as const }]
+        : []),
+      ...(this.skillRanks.skill2 > 1
+        ? [{ id: 'skill_2', name: 'Arc Nova', level: this.skillRanks.skill2, accent: '#38bdf8', kind: 'skill' as const }]
+        : []),
+      ...(this.skillRanks.skill3 > 1
+        ? [{ id: 'skill_3', name: 'Aegis Pulse', level: this.skillRanks.skill3, accent: '#34d399', kind: 'skill' as const }]
+        : []),
+      ...(this.skillRanks.skill4 > 1
+        ? [{ id: 'skill_4', name: 'Frost Wrath', level: this.skillRanks.skill4, accent: '#67e8f9', kind: 'skill' as const }]
+        : []),
+      ...Array.from(this.upgradeLevels.entries()).map(([id, level]) => {
+        const def = UPGRADE_CATALOG.find((u) => u.id === id)!;
+        return { id, name: def.name, level, accent: def.accent, kind: def.kind };
+      }),
+    ];
 
     const minimap: MinimapBlip[] = [
       { nx: this.player.x / ARENA_W, ny: this.player.y / ARENA_H, kind: 'player' },
@@ -4421,16 +4473,16 @@ export class GameEngine {
       skill3Name: 'Aegis Pulse',
       skill4ReadyRatio: 1 - Math.min(1, this.player.skill4Timer / Math.max(0.01, this.player.skill4Cooldown)),
       skill4Name: 'Frost Wrath',
-      slayDraftCount: this.slayDraftCount,
-      slayDraftTarget: this.slayDraftTarget,
-      pendingDrafts: this.pendingDrafts,
-      draftReason: this.draftReason,
+      slayBoostCount: this.slayBoostCount,
+      slayBoostTarget: this.slayBoostTarget,
+      skillPoints: this.skillPoints,
+      skillRanks: { ...this.skillRanks },
+      skillMaxRank: 5,
       mysteryChoices: this.mysteryChoices,
       activeBuff:
         this.frenzyTimer > 0
           ? { kind: 'frenzy', label: 'Frenzy', timeLeft: this.frenzyTimer, maxTime: 8.5 }
           : null,
-      rerollsLeft: this.rerollsLeft,
       stats: {
         damage: Math.round(this.player.damage),
         moveSpeed: Math.round(this.player.moveSpeed),
@@ -4444,7 +4496,6 @@ export class GameEngine {
         ? { title: this.toast.title, subtitle: this.toast.subtitle, color: this.toast.color, id: this.toast.id }
         : null,
       activeUpgrades,
-      upgradeChoices: this.upgradeChoices,
       floorBanner:
         this.floorBannerTimer > 0
           ? {

@@ -1,13 +1,15 @@
 export type GameState =
   | 'TITLE_MENU'
   | 'PLAYING'
-  | 'LEVEL_UP'
   | 'MYSTERY_BOX'
   | 'PAUSED'
   | 'CAMP_SHRINE'
   | 'STAGE_CLEAR'
   | 'GAME_OVER'
   | 'MP_MATCH_OVER';
+
+export type SkillSlotId = 'dash' | 'skill1' | 'skill2' | 'skill3' | 'skill4';
+export type SkillRanks = Record<SkillSlotId, number>;
 
 export type GameMode = 'campaign' | 'endless' | 'duel_1v1' | 'coop';
 export type MultiplayerMode = 'duel_1v1' | 'coop';
@@ -243,13 +245,13 @@ export interface HudSnapshot {
   skill3Name: string;
   skill4ReadyRatio: number; // 0..1
   skill4Name: string;
-  slayDraftCount: number;
-  slayDraftTarget: number;
-  pendingDrafts: number;
-  draftReason: 'level' | 'slays';
+  slayBoostCount: number;
+  slayBoostTarget: number;
+  skillPoints: number;
+  skillRanks: SkillRanks;
+  skillMaxRank: number;
   mysteryChoices: MysteryChoice[];
   activeBuff: { kind: 'frenzy' | 'swift'; label: string; timeLeft: number; maxTime: number } | null;
-  rerollsLeft: number;
   stats: {
     damage: number;
     moveSpeed: number;
@@ -261,7 +263,6 @@ export interface HudSnapshot {
   minimap: MinimapBlip[];
   toast: { title: string; subtitle: string; color: string; id: number } | null;
   activeUpgrades: Array<{ id: string; name: string; level: number; accent: string; kind: UpgradeDef['kind'] }>;
-  upgradeChoices: Array<{ def: UpgradeDef; nextLevel: number }>;
   floorBanner: { floor: number; name: string; alpha: number } | null;
   isNewBestScore: boolean;
   isNewBestFloor: boolean;

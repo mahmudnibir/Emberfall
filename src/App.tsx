@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  ArrowUp,
   Flame,
   LogOut,
   Map as MapIcon,
@@ -43,7 +44,6 @@ import { fetchOpenRooms, MultiplayerClient } from './game/net';
 import {
   CampShrineOverlay,
   GameOverOverlay,
-  LevelUpOverlay,
   MpMatchOverOverlay,
   MysteryBoxOverlay,
   PauseOverlay,
@@ -239,25 +239,11 @@ export default function App() {
         snap.toggleMute();
         return;
       }
-      if (snap.getState() === 'LEVEL_UP') {
-        if (k === '1' || k === '2' || k === '3') {
-          snap.selectUpgrade(Number(k) - 1);
-          return;
-        }
-        if (k === 'r') {
-          snap.rerollUpgrades();
-          return;
-        }
-      }
       if (snap.getState() === 'MYSTERY_BOX') {
         if (k === '1' || k === '2' || k === '3') {
           snap.selectMysteryChoice(Number(k) - 1);
           return;
         }
-      }
-      if (snap.getState() === 'PLAYING' && k === 'u') {
-        snap.openPendingDraft();
-        return;
       }
       if ((k === 'r' || k === 'enter') && snap.getState() === 'GAME_OVER') {
         snap.startGame();
@@ -492,10 +478,7 @@ export default function App() {
   const handleTogglePause = () => engineRef.current?.togglePause();
   const handleToggleMute = () => engineRef.current?.toggleMute();
   const handleToggleMinimap = () => engineRef.current?.toggleMinimap();
-  const handleSelectUpgrade = (idx: number) => engineRef.current?.selectUpgrade(idx);
-  const handleOpenPendingDraft = () => engineRef.current?.openPendingDraft();
   const handleSelectMystery = (idx: number) => engineRef.current?.selectMysteryChoice(idx);
-  const handleReroll = () => engineRef.current?.rerollUpgrades();
 
   const handleChangeGuestName = (name: string) => {
     setGuestName(name);
@@ -577,11 +560,11 @@ export default function App() {
   };
 
   const showActiveHud =
-    hud && (hud.state === 'PLAYING' || hud.state === 'PAUSED' || hud.state === 'LEVEL_UP' || hud.state === 'MYSTERY_BOX');
+    hud && (hud.state === 'PLAYING' || hud.state === 'PAUSED' || hud.state === 'MYSTERY_BOX');
   const showMobileControls = Boolean(hud && hud.state === 'PLAYING' && (isTouchDevice || hud.forceTouchControls));
   const hpPct = hud ? Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100)) : 100;
   const xpPct = hud ? Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100)) : 0;
-  const slayPct = hud ? Math.max(0, Math.min(100, (hud.slayDraftCount / Math.max(1, hud.slayDraftTarget)) * 100)) : 0;
+  const slayPct = hud ? Math.max(0, Math.min(100, (hud.slayBoostCount / Math.max(1, hud.slayBoostTarget)) * 100)) : 0;
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#0e1118]">
@@ -643,8 +626,8 @@ export default function App() {
                 />
               </div>
               <div className="flex items-center justify-between text-[9px] sm:text-[10px] text-[#fde047] tabular-nums leading-none pt-0.5">
-                <span className="whitespace-nowrap">Skill Draft</span>
-                <span>{hud.slayDraftCount}/{hud.slayDraftTarget}</span>
+                <span className="whitespace-nowrap">Skill Boost</span>
+                <span>{hud.slayBoostCount}/{hud.slayBoostTarget}</span>
               </div>
               <div className="h-1 w-full bg-[#1f2636] overflow-hidden">
                 <div
@@ -652,15 +635,13 @@ export default function App() {
                   style={{ width: `${slayPct}%` }}
                 />
               </div>
-              {hud.pendingDrafts > 0 && (
-                <button
-                  type="button"
-                  onClick={handleOpenPendingDraft}
-                  className="pointer-events-auto mt-0.5 min-h-[34px] w-full px-2.5 py-1 bg-gradient-to-b from-[#f59e0b] to-[#b45309] border border-[#fde047] border-b-[3px] border-b-[#78350f] text-[#11151f] font-pixel text-[9px] sm:text-[10px] font-bold flex items-center justify-between cursor-pointer active:translate-y-[1px]"
-                >
-                  <span>Draft Skill (+{hud.pendingDrafts})</span>
-                  <span className="hidden sm:inline font-mono text-[9px]">[U]</span>
-                </button>
+              {hud.skillPoints > 0 && (
+                <div className="flex items-center justify-between text-[10px] font-pixel text-[#fde047] pt-0.5">
+                  <span className="inline-flex items-center gap-1">
+                    <ArrowUp className="h-3 w-3" />
+                    +{hud.skillPoints} Skill Boost
+                  </span>
+                </div>
               )}
               {hud.activeBuff && (
                 <div className="flex items-center justify-between text-[10px] font-semibold text-[#fb923c] tabular-nums">
@@ -892,121 +873,123 @@ export default function App() {
 
       {/* Desktop Bottom Multi-Skill Action Bar (hidden when mobile touch controls are active so nothing overlaps) */}
       {hud && hud.state === 'PLAYING' && !showMobileControls && (
-        <div className="pointer-events-none fixed bottom-3 left-1/2 -translate-x-1/2 z-10 hidden sm:flex items-center gap-2 bg-[#090d16]/92 border-2 border-[#2b3449] border-b-4 border-b-[#04060b] px-2.5 py-2 shadow-[0_8px_20px_rgba(0,0,0,0.65)]">
-          {/* Dash [Space] */}
-          <button
-            type="button"
-            onClick={() => engineRef.current?.triggerDash()}
-            className={`pointer-events-auto relative overflow-hidden flex items-center gap-2 px-2.5 py-1.5 rounded-md border-2 border-b-4 active:border-b-2 active:translate-y-[2px] text-xs cursor-pointer transition-all ${
-              hud.dashReadyRatio >= 0.999
-                ? 'bg-gradient-to-b from-[#2563eb] to-[#1e3a8a] border-[#93c5fd] border-b-[#0f172a] text-[#eff6ff]'
-                : 'bg-[#171d2c] border-[#334155] border-b-[#0b0f18] text-[#94a3b8]'
-            }`}
-          >
-            <div
-              className="absolute inset-y-0 left-0 bg-[#60a5fa]/30 transition-[width] duration-75"
-              style={{ width: `${Math.round(hud.dashReadyRatio * 100)}%` }}
-            />
-            <DashEmblem className="relative h-4 w-4 shrink-0" />
-            <span className="relative font-semibold whitespace-nowrap">Dash</span>
-            <span className="relative font-mono text-[9px] px-1 rounded bg-[#090d16]/75 text-[#cbd5e1]">Space</span>
-          </button>
-
-          {/* Hero Signature Skill [E] */}
-          <button
-            type="button"
-            onClick={() => engineRef.current?.triggerSkill()}
-            className={`pointer-events-auto relative overflow-hidden flex items-center gap-2 px-2.5 py-1.5 rounded-md border-2 border-b-4 active:border-b-2 active:translate-y-[2px] text-xs cursor-pointer transition-all ${
-              hud.skillReadyRatio >= 0.999
-                ? 'bg-gradient-to-b from-[#d97706] to-[#78350f] border-[#fde047] border-b-[#451a03] text-[#fef3c7]'
-                : 'bg-[#171d2c] border-[#334155] border-b-[#0b0f18] text-[#94a3b8]'
-            }`}
-          >
-            <div
-              className="absolute inset-y-0 left-0 bg-[#f59e0b]/30 transition-[width] duration-75"
-              style={{ width: `${Math.round(hud.skillReadyRatio * 100)}%` }}
-            />
-            <HeroSkillEmblem className="relative h-4 w-4 shrink-0" />
-            <span className="relative font-semibold whitespace-nowrap">{hud.skillName}</span>
-            <span className="relative font-mono text-[9px] px-1 rounded bg-[#090d16]/75 text-[#cbd5e1]">E</span>
-          </button>
-
-          {/* Arc Nova [Q] */}
-          <button
-            type="button"
-            onClick={() => engineRef.current?.triggerSkill2()}
-            className={`pointer-events-auto relative overflow-hidden flex items-center gap-2 px-2.5 py-1.5 rounded-md border-2 border-b-4 active:border-b-2 active:translate-y-[2px] text-xs cursor-pointer transition-all ${
-              hud.skill2ReadyRatio >= 0.999
-                ? 'bg-gradient-to-b from-[#0284c7] to-[#0c4a6e] border-[#7dd3fc] border-b-[#082f49] text-[#e0f2fe]'
-                : 'bg-[#171d2c] border-[#334155] border-b-[#0b0f18] text-[#94a3b8]'
-            }`}
-          >
-            <div
-              className="absolute inset-y-0 left-0 bg-[#38bdf8]/30 transition-[width] duration-75"
-              style={{ width: `${Math.round(hud.skill2ReadyRatio * 100)}%` }}
-            />
-            <ArcNovaEmblem className="relative h-4 w-4 shrink-0" />
-            <span className="relative font-semibold whitespace-nowrap">{hud.skill2Name}</span>
-            <span className="relative font-mono text-[9px] px-1 rounded bg-[#090d16]/75 text-[#cbd5e1]">Q</span>
-          </button>
-
-          {/* Aegis Pulse [F] */}
-          <button
-            type="button"
-            onClick={() => engineRef.current?.triggerSkill3()}
-            className={`pointer-events-auto relative overflow-hidden flex items-center gap-2 px-2.5 py-1.5 rounded-md border-2 border-b-4 active:border-b-2 active:translate-y-[2px] text-xs cursor-pointer transition-all ${
-              hud.skill3ReadyRatio >= 0.999
-                ? 'bg-gradient-to-b from-[#059669] to-[#064e3b] border-[#6ee7b7] border-b-[#022c22] text-[#d1fae5]'
-                : 'bg-[#171d2c] border-[#334155] border-b-[#0b0f18] text-[#94a3b8]'
-            }`}
-          >
-            <div
-              className="absolute inset-y-0 left-0 bg-[#34d399]/30 transition-[width] duration-75"
-              style={{ width: `${Math.round(hud.skill3ReadyRatio * 100)}%` }}
-            />
-            <AegisEmblem className="relative h-4 w-4 shrink-0" />
-            <span className="relative font-semibold whitespace-nowrap">{hud.skill3Name}</span>
-            <span className="relative font-mono text-[9px] px-1 rounded bg-[#090d16]/75 text-[#cbd5e1]">F</span>
-          </button>
-
-          {/* Frost Wrath [C] */}
-          <button
-            type="button"
-            onClick={() => engineRef.current?.triggerSkill4()}
-            className={`pointer-events-auto relative overflow-hidden flex items-center gap-2 px-2.5 py-1.5 rounded-md border-2 border-b-4 active:border-b-2 active:translate-y-[2px] text-xs cursor-pointer transition-all ${
-              hud.skill4ReadyRatio >= 0.999
-                ? 'bg-gradient-to-b from-[#0891b2] to-[#164e63] border-[#a5f3fc] border-b-[#083344] text-[#ecfeff]'
-                : 'bg-[#171d2c] border-[#334155] border-b-[#0b0f18] text-[#94a3b8]'
-            }`}
-          >
-            <div
-              className="absolute inset-y-0 left-0 bg-[#67e8f9]/30 transition-[width] duration-75"
-              style={{ width: `${Math.round(hud.skill4ReadyRatio * 100)}%` }}
-            />
-            <FrostWrathEmblem className="relative h-4 w-4 shrink-0" />
-            <span className="relative font-semibold whitespace-nowrap">{hud.skill4Name}</span>
-            <span className="relative font-mono text-[9px] px-1 rounded bg-[#090d16]/75 text-[#cbd5e1]">C</span>
-          </button>
-
-          {hud.pendingDrafts > 0 && (
-            <button
-              type="button"
-              onClick={handleOpenPendingDraft}
-              className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-gradient-to-b from-[#f59e0b] to-[#b45309] border-2 border-[#fde047] border-b-4 border-b-[#78350f] text-[#11151f] font-pixel text-[10px] font-bold cursor-pointer whitespace-nowrap active:translate-y-[2px]"
-            >
-              <span>Draft +{hud.pendingDrafts}</span>
-              <span className="font-mono text-[9px] px-1 rounded bg-[#11151f]/20">U</span>
-            </button>
-          )}
+        <div className="pointer-events-none fixed bottom-3 left-1/2 -translate-x-1/2 z-10 hidden sm:flex items-end gap-2 bg-[#090d16]/92 border-2 border-[#2b3449] border-b-4 border-b-[#04060b] px-2.5 py-2 shadow-[0_8px_20px_rgba(0,0,0,0.65)]">
+          {(
+            [
+              {
+                slot: 'dash' as const,
+                label: 'Dash',
+                keyCap: 'Space',
+                boostKey: '1',
+                ratio: hud.dashReadyRatio,
+                activeCls: 'bg-gradient-to-b from-[#2563eb] to-[#1e3a8a] border-[#93c5fd] border-b-[#0f172a] text-[#eff6ff]',
+                fillCls: 'bg-[#60a5fa]/30',
+                icon: <DashEmblem className="relative h-4 w-4 shrink-0" />,
+                onCast: () => engineRef.current?.triggerDash(),
+              },
+              {
+                slot: 'skill1' as const,
+                label: hud.skillName,
+                keyCap: 'E',
+                boostKey: '2',
+                ratio: hud.skillReadyRatio,
+                activeCls: 'bg-gradient-to-b from-[#d97706] to-[#78350f] border-[#fde047] border-b-[#451a03] text-[#fef3c7]',
+                fillCls: 'bg-[#f59e0b]/30',
+                icon: <HeroSkillEmblem className="relative h-4 w-4 shrink-0" />,
+                onCast: () => engineRef.current?.triggerSkill(),
+              },
+              {
+                slot: 'skill2' as const,
+                label: hud.skill2Name,
+                keyCap: 'Q',
+                boostKey: '3',
+                ratio: hud.skill2ReadyRatio,
+                activeCls: 'bg-gradient-to-b from-[#0284c7] to-[#0c4a6e] border-[#7dd3fc] border-b-[#082f49] text-[#e0f2fe]',
+                fillCls: 'bg-[#38bdf8]/30',
+                icon: <ArcNovaEmblem className="relative h-4 w-4 shrink-0" />,
+                onCast: () => engineRef.current?.triggerSkill2(),
+              },
+              {
+                slot: 'skill3' as const,
+                label: hud.skill3Name,
+                keyCap: 'F',
+                boostKey: '4',
+                ratio: hud.skill3ReadyRatio,
+                activeCls: 'bg-gradient-to-b from-[#059669] to-[#064e3b] border-[#6ee7b7] border-b-[#022c22] text-[#d1fae5]',
+                fillCls: 'bg-[#34d399]/30',
+                icon: <AegisEmblem className="relative h-4 w-4 shrink-0" />,
+                onCast: () => engineRef.current?.triggerSkill3(),
+              },
+              {
+                slot: 'skill4' as const,
+                label: hud.skill4Name,
+                keyCap: 'C',
+                boostKey: '5',
+                ratio: hud.skill4ReadyRatio,
+                activeCls: 'bg-gradient-to-b from-[#0891b2] to-[#164e63] border-[#a5f3fc] border-b-[#083344] text-[#ecfeff]',
+                fillCls: 'bg-[#67e8f9]/30',
+                icon: <FrostWrathEmblem className="relative h-4 w-4 shrink-0" />,
+                onCast: () => engineRef.current?.triggerSkill4(),
+              },
+            ] as const
+          ).map((sk) => {
+            const rank = hud.skillRanks[sk.slot];
+            const canBoost = hud.skillPoints > 0 && rank < hud.skillMaxRank;
+            return (
+              <div key={sk.slot} className="relative flex flex-col items-center">
+                {canBoost && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.upgradeSkill(sk.slot)}
+                    aria-label={`Upgrade ${sk.label}`}
+                    className="pointer-events-auto absolute -top-7 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-gradient-to-b from-[#fde047] to-[#d97706] border border-[#fef9c3] border-b-2 border-b-[#78350f] text-[#11151f] font-pixel text-[9px] font-bold shadow-[0_0_12px_rgba(251,191,36,0.85)] cursor-pointer whitespace-nowrap active:translate-y-[1px]"
+                  >
+                    <ArrowUp className="h-3 w-3 stroke-[3]" />
+                    <span>+1</span>
+                    <span className="font-mono text-[8px] opacity-80">[{sk.boostKey}]</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={sk.onCast}
+                  className={`pointer-events-auto relative overflow-hidden flex flex-col gap-1 px-2.5 py-1.5 rounded-md border-2 border-b-4 active:border-b-2 active:translate-y-[2px] text-xs cursor-pointer transition-all ${
+                    sk.ratio >= 0.999 ? sk.activeCls : 'bg-[#171d2c] border-[#334155] border-b-[#0b0f18] text-[#94a3b8]'
+                  }`}
+                >
+                  <div
+                    className={`absolute inset-y-0 left-0 ${sk.fillCls} transition-[width] duration-75`}
+                    style={{ width: `${Math.round(sk.ratio * 100)}%` }}
+                  />
+                  <div className="relative flex items-center gap-2">
+                    {sk.icon}
+                    <span className="font-semibold whitespace-nowrap">{sk.label}</span>
+                    <span className="font-mono text-[9px] px-1 rounded bg-[#090d16]/75 text-[#cbd5e1]">
+                      {sk.keyCap}
+                    </span>
+                  </div>
+                  <div className="relative flex items-center gap-1" aria-label={`Level ${rank}`}>
+                    {Array.from({ length: hud.skillMaxRank }).map((_, i) => (
+                      <span
+                        key={i}
+                        className={`h-1 flex-1 rounded-[1px] ${
+                          i < rank ? 'bg-[#fde047]' : 'bg-[#090d16]/70'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </button>
+              </div>
+            );
+          })}
 
           {hud.combo >= 5 && (
-            <span className="font-pixel text-xs text-[#fbbf24] tabular-nums pl-1 whitespace-nowrap">
+            <span className="font-pixel text-xs text-[#fbbf24] tabular-nums pl-1 whitespace-nowrap self-center">
               {hud.combo}x
             </span>
           )}
 
           {hud.activeUpgrades.length > 0 && (
-            <div className="hidden lg:flex items-center gap-1.5 pl-2 border-l border-[#2d374e] text-[11px] text-[#cbd5e1] tabular-nums">
+            <div className="hidden lg:flex items-center gap-1.5 pl-2 border-l border-[#2d374e] text-[11px] text-[#cbd5e1] tabular-nums self-center">
               {hud.activeUpgrades.slice(0, 3).map((u) => (
                 <span key={u.id} style={{ color: u.accent }} className="whitespace-nowrap">
                   {u.name.split(' ')[0]} {u.level}
@@ -1020,7 +1003,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile Touch Controls (Joystick or D-Pad + deep beveled logo action buttons) */}
+      {/* Mobile Touch Controls (Joystick or D-Pad + deep beveled logo action buttons + MLBB boost marks) */}
       {showMobileControls && hud && (
         <MobileControls
           mode={hud.touchMode}
@@ -1030,6 +1013,9 @@ export default function App() {
           skill2ReadyRatio={hud.skill2ReadyRatio}
           skill3ReadyRatio={hud.skill3ReadyRatio}
           skill4ReadyRatio={hud.skill4ReadyRatio}
+          skillPoints={hud.skillPoints}
+          skillRanks={hud.skillRanks}
+          skillMaxRank={hud.skillMaxRank}
           onMoveVector={(x, y) => engineRef.current?.setJoystick(x, y)}
           onAttack={() => engineRef.current?.triggerAttack()}
           onDash={() => engineRef.current?.triggerDash()}
@@ -1037,6 +1023,7 @@ export default function App() {
           onSkill2={() => engineRef.current?.triggerSkill2()}
           onSkill3={() => engineRef.current?.triggerSkill3()}
           onSkill4={() => engineRef.current?.triggerSkill4()}
+          onUpgradeSkill={(slot) => engineRef.current?.upgradeSkill(slot)}
         />
       )}
 
@@ -1088,17 +1075,6 @@ export default function App() {
           onRefundCamp={handleRefundCamp}
           onClaimAchievement={handleClaimAchievement}
           onStart={handleStart}
-        />
-      )}
-
-      {hud?.state === 'LEVEL_UP' && (
-        <LevelUpOverlay
-          level={hud.level}
-          reason={hud.draftReason}
-          choices={hud.upgradeChoices}
-          rerollsLeft={hud.rerollsLeft}
-          onSelect={handleSelectUpgrade}
-          onReroll={handleReroll}
         />
       )}
 

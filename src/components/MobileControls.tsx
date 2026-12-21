@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
-import { TouchControlMode, TouchControlSize } from '../game/types';
+import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
+import { SkillRanks, SkillSlotId, TouchControlMode, TouchControlSize } from '../game/types';
 
 /* ── Original deep-embossed inline SVG game crest emblems ────────────────── */
 
@@ -137,6 +137,10 @@ interface DeepGameButtonProps {
   onTrigger: () => void;
   icon: React.ReactNode;
   isPrimary?: boolean;
+  rank?: number;
+  maxRank?: number;
+  canUpgrade?: boolean;
+  onUpgrade?: () => void;
 }
 
 function DeepGameButton({
@@ -155,6 +159,10 @@ function DeepGameButton({
   onTrigger,
   icon,
   isPrimary = false,
+  rank,
+  maxRank,
+  canUpgrade = false,
+  onUpgrade,
 }: DeepGameButtonProps) {
   const ready = ratio >= 0.999;
 
@@ -162,7 +170,11 @@ function DeepGameButton({
     <div
       className="relative rounded-full p-[3px] bg-[#060910]/90 shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
       style={{
-        boxShadow: ready && readyGlow ? `0 6px 14px rgba(0,0,0,0.7), 0 0 18px ${readyGlow}` : '0 6px 14px rgba(0,0,0,0.65)',
+        boxShadow: canUpgrade
+          ? '0 6px 14px rgba(0,0,0,0.7), 0 0 18px rgba(251,191,36,0.55)'
+          : ready && readyGlow
+          ? `0 6px 14px rgba(0,0,0,0.7), 0 0 18px ${readyGlow}`
+          : '0 6px 14px rgba(0,0,0,0.65)',
       }}
     >
       <button
@@ -217,7 +229,37 @@ function DeepGameButton({
         >
           {label}
         </span>
+
+        {/* Skill rank pips (MLBB-style Lv 1..5 pips) */}
+        {rank !== undefined && maxRank !== undefined && (
+          <span className="relative z-10 flex items-center gap-[2px] mt-[2px]" aria-hidden="true">
+            {Array.from({ length: maxRank }).map((_, idx) => (
+              <span
+                key={idx}
+                className={`h-[3px] w-[5px] rounded-[1px] ${
+                  idx < rank ? 'bg-[#fde047] shadow-[0_0_4px_rgba(253,224,71,0.8)]' : 'bg-[#090d16]/75'
+                }`}
+              />
+            ))}
+          </span>
+        )}
       </button>
+
+      {/* MLBB-style instant upgrade boost mark */}
+      {canUpgrade && onUpgrade && (
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onUpgrade();
+          }}
+          aria-label={`Upgrade ${label}`}
+          className="absolute -top-2.5 -left-1.5 z-30 h-7 w-7 rounded-full bg-gradient-to-b from-[#fde047] via-[#f59e0b] to-[#d97706] border-2 border-[#fef9c3] border-b-[3px] border-b-[#78350f] text-[#11151f] flex items-center justify-center shadow-[0_0_12px_rgba(251,191,36,0.95)] touch-none cursor-pointer active:translate-y-[1px]"
+        >
+          <ArrowUp className="h-3.5 w-3.5 stroke-[3]" />
+        </button>
+      )}
 
       {/* Tiny recessed corner key cap badge */}
       {keyBadge && (
@@ -239,6 +281,9 @@ interface MobileControlsProps {
   skill2ReadyRatio: number;
   skill3ReadyRatio: number;
   skill4ReadyRatio: number;
+  skillPoints: number;
+  skillRanks: SkillRanks;
+  skillMaxRank: number;
   onMoveVector: (x: number, y: number) => void;
   onAttack: () => void;
   onDash: () => void;
@@ -246,6 +291,7 @@ interface MobileControlsProps {
   onSkill2: () => void;
   onSkill3: () => void;
   onSkill4: () => void;
+  onUpgradeSkill: (slot: SkillSlotId) => void;
 }
 
 export function MobileControls({
@@ -256,6 +302,9 @@ export function MobileControls({
   skill2ReadyRatio,
   skill3ReadyRatio,
   skill4ReadyRatio,
+  skillPoints,
+  skillRanks,
+  skillMaxRank,
   onMoveVector,
   onAttack,
   onDash,
@@ -263,6 +312,7 @@ export function MobileControls({
   onSkill2,
   onSkill3,
   onSkill4,
+  onUpgradeSkill,
 }: MobileControlsProps) {
   const originRef = useRef<{ x: number; y: number; id: number } | null>(null);
   const dpadStateRef = useRef({ up: false, down: false, left: false, right: false });
@@ -426,9 +476,9 @@ export function MobileControls({
       </div>
 
       {/* Right Thumb Deep Beveled RPG Skill Cluster */}
-      <div className="fixed safe-area-bottom-right z-20 flex flex-col items-end gap-1.5 select-none touch-none">
+      <div className="fixed safe-area-bottom-right z-20 flex flex-col items-end gap-2.5 select-none touch-none">
         {/* Upper Skill Arc: Arc Nova (Q), Aegis Pulse (F), & Frost Wrath (C) */}
-        <div className="flex items-end gap-1.5 pr-0.5">
+        <div className="flex items-end gap-2 pr-0.5">
           <DeepGameButton
             label="NOVA"
             keyBadge="Q"
@@ -444,6 +494,10 @@ export function MobileControls({
             ariaLabel="Arc Nova chain lightning skill"
             onTrigger={onSkill2}
             icon={<ArcNovaEmblem className={iconCls} />}
+            rank={skillRanks.skill2}
+            maxRank={skillMaxRank}
+            canUpgrade={skillPoints > 0 && skillRanks.skill2 < skillMaxRank}
+            onUpgrade={() => onUpgradeSkill('skill2')}
           />
 
           <DeepGameButton
@@ -461,6 +515,10 @@ export function MobileControls({
             ariaLabel="Aegis Pulse healing ward skill"
             onTrigger={onSkill3}
             icon={<AegisEmblem className={iconCls} />}
+            rank={skillRanks.skill3}
+            maxRank={skillMaxRank}
+            canUpgrade={skillPoints > 0 && skillRanks.skill3 < skillMaxRank}
+            onUpgrade={() => onUpgradeSkill('skill3')}
           />
 
           <DeepGameButton
@@ -478,6 +536,10 @@ export function MobileControls({
             ariaLabel="Frost Wrath freeze blast skill"
             onTrigger={onSkill4}
             icon={<FrostWrathEmblem className={iconCls} />}
+            rank={skillRanks.skill4}
+            maxRank={skillMaxRank}
+            canUpgrade={skillPoints > 0 && skillRanks.skill4 < skillMaxRank}
+            onUpgrade={() => onUpgradeSkill('skill4')}
           />
         </div>
 
@@ -497,6 +559,10 @@ export function MobileControls({
             ariaLabel="Dash dodge"
             onTrigger={onDash}
             icon={<DashEmblem className={iconCls} />}
+            rank={skillRanks.dash}
+            maxRank={skillMaxRank}
+            canUpgrade={skillPoints > 0 && skillRanks.dash < skillMaxRank}
+            onUpgrade={() => onUpgradeSkill('dash')}
           />
 
           <DeepGameButton
@@ -514,6 +580,10 @@ export function MobileControls({
             ariaLabel="Hero signature skill"
             onTrigger={onSkill}
             icon={<HeroSkillEmblem className={iconCls} />}
+            rank={skillRanks.skill1}
+            maxRank={skillMaxRank}
+            canUpgrade={skillPoints > 0 && skillRanks.skill1 < skillMaxRank}
+            onUpgrade={() => onUpgradeSkill('skill1')}
           />
 
           <DeepGameButton

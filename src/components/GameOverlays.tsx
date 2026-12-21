@@ -4,26 +4,21 @@ import {
   BookOpen,
   Check,
   Copy,
-  Crosshair,
   Crown,
   Flame,
-  Footprints,
   Gamepad2,
   Globe,
   Heart,
   Lock,
   LogIn,
   LogOut,
-  Magnet,
   Maximize2,
-  Orbit,
   Pause,
   Play,
   RefreshCw,
   RotateCcw,
   Shield,
   Smartphone,
-  Snowflake,
   Sword,
   Swords,
   Trophy,
@@ -48,7 +43,6 @@ import {
   RoomSummary,
   TouchControlMode,
   TouchControlSize,
-  UpgradeDef,
 } from '../game/types';
 import {
   ACHIEVEMENTS,
@@ -82,36 +76,6 @@ function formatTime(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${m}:${s.toString().padStart(2, '0')}`;
-}
-
-function UpgradeIcon({ iconKey, color }: { iconKey: UpgradeDef['iconKey']; color: string }) {
-  const props = { className: 'h-5 w-5 sm:h-6 sm:w-6', style: { color } };
-  switch (iconKey) {
-    case 'blade':
-      return <Sword {...props} />;
-    case 'orbit':
-      return <Orbit {...props} />;
-    case 'bolt':
-      return <Zap {...props} />;
-    case 'frost':
-      return <Snowflake {...props} />;
-    case 'volley':
-      return <Crosshair {...props} />;
-    case 'flame':
-      return <Flame {...props} />;
-    case 'heart':
-      return <Heart {...props} />;
-    case 'boots':
-      return <Footprints {...props} />;
-    case 'shield':
-      return <Shield {...props} />;
-    case 'crit':
-      return <Crosshair {...props} />;
-    case 'magnet':
-      return <Magnet {...props} />;
-    case 'leech':
-      return <Heart {...props} />;
-  }
 }
 
 type HubTab = 'play' | 'levels' | 'heroes' | 'upgrades' | 'ranks' | 'multi' | 'records' | 'controls';
@@ -1751,7 +1715,7 @@ export function TitleOverlay({
                 <li><span className="text-[#f8fafc] font-semibold">Attack:</span> Auto-attacks nearest foe, or tap <span className="text-[#fbbf24]">ATK</span> on mobile for burst strikes</li>
                 <li><span className="text-[#f8fafc] font-semibold">Dash [Space]:</span> Fast dodge with brief invulnerability frames</li>
                 <li><span className="text-[#f8fafc] font-semibold">Skills [E / Q / F / C]:</span> Signature (E), Arc Nova (Q), Aegis Pulse (F), and Frost Wrath (C)</li>
-                <li><span className="text-[#f8fafc] font-semibold">Skill Drafts [U]:</span> Level-ups &amp; kills bank Skill Drafts without interrupting combat — tap Draft whenever ready</li>
+                <li><span className="text-[#f8fafc] font-semibold">Skill Boosts [1–5]:</span> Level-ups &amp; kill milestones grant Skill Points — tap the golden <span className="text-[#fde047]">▲</span> Boost Mark on any skill (or press 1–5) to upgrade instantly mid-battle</li>
                 <li><span className="text-[#f8fafc] font-semibold">Mystery Boxes:</span> Touch glowing purple chests in the arena to pick 1 of 3 combat blessings</li>
                 <li><span className="text-[#f8fafc] font-semibold">Stage Stars:</span> Clear stage (1★) · 50%+ HP left (2★) · Beat par time or 15x combo (3★)</li>
               </ul>
@@ -1759,79 +1723,6 @@ export function TitleOverlay({
           </div>
         )}
       </main>
-    </div>
-  );
-}
-
-interface LevelUpOverlayProps {
-  level: number;
-  reason?: 'level' | 'slays';
-  choices: Array<{ def: UpgradeDef; nextLevel: number }>;
-  rerollsLeft: number;
-  onSelect: (index: number) => void;
-  onReroll: () => void;
-}
-
-export function LevelUpOverlay({ level, reason = 'level', choices, rerollsLeft, onSelect, onReroll }: LevelUpOverlayProps) {
-  return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/82 backdrop-blur-[2px] overflow-y-auto custom-scroll">
-      <div className="landscape-compact-panel w-full max-w-3xl pixel-panel p-4 sm:p-6 my-auto">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-5">
-          <div>
-            <h2 className="font-pixel text-xl sm:text-3xl text-[#fbbf24]">
-              {reason === 'slays' ? 'Skill Draft!' : `Level ${level}`}
-            </h2>
-            <p className="text-xs sm:text-sm text-[#cbd5e1]">
-              {reason === 'slays' ? 'Elimination bonus — pick one upgrade' : 'Pick one upgrade'}
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={rerollsLeft <= 0}
-            onClick={onReroll}
-            className={`pixel-btn min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-pixel tabular-nums whitespace-nowrap ${
-              rerollsLeft > 0
-                ? 'bg-[#222c42] text-[#f8fafc] cursor-pointer hover:bg-[#2c3854]'
-                : 'bg-[#171c28] text-[#64748b] cursor-not-allowed opacity-70'
-            }`}
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Reroll ({rerollsLeft})
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          {choices.map(({ def, nextLevel }, idx) => (
-            <button
-              key={def.id}
-              type="button"
-              onClick={() => onSelect(idx)}
-              className="group min-h-[48px] flex sm:flex-col justify-between items-center sm:items-stretch gap-3 text-left p-3 sm:p-4 bg-[#1a2030] border-2 border-[#303b54] hover:border-[#fbbf24] hover:bg-[#222b40] transition-all cursor-pointer"
-            >
-              <div className="flex sm:flex-col items-center sm:items-start gap-3 sm:gap-0 flex-1">
-                <div className="flex items-center justify-between sm:w-full gap-2 sm:mb-2">
-                  <div className="h-9 w-9 sm:h-10 sm:w-10 flex items-center justify-center bg-[#0f1420] border border-[#2c364d] shrink-0">
-                    <UpgradeIcon iconKey={def.iconKey} color={def.accent} />
-                  </div>
-                  <span className="hidden sm:inline font-mono text-xs text-[#94a3b8] tabular-nums">
-                    [{idx + 1}] Lv {nextLevel}
-                  </span>
-                </div>
-                <div className="min-w-0">
-                  <div className="font-pixel text-xs sm:text-sm text-[#f8fafc]">{def.name}</div>
-                  <div className="text-[11px] font-medium capitalize" style={{ color: def.accent }}>
-                    {def.kind} · Lv {nextLevel}
-                  </div>
-                  <p className="text-[11px] sm:text-xs text-[#cbd5e1] mt-1 leading-snug">{def.description(nextLevel)}</p>
-                </div>
-              </div>
-              <div className="sm:mt-3 sm:pt-2 sm:border-t sm:border-[#2a3348] text-xs font-semibold text-[#fbbf24] shrink-0">
-                Pick
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }
