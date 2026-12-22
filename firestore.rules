@@ -27,7 +27,7 @@ service cloud.firestore {
     }
 
     function isValidHeroClass(val) {
-      return val in ['vanguard', 'arcanist', 'ranger', 'shadowblade', 'paladin', 'pyromancer'];
+      return val in ['vanguard', 'arcanist', 'ranger', 'shadowblade', 'paladin', 'pyromancer', 'starweaver'];
     }
 
     function isValidHeroSkin(val) {

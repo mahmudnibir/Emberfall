@@ -29,6 +29,7 @@ const HERO_BASE_HP: Record<HeroClassId, number> = {
   shadowblade: 104,
   paladin: 158,
   pyromancer: 98,
+  starweaver: 112,
 };
 
 const VALID_HEROES = new Set<HeroClassId>([
@@ -38,6 +39,7 @@ const VALID_HEROES = new Set<HeroClassId>([
   'shadowblade',
   'paladin',
   'pyromancer',
+  'starweaver',
 ]);
 
 const VALID_SKINS = new Set<HeroSkinId>(['classic', 'ember', 'frost', 'royal', 'abyssal', 'champion']);

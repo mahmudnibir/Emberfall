@@ -200,6 +200,21 @@ function getHeroPalette(hero: HeroClassId, skin: HeroSkinId): HeroPalette {
       bladeEdge: '#fef08a',
       eye: '#fde047',
     },
+    starweaver: {
+      capeDark: '#1e1b4b',
+      cape: '#312e81',
+      capeHi: '#818cf8',
+      metalDark: '#334155',
+      metal: '#cbd5e1',
+      metalHi: '#f8fafc',
+      gold: '#38bdf8',
+      goldHi: '#a5f3fc',
+      skin: '#0f172a',
+      boot: '#0f172a',
+      blade: '#67e8f9',
+      bladeEdge: '#e879f9',
+      eye: '#67e8f9',
+    },
   };
 
   const p = { ...basePalettes[hero] };
@@ -393,6 +408,13 @@ function buildHeroFrame(
     px(ctx, 9 + cx, 11 + cy, 4, 1, p.gold);
     px(ctx, 9 + cx, 13 + cy, 4, 1, p.metalHi);
     px(ctx, 8 + cx, 14 + cy, 6, 1, p.boot);
+  } else if (hero === 'starweaver') {
+    // Sleek cosmic exo-suit with glowing chest core & star cape
+    px(ctx, 7 + cx, 10 + cy, 8, 6, p.metal);
+    px(ctx, 8 + cx, 10 + cy, 6, 5, p.metalHi);
+    px(ctx, 10 + cx, 11 + cy, 2, 2, p.goldHi);
+    px(ctx, 8 + cx, 14 + cy, 6, 1, p.cape);
+    px(ctx, 6 + cx, 11 + cy, 2, 4, p.capeHi); // thruster pack edge
   } else {
     px(ctx, 8 + cx, 10 + cy, 6, 6, p.capeDark);
     px(ctx, 8 + cx, 10 + cy, 5, 5, p.cape);
@@ -445,6 +467,14 @@ function buildHeroFrame(
     px(ctx, 8 + cx, 8 + cy, 6, 2, p.gold); // face mask scarf
     px(ctx, 4 + cx - capeWave * 0.6, 8 + cy, 4, 2, p.gold);
     px(ctx, 8 + cx, 4 + cy, 5, 1, p.capeHi);
+  } else if (hero === 'starweaver') {
+    // Astronaut dome helmet with glowing cyan visor
+    px(ctx, 7 + cx, 4 + cy, 8, 6, p.metal);
+    px(ctx, 8 + cx, 3 + cy, 6, 6, p.metalHi);
+    px(ctx, 9 + cx, 5 + cy, 5, 3, '#0b1020');
+    px(ctx, 10 + cx, 5 + cy, 4, 2, p.eye);
+    px(ctx, 11 + cx, 5 + cy, 2, 1, '#ffffff');
+    px(ctx, 6 + cx, 2 + cy, 1, 3, p.bladeEdge); // comm antenna tip
   } else {
     px(ctx, 8 + cx, 5 + cy, 6, 5, p.capeDark);
     px(ctx, 9 + cx, 6 + cy, 4, 4, p.skin);
@@ -514,6 +544,14 @@ function buildHeroFrame(
       px(ctx, 17 + cx + sx, 1 + cy + sy, 1, 1, p.bladeEdge);
       px(ctx, 18 + cx + sx, 3 + cy + sy, 1, 1, p.blade);
     }
+  } else if (hero === 'starweaver') {
+    // Floating Pulsar Prism Lance
+    const off = weaponAngle === 'strike' ? 3 : weaponAngle === 'windup' ? -1 : 0;
+    px(ctx, 15 + cx + off, 5 + cy, 2, 11, p.metalDark);
+    px(ctx, 15 + cx + off, 4 + cy, 2, 3, p.blade);
+    px(ctx, 14 + cx + off, 2 + cy, 4, 3, p.bladeEdge);
+    px(ctx, 15 + cx + off, 1 + cy, 2, 2, '#ffffff');
+    px(ctx, 14 + cx + off, 8 + cy, 4, 1, p.goldHi);
   } else {
     const pull = weaponAngle === 'windup' ? -2 : weaponAngle === 'strike' ? 1 : 0;
     px(ctx, 15 + cx, 7 + cy, 2, 2, p.metalHi);
@@ -999,6 +1037,144 @@ function buildEnemyFrame(kind: EnemyKind, frame: number): SpritePack {
     return { normal: out, flash: bakeFlashCanvas(out, '#fef9c3') };
   }
 
+  // Realm III: Orbital Rift (Space) Enemies
+  if (kind === 'drone') {
+    const f = frame % 4;
+    const hover = [0, -1, -2, -1][f];
+    const [c, ctx] = createCanvas(20, 20);
+    // Twin thruster wings
+    px(ctx, 2, 7 + hover, 4, 6, '#334155');
+    px(ctx, 14, 7 + hover, 4, 6, '#334155');
+    px(ctx, 3, 13 + hover, 2, f % 2 === 0 ? 3 : 2, '#38bdf8');
+    px(ctx, 15, 13 + hover, 2, f % 2 === 0 ? 2 : 3, '#38bdf8');
+    // Spherical alloy chassis
+    px(ctx, 5, 5 + hover, 10, 10, '#475569');
+    px(ctx, 6, 4 + hover, 8, 12, '#64748b');
+    px(ctx, 7, 5 + hover, 6, 4, '#cbd5e1');
+    // Glowing cyan visor eye
+    px(ctx, 7, 8 + hover, 6, 4, '#0f172a');
+    px(ctx, 8, 9 + hover, 4, 2, '#38bdf8');
+    px(ctx, 9, 9 + hover, 2, 1, '#ecfeff');
+    const out = addOutline(c, '#05080f');
+    return { normal: out, flash: bakeFlashCanvas(out, '#ecfeff') };
+  }
+
+  if (kind === 'rift_stalker') {
+    const f = frame % 4;
+    const bob = [0, -1, 0, -2][f];
+    const [c, ctx] = createCanvas(22, 24);
+    // Void energy cloak wisps
+    px(ctx, 4, 10 + bob, 14, 11, '#3b0764');
+    px(ctx, 6, 9 + bob, 10, 12, '#581c87');
+    px(ctx, 5 + (f % 2), 18 + bob, 3, 4, '#c084fc');
+    px(ctx, 14 - (f % 2), 18 + bob, 3, 4, '#e879f9');
+    // Sleek dark visor helm
+    px(ctx, 7, 3 + bob, 8, 7, '#0f172a');
+    px(ctx, 8, 4 + bob, 6, 5, '#1e1b4b');
+    px(ctx, 8, 6 + bob, 6, 2, '#f0abfc');
+    px(ctx, 9, 6 + bob, 2, 1, '#ffffff');
+    // Phase blades
+    px(ctx, 1, 11 + bob, 5, 2, '#e879f9');
+    px(ctx, 16, 11 + bob, 5, 2, '#e879f9');
+    const out = addOutline(c, '#090212');
+    return { normal: out, flash: bakeFlashCanvas(out, '#fae8ff') };
+  }
+
+  if (kind === 'hull_breaker') {
+    const f = frame % 4;
+    const stomp = [-1, 0, 1, 0][f];
+    const [c, ctx] = createCanvas(28, 28);
+    // Heavy orange/slate space mech chassis
+    px(ctx, 4, 6, 20, 15, '#334155');
+    px(ctx, 6, 5, 16, 14, '#475569');
+    px(ctx, 4, 4, 7, 5, '#ea580c'); // shoulder pauldron
+    px(ctx, 17, 4, 7, 5, '#ea580c');
+    px(ctx, 6, 6, 3, 2, '#fde047');
+    px(ctx, 19, 6, 3, 2, '#fde047');
+    // Armored visor slit
+    px(ctx, 9, 9, 10, 4, '#0f172a');
+    px(ctx, 10, 10, 8, 2, '#fb923c');
+    px(ctx, 12, 10, 4, 1, '#fef08a');
+    // Reactor vents
+    px(ctx, 10, 14, 8, 4, '#1e293b');
+    px(ctx, 12, 15, 4, 2, '#38bdf8');
+    // Heavy hydraulic legs
+    px(ctx, 6 + stomp, 20, 6, 6, '#1e293b');
+    px(ctx, 16 - stomp, 20, 6, 6, '#1e293b');
+    const out = addOutline(c, '#090b10');
+    return { normal: out, flash: bakeFlashCanvas(out, '#ffedd5') };
+  }
+
+  if (kind === 'plasma_core') {
+    const f = frame % 4;
+    const pulse = f % 2 === 0 ? 0 : 1;
+    const [c, ctx] = createCanvas(20, 20);
+    // Orbiting rings
+    px(ctx, 2, 9, 16, 2, '#38bdf8');
+    px(ctx, 9, 2, 2, 16, '#e879f9');
+    // Unstable plasma sphere
+    px(ctx, 5 - pulse, 5 - pulse, 10 + pulse * 2, 10 + pulse * 2, '#0284c7');
+    px(ctx, 6, 6, 8, 8, '#38bdf8');
+    px(ctx, 7, 7, 6, 6, '#a5f3fc');
+    px(ctx, 8, 8, 4, 4, '#ffffff');
+    const out = addOutline(c, '#041224');
+    return { normal: out, flash: bakeFlashCanvas(out, '#ffffff') };
+  }
+
+  if (kind === 'solar_turret') {
+    const f = frame % 4;
+    const floatY = [0, -1, 0, 1][f];
+    const [c, ctx] = createCanvas(22, 24);
+    // Floating golden pylon tripod
+    px(ctx, 4, 15 + floatY, 14, 5, '#475569');
+    px(ctx, 7, 13 + floatY, 8, 8, '#64748b');
+    // Solar prism crystal
+    px(ctx, 9, 3 + floatY, 4, 11, '#ea580c');
+    px(ctx, 8, 5 + floatY, 6, 7, '#fbbf24');
+    px(ctx, 9, 6 + floatY, 4, 5, '#fef08a');
+    px(ctx, 10, 7 + floatY, 2, 3, '#ffffff');
+    // Side emitters
+    px(ctx, 2, 8 + floatY, 4, 4, '#fb923c');
+    px(ctx, 16, 8 + floatY, 4, 4, '#fb923c');
+    const out = addOutline(c, '#1c0f06');
+    return { normal: out, flash: bakeFlashCanvas(out, '#fef9c3') };
+  }
+
+  if (kind === 'star_eater') {
+    // Boss: Eclipse Sovereign (Realm III Space Sovereign Boss)
+    const f = frame % 4;
+    const bob = [0, -1, 0, 1][f];
+    const ringShift = [0, 1, 0, -1][f];
+    const [c, ctx] = createCanvas(34, 34);
+    // Outer accretion ring wings
+    px(ctx, 1, 13 + bob + ringShift, 32, 6, '#581c87');
+    px(ctx, 2, 14 + bob + ringShift, 30, 4, '#c084fc');
+    px(ctx, 0, 15 + bob, 6, 2, '#67e8f9');
+    px(ctx, 28, 15 + bob, 6, 2, '#67e8f9');
+    // Cosmic horned crown
+    px(ctx, 8, 1 + bob, 4, 6, '#fde047');
+    px(ctx, 22, 1 + bob, 4, 6, '#fde047');
+    px(ctx, 13, 0 + bob, 8, 5, '#e879f9');
+    px(ctx, 15, 1 + bob, 4, 3, '#fef08a');
+    // Void singularity armor hull
+    px(ctx, 7, 5 + bob, 20, 20, '#0f172a');
+    px(ctx, 9, 7 + bob, 16, 16, '#1e1b4b');
+    // Event horizon black-hole chest core
+    px(ctx, 12, 12 + bob, 10, 10, '#f43f5e');
+    px(ctx, 13, 13 + bob, 8, 8, '#020617');
+    px(ctx, 14, 14 + bob, 6, 6, '#000000');
+    px(ctx, 12, 15 + bob, 10, 2, '#fde047');
+    // Glowing eclipse visor eyes
+    px(ctx, 11, 8 + bob, 3, 2, '#67e8f9');
+    px(ctx, 20, 8 + bob, 3, 2, '#67e8f9');
+    // Trailing nebula tendrils
+    px(ctx, 8, 25 + bob, 4, 6, '#38bdf8');
+    px(ctx, 15, 25 + bob, 4, 7, '#e879f9');
+    px(ctx, 22, 25 + bob, 4, 6, '#38bdf8');
+    const out = addOutline(c, '#04010a');
+    return { normal: out, flash: bakeFlashCanvas(out, '#fae8ff') };
+  }
+
   // Boss: Citadel Warden
   const f = frame % 4;
   const bob = [0, 1, 0, -1][f];
@@ -1073,6 +1249,12 @@ class SpriteAtlas {
       'beetle_tank',
       'seraph',
       'dreadlord',
+      'drone',
+      'rift_stalker',
+      'hull_breaker',
+      'plasma_core',
+      'solar_turret',
+      'star_eater',
       'loot_goblin',
     ];
     for (const e of enemies) {

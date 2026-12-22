@@ -81,6 +81,7 @@ import {
   HERO_CLASSES,
   HERO_SKINS,
   isCampMaxed,
+  isHeroUnlocked,
   isStageUnlocked,
   REALM_META,
   RELIC_RARITY_META,
@@ -164,6 +165,7 @@ interface TitleOverlayProps {
   onToggleReady: () => void;
   onStartMpMatch: () => void;
   onSelectClass: (id: HeroClassId) => void;
+  onUnlockHero: (id: HeroClassId) => void;
   onSelectSkin: (id: HeroSkinId) => void;
   onBuySkin: (id: HeroSkinId) => void;
   onSelectDifficulty: (id: DifficultyId) => void;
@@ -222,6 +224,7 @@ export function TitleOverlay({
   onToggleReady,
   onStartMpMatch,
   onSelectClass,
+  onUnlockHero,
   onSelectSkin,
   onBuySkin,
   onSelectDifficulty,
@@ -254,8 +257,8 @@ export function TitleOverlay({
     meta.selectedMode === 'daily' ? 'daily' : meta.selectedMode === 'endless' ? 'endless' : 'campaign'
   );
   const [rankSubTab, setRankSubTab] = useState<'endless' | 'daily' | 'duel'>('endless');
-  const [levelRealm, setLevelRealm] = useState<1 | 2>(() => getStageDef(meta.selectedStage).realm);
-  const [codexFilter, setCodexFilter] = useState<'all' | '1' | '2' | 'special'>('all');
+  const [levelRealm, setLevelRealm] = useState<1 | 2 | 3>(() => getStageDef(meta.selectedStage).realm);
+  const [codexFilter, setCodexFilter] = useState<'all' | '1' | '2' | '3' | 'special'>('all');
   const [forgeNotice, setForgeNotice] = useState<RelicItem | null>(null);
   const [profileOpen, setProfileOpen] = useState<boolean>(false);
   const [mpCreateMode, setMpCreateMode] = useState<MultiplayerMode>('duel_1v1');
@@ -264,7 +267,7 @@ export function TitleOverlay({
   const [joinCodeInput, setJoinCodeInput] = useState<string>('');
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
 
-  const classIds: HeroClassId[] = ['vanguard', 'arcanist', 'ranger', 'shadowblade', 'paladin', 'pyromancer'];
+  const classIds: HeroClassId[] = ['vanguard', 'arcanist', 'ranger', 'shadowblade', 'paladin', 'pyromancer', 'starweaver'];
   const skinIds: HeroSkinId[] = ['classic', 'ember', 'frost', 'royal', 'abyssal', 'champion'];
   const diffIds: DifficultyId[] = ['normal', 'veteran', 'nightmare', 'torment', 'abyssal'];
   const selected = HERO_CLASSES[meta.selectedClass];
@@ -724,20 +727,23 @@ export function TitleOverlay({
                         Skins &amp; Mastery
                       </button>
                     </div>
-                    <div className="grid grid-cols-6 md:grid-cols-3 gap-1 bg-[#0e131e] p-1 border border-[#2a3348]">
+                    <div className="grid grid-cols-4 sm:grid-cols-7 md:grid-cols-4 gap-1 bg-[#0e131e] p-1 border border-[#2a3348]">
                       {classIds.map((id) => {
                         const cls = HERO_CLASSES[id];
+                        const unlocked = isHeroUnlocked(meta, id);
                         const active = meta.selectedClass === id;
                         return (
                           <button
                             key={id}
                             type="button"
-                            onClick={() => onSelectClass(id)}
-                            className={`min-h-[34px] text-[10px] font-pixel cursor-pointer truncate px-1 ${
-                              active ? 'bg-[#232c42] text-[#fbbf24]' : 'text-[#94a3b8] hover:text-[#f8fafc]'
+                            onClick={() => (unlocked ? onSelectClass(id) : setTab('heroes'))}
+                            className={`min-h-[34px] text-[10px] font-pixel cursor-pointer truncate px-1 inline-flex items-center justify-center gap-0.5 ${
+                              active ? 'bg-[#232c42] text-[#fbbf24]' : unlocked ? 'text-[#94a3b8] hover:text-[#f8fafc]' : 'text-[#64748b] hover:text-[#67e8f9]'
                             }`}
                             style={active ? { color: cls.accent } : undefined}
+                            title={unlocked ? cls.name : `${cls.name} (Locked — click to unlock)`}
                           >
+                            {!unlocked && <Lock className="h-2.5 w-2.5 shrink-0" />}
                             {cls.name.slice(0, 5)}
                           </button>
                         );
@@ -841,7 +847,7 @@ export function TitleOverlay({
                       >
                         <Play className="h-4 w-4 sm:h-5 sm:w-5 fill-current" />
                         {playType === 'campaign'
-                          ? `Play ${selectedStage.realm === 2 ? `Wilds ${selectedStage.realmStageIndex}` : `Stage ${selectedStage.id}`}`
+                          ? `Play ${selectedStage.realm === 3 ? `Orbital ${selectedStage.realmStageIndex}` : selectedStage.realm === 2 ? `Wilds ${selectedStage.realmStageIndex}` : `Stage ${selectedStage.id}`}`
                           : 'Play Endless'}
                       </button>
                       <button
@@ -933,10 +939,13 @@ export function TitleOverlay({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-pixel text-xl sm:text-2xl" style={{ color: realmInfo.accent }}>
-                  {levelRealm === 2 ? 'Set II: ' : 'Set I: '}{realmInfo.name}
+                  Realm {levelRealm === 3 ? 'III' : levelRealm === 2 ? 'II' : 'I'}: {realmInfo.name}
                 </h2>
                 <p className="text-xs text-[#cbd5e1] mt-0.5">
                   {realmInfo.subtitle} · Boss: {realmInfo.bossName}
+                </p>
+                <p className="text-[11px] mt-1 font-medium" style={{ color: realmInfo.accent }}>
+                  Physics &amp; AI: {realmInfo.physicsNote}
                 </p>
               </div>
               <div className="flex items-center gap-2 font-pixel text-xs text-[#fde047] tabular-nums">
@@ -946,9 +955,9 @@ export function TitleOverlay({
               </div>
             </div>
 
-            {/* Realm Set Switcher: Ember Citadel (1-18) vs Shattered Wilds (19-36) */}
-            <div className="grid grid-cols-2 gap-2">
-              {([1, 2] as const).map((rId) => {
+            {/* Realm Switcher: Ember Citadel (1-18), Shattered Wilds (19-36), Orbital Rift (37-54) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {([1, 2, 3] as const).map((rId) => {
                 const info = REALM_META[rId];
                 const rStars = CAMPAIGN_STAGES.filter((s) => s.realm === rId).reduce(
                   (sum, s) => sum + (meta.stageStars[s.id] ?? 0),
@@ -969,10 +978,10 @@ export function TitleOverlay({
                   >
                     <div className="min-w-0">
                       <div className="font-pixel text-xs sm:text-sm truncate" style={{ color: active ? info.accent : '#e2e8f0' }}>
-                        {rId === 1 ? 'Set I · Ember Citadel' : 'Set II · Shattered Wilds'}
+                        {rId === 1 ? 'Realm I · Ember Citadel' : rId === 2 ? 'Realm II · Shattered Wilds' : 'Realm III · Orbital Rift'}
                       </div>
                       <div className="text-[10px] text-[#94a3b8] mt-0.5 truncate">
-                        {rId === 1 ? '8 Stone Maps · Citadel Warden' : '6 New Biomes & 9 New Foes · Leviathan'}
+                        {rId === 1 ? 'Wall-Slam & Shields · Warden' : rId === 2 ? 'Terrain & Packs · Leviathan' : 'Zero-G Bowling · Sovereign'}
                       </div>
                     </div>
                     <div className="text-[10px] font-pixel text-[#fde047] shrink-0 tabular-nums">
@@ -1009,7 +1018,7 @@ export function TitleOverlay({
                         className="font-pixel text-xs"
                         style={{ color: active ? realmInfo.accent : '#f8fafc' }}
                       >
-                        {stage.realm === 2 ? `W${stage.realmStageIndex}` : stage.id}
+                        {stage.realm === 3 ? `O${stage.realmStageIndex}` : stage.realm === 2 ? `W${stage.realmStageIndex}` : stage.id}
                       </span>
                       {unlocked ? <StarRow earned={stars} size={11} /> : <Lock className="h-3 w-3" />}
                     </div>
@@ -1067,7 +1076,7 @@ export function TitleOverlay({
                           : 'bg-[#121723] border-[#273147] text-[#94a3b8] hover:text-[#e2e8f0]'
                       }`}
                       style={active ? { borderColor: theme.accent, color: theme.accent } : undefined}
-                      title={`${theme.floorName} (Set ${theme.realm})`}
+                      title={`${theme.floorName} (Realm ${theme.realm})`}
                     >
                       {theme.floorName.split(' ')[0]}
                     </button>
@@ -1096,7 +1105,7 @@ export function TitleOverlay({
                 className="pixel-btn min-h-[44px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold px-6 py-2.5 cursor-pointer whitespace-nowrap"
               >
                 <Play className="h-4 w-4 fill-current" />
-                Play {selectedStage.realm === 2 ? `Wilds ${selectedStage.realmStageIndex}` : `Stage ${selectedStage.id}`}
+                Play {selectedStage.realm === 3 ? `Orbital ${selectedStage.realmStageIndex}` : selectedStage.realm === 2 ? `Wilds ${selectedStage.realmStageIndex}` : `Stage ${selectedStage.id}`}
               </button>
             </div>
           </div>
@@ -1187,36 +1196,43 @@ export function TitleOverlay({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {classIds.map((id) => {
                 const cls = HERO_CLASSES[id];
+                const unlocked = isHeroUnlocked(meta, id);
                 const isSelected = meta.selectedClass === id;
                 const mastery = getMasteryInfo(meta.classMasteryXp[id] ?? 0);
                 const masteryPct =
                   mastery.level >= 20 ? 100 : Math.min(100, Math.round((mastery.intoLevel / Math.max(1, mastery.neededForNext)) * 100));
                 const dmgBonus = (mastery.level - 1) * 2;
                 const hpBonus = ((mastery.level - 1) * 1.5).toFixed(1);
+                const canAffordUnlock = Boolean(cls.unlockCost && meta.gold >= cls.unlockCost);
 
                 return (
                   <div
                     key={id}
                     className={`pixel-panel p-4 flex flex-col gap-3 border-2 ${
-                      isSelected ? 'border-[#fbbf24]' : 'border-[#2c364d]'
+                      !unlocked ? 'border-[#3b4764] opacity-90' : isSelected ? 'border-[#fbbf24]' : 'border-[#2c364d]'
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <div className="bg-[#0e121c] border border-[#2b354b] p-1">
-                        <SpritePreview hero={id} skin={meta.selectedSkin} active={true} size={62} />
+                      <div className={`bg-[#0e121c] border border-[#2b354b] p-1 relative ${!unlocked ? 'grayscale' : ''}`}>
+                        <SpritePreview hero={id} skin={meta.selectedSkin} active={unlocked} size={62} />
+                        {!unlocked && (
+                          <div className="absolute inset-0 bg-[#070a10]/55 flex items-center justify-center">
+                            <Lock className="h-5 w-5 text-[#67e8f9]" />
+                          </div>
+                        )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-1">
                           <div className="font-pixel text-sm sm:text-base text-[#f8fafc] truncate">{cls.name}</div>
                           <span className="px-1.5 py-0.5 bg-[#142236] border border-[#38bdf8]/60 font-pixel text-[9px] text-[#7dd3fc] shrink-0">
-                            M{mastery.level}
+                            {unlocked ? `M${mastery.level}` : 'LOCKED'}
                           </span>
                         </div>
                         <div className="text-xs font-medium" style={{ color: cls.accent }}>
                           {cls.role}
                         </div>
                         <div className="text-[11px] text-[#94a3b8] tabular-nums">
-                          Best Stage {meta.classBestFloor[id] ?? 1}
+                          {unlocked ? `Best Stage ${meta.classBestFloor[id] ?? 1}` : cls.unlockNote ?? 'Locked Hero'}
                         </div>
                       </div>
                     </div>
@@ -1242,22 +1258,43 @@ export function TitleOverlay({
                       <StatBar label="Armor" value={cls.armor} max={5} color="#94a3b8" />
                     </div>
 
-                    <div className="pt-2 border-t border-[#263044] text-[11px] text-[#cbd5e1] space-y-0.5">
+                    <div className="pt-2 border-t border-[#263044] text-[10px] text-[#cbd5e1] space-y-1">
                       <div><span className="text-[#94a3b8]">Weapon:</span> {cls.weaponName}</div>
-                      <div><span className="text-[#94a3b8]">Skill:</span> <span style={{ color: cls.accent }}>{cls.skillName}</span></div>
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px]">
+                        <div className="truncate" title={cls.skillDesc}><span className="text-[#fbbf24] font-mono">E:</span> {cls.skillName}</div>
+                        <div className="truncate" title={cls.skill2Desc}><span className="text-[#38bdf8] font-mono">Q:</span> {cls.skill2Name}</div>
+                        <div className="truncate" title={cls.skill3Desc}><span className="text-[#34d399] font-mono">F:</span> {cls.skill3Name}</div>
+                        <div className="truncate" title={cls.skill4Desc}><span className="text-[#c084fc] font-mono">C:</span> {cls.skill4Name}</div>
+                      </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => onSelectClass(id)}
-                      className={`pixel-btn min-h-[42px] mt-auto py-2 text-xs font-pixel cursor-pointer ${
-                        isSelected
-                          ? 'bg-[#f59e0b] text-[#11151f] font-bold'
-                          : 'bg-[#1e2638] text-[#f8fafc]'
-                      }`}
-                    >
-                      {isSelected ? 'Selected' : `Choose ${cls.name}`}
-                    </button>
+                    {unlocked ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectClass(id)}
+                        className={`pixel-btn min-h-[42px] mt-auto py-2 text-xs font-pixel cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#f59e0b] text-[#11151f] font-bold'
+                            : 'bg-[#1e2638] text-[#f8fafc]'
+                        }`}
+                      >
+                        {isSelected ? 'Selected' : `Choose ${cls.name}`}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!canAffordUnlock}
+                        onClick={() => onUnlockHero(id)}
+                        className={`pixel-btn min-h-[42px] mt-auto py-2 text-xs font-pixel inline-flex items-center justify-center gap-1.5 ${
+                          canAffordUnlock
+                            ? 'bg-[#0891b2] text-[#ecfeff] cursor-pointer hover:bg-[#06b6d4]'
+                            : 'bg-[#181f2e] text-[#64748b] cursor-not-allowed'
+                        }`}
+                      >
+                        <Lock className="h-3.5 w-3.5" />
+                        {cls.unlockCost ? `Unlock · ${cls.unlockCost}g` : 'Locked'}
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -2510,12 +2547,14 @@ export function TitleOverlay({
           const filteredEntries = CODEX_ENTRIES.filter((e) => {
             if (codexFilter === '1') return e.realm === 1;
             if (codexFilter === '2') return e.realm === 2;
+            if (codexFilter === '3') return e.realm === 3;
             if (codexFilter === 'special') return e.role === 'Boss' || e.realm === 'event';
             return true;
           });
           const specialCount = CODEX_ENTRIES.filter((e) => e.role === 'Boss' || e.realm === 'event').length;
           const set1Count = CODEX_ENTRIES.filter((e) => e.realm === 1).length;
           const set2Count = CODEX_ENTRIES.filter((e) => e.realm === 2).length;
+          const set3Count = CODEX_ENTRIES.filter((e) => e.realm === 3).length;
 
           return (
             <div className="flex flex-col gap-4">
@@ -2546,8 +2585,9 @@ export function TitleOverlay({
                 {(
                   [
                     { id: 'all', label: `All (${CODEX_ENTRIES.length})` },
-                    { id: '1', label: `Set I (${set1Count})` },
-                    { id: '2', label: `Set II (${set2Count})` },
+                    { id: '1', label: `Realm I (${set1Count})` },
+                    { id: '2', label: `Realm II (${set2Count})` },
+                    { id: '3', label: `Realm III (${set3Count})` },
                     { id: 'special', label: `Bosses & Events (${specialCount})` },
                   ] as const
                 ).map((f) => {
@@ -2642,7 +2682,7 @@ export function TitleOverlay({
                               {entry.role}
                             </span>
                             <span className="px-1.5 py-0.5 bg-[#0c111d] border border-[#2b354d] text-[#94a3b8]">
-                              {entry.realm === 'event' ? 'Event' : entry.realm === 2 ? 'Set II' : 'Set I'}
+                              {entry.realm === 'event' ? 'Event' : entry.realm === 3 ? 'Realm III' : entry.realm === 2 ? 'Realm II' : 'Realm I'}
                             </span>
                           </div>
                           <div className="mt-1 text-[10px] text-[#94a3b8] truncate">{entry.biome}</div>
@@ -3119,9 +3159,9 @@ export function StageClearOverlay({
 }: StageClearOverlayProps) {
   const hero = HERO_CLASSES[hud.heroClass];
   const curStage = getStageDef(hud.stageNumber);
-  const hasNext = curStage.realm === 2 ? hud.stageNumber < 36 : hud.stageNumber < 18;
-  const stageLabel = curStage.realm === 2 ? `Wilds ${curStage.realmStageIndex}` : `Stage ${hud.stageNumber}`;
-  const nextLabel = curStage.realm === 2 ? `Wilds ${curStage.realmStageIndex + 1}` : `Stage ${hud.stageNumber + 1}`;
+  const hasNext = curStage.realm === 3 ? hud.stageNumber < 54 : curStage.realm === 2 ? hud.stageNumber < 36 : hud.stageNumber < 18;
+  const stageLabel = curStage.realm === 3 ? `Orbital ${curStage.realmStageIndex}` : curStage.realm === 2 ? `Wilds ${curStage.realmStageIndex}` : `Stage ${hud.stageNumber}`;
+  const nextLabel = curStage.realm === 3 ? `Orbital ${curStage.realmStageIndex + 1}` : curStage.realm === 2 ? `Wilds ${curStage.realmStageIndex + 1}` : `Stage ${hud.stageNumber + 1}`;
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/85 backdrop-blur-[2px] overflow-y-auto custom-scroll">

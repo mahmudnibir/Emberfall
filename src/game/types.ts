@@ -25,11 +25,24 @@ export type MapLayoutId =
   | 'oasis_isle'
   | 'hex_sanctum'
   | 'spiral_bridge'
-  | 'twin_bridges';
+  | 'twin_bridges'
+  | 'star_deck'
+  | 'void_bridge';
 
-export type BiomeTileStyle = 'stone' | 'sand' | 'reef' | 'forest' | 'fungal' | 'lava' | 'sky';
+export type BiomeTileStyle =
+  | 'stone'
+  | 'sand'
+  | 'reef'
+  | 'forest'
+  | 'fungal'
+  | 'lava'
+  | 'sky'
+  | 'orbital'
+  | 'nebula'
+  | 'asteroid'
+  | 'eclipse';
 
-export type CampaignRealmId = 1 | 2;
+export type CampaignRealmId = 1 | 2 | 3;
 
 export interface StageDef {
   id: number;
@@ -52,7 +65,8 @@ export type HeroClassId =
   | 'ranger'
   | 'shadowblade'
   | 'paladin'
-  | 'pyromancer';
+  | 'pyromancer'
+  | 'starweaver';
 
 export type HeroSkinId = 'classic' | 'ember' | 'frost' | 'royal' | 'abyssal' | 'champion';
 
@@ -142,6 +156,13 @@ export type EnemyKind =
   | 'beetle_tank'
   | 'seraph'
   | 'dreadlord'
+  // Realm III: Orbital Rift (Space) Roster
+  | 'drone'
+  | 'rift_stalker'
+  | 'hull_breaker'
+  | 'plasma_core'
+  | 'solar_turret'
+  | 'star_eater'
   // Special Event Foe
   | 'loot_goblin';
 
@@ -151,7 +172,7 @@ export interface BiomeHazard {
   x: number;
   y: number;
   radius: number;
-  kind: 'spikes' | 'quicksand' | 'spore_vent' | 'lava_geyser' | 'lightning_pylon';
+  kind: 'spikes' | 'quicksand' | 'spore_vent' | 'lava_geyser' | 'lightning_pylon' | 'gravity_well' | 'solar_flare';
   phase: 'idle' | 'warn' | 'active';
   timer: number;
   cycleOffset: number;
@@ -161,7 +182,7 @@ export interface BiomeHazard {
 export interface CodexEntryDef {
   kind: EnemyKind;
   name: string;
-  realm: 1 | 2 | 'event';
+  realm: 1 | 2 | 3 | 'event';
   role: 'Swarm' | 'Ranged' | 'Bruiser' | 'Assassin' | 'Boss' | 'Event';
   biome: string;
   accent: string;
@@ -181,6 +202,12 @@ export interface HeroClassDef {
   weaponName: string;
   skillName: string;
   skillDesc: string;
+  skill2Name: string;
+  skill2Desc: string;
+  skill3Name: string;
+  skill3Desc: string;
+  skill4Name: string;
+  skill4Desc: string;
   maxHp: number;
   damage: number;
   moveSpeed: number;
@@ -190,6 +217,8 @@ export interface HeroClassDef {
   armor: number;
   skillCooldown: number;
   portraitNote: string;
+  unlockCost?: number;
+  unlockNote?: string;
 }
 
 export interface UpgradeDef {
@@ -280,6 +309,8 @@ export interface MetaProgression {
   selectedMap: number; // 0 = auto cycle per floor, 1..N = fixed starting map theme
   unlockedStage: number; // Realm 1 progress (1..18)
   realm2UnlockedStage: number; // Realm 2 progress (19..36)
+  realm3UnlockedStage: number; // Realm 3 progress (37..54)
+  unlockedHeroes: HeroClassId[];
   stageStars: Record<number, number>;
   touchMode: TouchControlMode;
   touchSize: TouchControlSize;

@@ -118,7 +118,7 @@ export function EnemySpritePreview({
 
     let raf = 0;
     const start = performance.now();
-    const isBoss = kind === 'warden' || kind === 'dreadlord';
+    const isBoss = kind === 'warden' || kind === 'dreadlord' || kind === 'star_eater';
 
     const draw = (ts: number) => {
       const elapsed = (ts - start) / 1000;

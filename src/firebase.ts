@@ -200,7 +200,11 @@ function sanitizeMetaPayload(meta: MetaProgression): MetaProgression {
     veteranBestFloor: Math.max(0, Math.min(9999, Math.floor(normalized.veteranBestFloor || 0))),
     unlockedStage: Math.max(1, Math.min(18, Math.floor(normalized.unlockedStage || 1))),
     realm2UnlockedStage: Math.max(19, Math.min(36, Math.floor(normalized.realm2UnlockedStage || 19))),
-    selectedStage: Math.max(1, Math.min(36, Math.floor(normalized.selectedStage || 1))),
+    realm3UnlockedStage: Math.max(37, Math.min(54, Math.floor(normalized.realm3UnlockedStage || 37))),
+    unlockedHeroes: Array.isArray(normalized.unlockedHeroes)
+      ? Array.from(new Set([...base.unlockedHeroes, ...normalized.unlockedHeroes]))
+      : [...base.unlockedHeroes],
+    selectedStage: Math.max(1, Math.min(54, Math.floor(normalized.selectedStage || 1))),
     relicInventory: Array.isArray(normalized.relicInventory) ? normalized.relicInventory.slice(0, 36) : [],
     equippedRelics: { ...base.equippedRelics, ...(normalized.equippedRelics ?? {}) },
     dailyStreak: Math.max(0, Math.min(7, Math.floor(normalized.dailyStreak || 0))),
@@ -339,6 +343,14 @@ export function mergeMetaProgress(localMeta: MetaProgression, cloudMeta: Partial
     veteranBestFloor: Math.max(localMeta.veteranBestFloor, Number(cloudMeta.veteranBestFloor) || 0),
     unlockedStage: Math.max(localMeta.unlockedStage, Number(cloudMeta.unlockedStage) || 1),
     realm2UnlockedStage: Math.max(localMeta.realm2UnlockedStage || 19, Number(cloudMeta.realm2UnlockedStage) || 19),
+    realm3UnlockedStage: Math.max(localMeta.realm3UnlockedStage || 37, Number(cloudMeta.realm3UnlockedStage) || 37),
+    unlockedHeroes: Array.from(
+      new Set([
+        ...base.unlockedHeroes,
+        ...(localMeta.unlockedHeroes ?? []),
+        ...(Array.isArray(cloudMeta.unlockedHeroes) ? cloudMeta.unlockedHeroes : []),
+      ])
+    ),
     selectedClass: cloudMeta.selectedClass ?? localMeta.selectedClass,
     selectedSkin: cloudMeta.selectedSkin ?? localMeta.selectedSkin,
     unlockedSkins: Array.from(skins),
@@ -540,6 +552,7 @@ const MP_HERO_BASE_HP: Record<HeroClassId, number> = {
   shadowblade: 104,
   paladin: 158,
   pyromancer: 98,
+  starweaver: 112,
 };
 
 export function computeMpMatchHp(hero: HeroClassId, mode: MultiplayerMode): number {

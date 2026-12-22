@@ -29,7 +29,13 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     accent: '#ef4444',
     weaponName: 'Iron Broadsword',
     skillName: 'Whirlwind Slam',
-    skillDesc: 'Spinning cleave & shockwave',
+    skillDesc: '360° heavy cleave & shockwave',
+    skill2Name: 'Tremor Wave',
+    skill2Desc: 'Seismic blast line that slams foes back',
+    skill3Name: 'Iron Bulwark',
+    skill3Desc: 'Heal, clear arrows & hurl foes away',
+    skill4Name: 'Titan Leap',
+    skill4Desc: 'Crushing impact dash-slam crater',
     maxHp: 135,
     damage: 24,
     moveSpeed: 158,
@@ -38,7 +44,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     critChance: 0.12,
     armor: 3,
     skillCooldown: 7.5,
-    portraitNote: 'High armor · Wide cleave · Knockback',
+    portraitNote: 'High armor · Wide cleave · Wall slams',
   },
   arcanist: {
     id: 'arcanist',
@@ -47,7 +53,13 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     accent: '#38bdf8',
     weaponName: 'Runic Staff',
     skillName: 'Meteor Nova',
-    skillDesc: 'Blazing ring + chain bolts',
+    skillDesc: 'Blazing arcane ring + ember bolts',
+    skill2Name: 'Arc Nova',
+    skill2Desc: 'Chain lightning arcing across foes',
+    skill3Name: 'Mana Barrier',
+    skill3Desc: 'Restore HP & shatter incoming bolts',
+    skill4Name: 'Frost Wrath',
+    skill4Desc: 'Glacier freeze burst + shard volley',
     maxHp: 96,
     damage: 22,
     moveSpeed: 168,
@@ -56,7 +68,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     critChance: 0.16,
     armor: 1,
     skillCooldown: 6.5,
-    portraitNote: 'Piercing bolts · Huge AoE · Fast cast',
+    portraitNote: 'Chain lightning · Elemental combos',
   },
   ranger: {
     id: 'ranger',
@@ -65,7 +77,13 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     accent: '#4ade80',
     weaponName: 'Recurve Bow',
     skillName: 'Arrow Storm',
-    skillDesc: '12-arrow radial volley',
+    skillDesc: '12-arrow radial piercing volley',
+    skill2Name: 'Rail Volley',
+    skill2Desc: 'Twin high-speed crit lances',
+    skill3Name: 'Gale Backstep',
+    skill3Desc: 'Heal, vault back & push foes away',
+    skill4Name: 'Briar Volley',
+    skill4Desc: 'Slowing frost-thorn arrow barrage',
     maxHp: 108,
     damage: 17,
     moveSpeed: 184,
@@ -74,7 +92,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     critChance: 0.24,
     armor: 1,
     skillCooldown: 6.0,
-    portraitNote: 'Twin arrows · High crit · Fastest speed',
+    portraitNote: 'Twin arrows · High crit · Swift kite',
   },
   shadowblade: {
     id: 'shadowblade',
@@ -84,6 +102,12 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     weaponName: 'Twin Kris Daggers',
     skillName: 'Phantom Vortex',
     skillDesc: '8 dagger blades + shadow slash',
+    skill2Name: 'Venom Fan',
+    skill2Desc: 'Cone of 6 toxic piercing daggers',
+    skill3Name: 'Smoke Veil',
+    skill3Desc: 'Invuln mist heal & area slow',
+    skill4Name: 'Night Rend',
+    skill4Desc: 'Blink-strike nearest foe for huge crit',
     maxHp: 104,
     damage: 19,
     moveSpeed: 192,
@@ -92,7 +116,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     critChance: 0.3,
     armor: 2,
     skillCooldown: 5.8,
-    portraitNote: 'Fastest strikes · 30% Crit · Throwing daggers',
+    portraitNote: 'Fastest strikes · Poison · Blink crit',
   },
   paladin: {
     id: 'paladin',
@@ -102,6 +126,12 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     weaponName: 'Dawn Warhammer',
     skillName: 'Judgment Slam',
     skillDesc: 'Holy shockwave + self heal',
+    skill2Name: 'Smite Pillars',
+    skill2Desc: 'Call radiant bolts onto foes',
+    skill3Name: 'Aegis Pulse',
+    skill3Desc: 'Divine ward heal + heavy knockback',
+    skill4Name: 'Consecrate',
+    skill4Desc: 'Sanctified slow & burn aura ring',
     maxHp: 158,
     damage: 26,
     moveSpeed: 150,
@@ -110,7 +140,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     critChance: 0.14,
     armor: 4,
     skillCooldown: 8.0,
-    portraitNote: 'Highest HP & Armor · Holy hammer · Self-heal',
+    portraitNote: 'Highest HP & Armor · Holy sustain',
   },
   pyromancer: {
     id: 'pyromancer',
@@ -120,6 +150,12 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     weaponName: 'Ember Grimoire',
     skillName: 'Inferno Ring',
     skillDesc: 'Scorching fire wave + 10 embers',
+    skill2Name: 'Magma Surge',
+    skill2Desc: 'Ignite & chain-burn 5 nearest foes',
+    skill3Name: 'Cinder Ward',
+    skill3Desc: 'Heal & fiery knockback that ignites',
+    skill4Name: 'Solar Nova',
+    skill4Desc: 'Huge fire burst triggering combos',
     maxHp: 98,
     damage: 21,
     moveSpeed: 166,
@@ -128,7 +164,33 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
     critChance: 0.18,
     armor: 1,
     skillCooldown: 6.2,
-    portraitNote: 'Igniting fireballs · Burn DoT · Huge firestorms',
+    portraitNote: 'Igniting fireballs · Burn & Flare combos',
+  },
+  starweaver: {
+    id: 'starweaver',
+    name: 'Starweaver',
+    role: 'Cosmic Voyager',
+    accent: '#67e8f9',
+    weaponName: 'Pulsar Lance',
+    skillName: 'Starfall Barrage',
+    skillDesc: '10 radiant star bolts in orbit',
+    skill2Name: 'Singularity',
+    skill2Desc: 'Gravity well pulls & crushes foes',
+    skill3Name: 'Phase Shift',
+    skill3Desc: 'Zero-G warp heal + clears all shots',
+    skill4Name: 'Supernova',
+    skill4Desc: 'Shockwave ring + chain plasma arcs',
+    maxHp: 112,
+    damage: 23,
+    moveSpeed: 186,
+    attackCooldown: 0.42,
+    attackRange: 280,
+    critChance: 0.22,
+    armor: 2,
+    skillCooldown: 6.0,
+    portraitNote: 'Orbital Realm hero · Gravity & plasma',
+    unlockCost: 600,
+    unlockNote: 'Unlock in Orbital Rift (Clear Stage 37) or 600g',
   },
 };
 
@@ -438,6 +500,83 @@ export const FLOOR_THEMES: FloorTheme[] = [
     defaultLayout: 'twin_bridges',
     enemyHpScale: 5.2,
     enemyDmgScale: 2.55,
+  },
+  // REALM III: Orbital Rift (Space Biomes 15-18)
+  {
+    floorName: 'Docking Bay Alpha',
+    realm: 3,
+    tileStyle: 'orbital',
+    floorBase: '#131b2c',
+    floorAlt: '#1a253b',
+    floorCrack: '#0b101d',
+    wallTop: '#04060e',
+    wallFace: '#2c3d59',
+    wallTrim: '#38bdf8',
+    accent: '#67e8f9',
+    torchColor: '#a5f3fc',
+    ambientTint: 'rgba(10, 26, 48, 0.14)',
+    mossColor: '#38bdf8',
+    waterOrHazardColor: '#060a14',
+    defaultLayout: 'star_deck',
+    enemyHpScale: 2.0,
+    enemyDmgScale: 1.5,
+  },
+  {
+    floorName: 'Nebula Reactor',
+    realm: 3,
+    tileStyle: 'nebula',
+    floorBase: '#1c1532',
+    floorAlt: '#261c42',
+    floorCrack: '#100c1f',
+    wallTop: '#070412',
+    wallFace: '#432d6b',
+    wallTrim: '#e879f9',
+    accent: '#c084fc',
+    torchColor: '#f0abfc',
+    ambientTint: 'rgba(42, 12, 68, 0.16)',
+    mossColor: '#22d3ee',
+    waterOrHazardColor: '#090418',
+    defaultLayout: 'void_bridge',
+    enemyHpScale: 2.9,
+    enemyDmgScale: 1.85,
+  },
+  {
+    floorName: 'Asteroid Foundry',
+    realm: 3,
+    tileStyle: 'asteroid',
+    floorBase: '#1f1d28',
+    floorAlt: '#292635',
+    floorCrack: '#121018',
+    wallTop: '#06050a',
+    wallFace: '#473c52',
+    wallTrim: '#fb923c',
+    accent: '#fbbf24',
+    torchColor: '#fde68a',
+    ambientTint: 'rgba(30, 18, 22, 0.14)',
+    mossColor: '#f97316',
+    waterOrHazardColor: '#08060c',
+    defaultLayout: 'star_deck',
+    enemyHpScale: 3.9,
+    enemyDmgScale: 2.15,
+  },
+  {
+    floorName: 'Eclipse Citadel',
+    realm: 3,
+    tileStyle: 'eclipse',
+    floorBase: '#14121d',
+    floorAlt: '#1e1a2b',
+    floorCrack: '#0a0810',
+    wallTop: '#030208',
+    wallFace: '#3d2842',
+    wallTrim: '#fde047',
+    accent: '#f43f5e',
+    torchColor: '#fef08a',
+    ambientTint: 'rgba(38, 10, 26, 0.16)',
+    mossColor: '#fb7185',
+    waterOrHazardColor: '#05030b',
+    defaultLayout: 'void_bridge',
+    enemyHpScale: 5.4,
+    enemyDmgScale: 2.6,
   },
 ];
 
@@ -822,23 +961,32 @@ export function countClaimableAchievements(meta: MetaProgression): number {
 
 const STORAGE_KEY = 'emberfall_rpg_save_v1';
 
-export const REALM_META: Record<1 | 2, { name: string; subtitle: string; accent: string; bossName: string }> = {
+export const REALM_META: Record<1 | 2 | 3, { name: string; subtitle: string; accent: string; bossName: string; physicsNote: string }> = {
   1: {
     name: 'Ember Citadel',
-    subtitle: '8 Stone Dungeon Biomes · Citadel Warden',
+    subtitle: 'Heavy stone keep · Formation AI & Wall-Slams',
     accent: '#fbbf24',
     bossName: 'Citadel Warden',
+    physicsNote: 'Snappy footing · Knocking foes into walls deals bonus crunch damage',
   },
   2: {
     name: 'Shattered Wilds',
-    subtitle: '6 New Frontier Biomes · New Foes & Leviathan Titan',
+    subtitle: 'Living biomes · Pack flanking & Terrain Physics',
     accent: '#2dd4bf',
     bossName: 'Primal Leviathan',
+    physicsNote: 'Slick reef currents, slowing sands & Spore healers',
+  },
+  3: {
+    name: 'Orbital Rift',
+    subtitle: 'Zero-G Space Station · Unlocks Starweaver Hero',
+    accent: '#67e8f9',
+    bossName: 'Eclipse Sovereign',
+    physicsNote: 'Low-G drift · Bowling chain-collisions · Gravity Wells',
   },
 };
 
 export const CAMPAIGN_STAGES: StageDef[] = [
-  // SET I: Ember Citadel (Stages 1-18)
+  // REALM I: Ember Citadel (Stages 1-18)
   { id: 1, realm: 1, realmStageIndex: 1, name: 'Gatehouse Courtyard', subtitle: 'Slimes & Skeletons', themeFloor: 1, mapLayout: 'courtyard', killGoal: 12, parTimeSec: 55, bonusGold: 35, hpScale: 0.9, dmgScale: 0.9 },
   { id: 2, realm: 1, realmStageIndex: 2, name: 'Torchlit Outer Wall', subtitle: 'Ash Bats join the horde', themeFloor: 1, mapLayout: 'crossroads', killGoal: 16, parTimeSec: 65, bonusGold: 45, hpScale: 1.05, dmgScale: 1.0 },
   { id: 3, realm: 1, realmStageIndex: 3, name: 'Mossy Cloister', subtitle: 'Ember Imps cast firebolts', themeFloor: 2, mapLayout: 'twin_halls', killGoal: 18, parTimeSec: 72, bonusGold: 60, hpScale: 1.25, dmgScale: 1.12 },
@@ -858,7 +1006,7 @@ export const CAMPAIGN_STAGES: StageDef[] = [
   { id: 17, realm: 1, realmStageIndex: 17, name: 'Sovereign Bastion', subtitle: 'Final ascent before the throne', themeFloor: 7, mapLayout: 'ring_arena', killGoal: 52, parTimeSec: 170, bonusGold: 430, hpScale: 6.9, dmgScale: 3.15 },
   { id: 18, realm: 1, realmStageIndex: 18, name: 'Abyssal Throne', subtitle: 'Supreme Citadel Warden', themeFloor: 8, mapLayout: 'courtyard', killGoal: 56, parTimeSec: 185, bonusGold: 550, hpScale: 7.7, dmgScale: 3.4 },
 
-  // SET II: Shattered Wilds & Depths (Stages 19-36) — ALL NEW MAPS & FOES
+  // REALM II: Shattered Wilds (Stages 19-36)
   { id: 19, realm: 2, realmStageIndex: 1, name: 'Mirage Oasis', subtitle: 'Dune Scorpions & Tide Jellies', themeFloor: 9, mapLayout: 'oasis_isle', killGoal: 16, parTimeSec: 60, bonusGold: 75, hpScale: 1.15, dmgScale: 1.05 },
   { id: 20, realm: 2, realmStageIndex: 2, name: 'Sunbleached Basin', subtitle: 'Lunging scorpions ambush', themeFloor: 9, mapLayout: 'hex_sanctum', killGoal: 19, parTimeSec: 68, bonusGold: 90, hpScale: 1.32, dmgScale: 1.16 },
   { id: 21, realm: 2, realmStageIndex: 3, name: 'Sandstone Causeway', subtitle: 'Cinder Hounds dash fast', themeFloor: 9, mapLayout: 'spiral_bridge', killGoal: 21, parTimeSec: 75, bonusGold: 105, hpScale: 1.5, dmgScale: 1.26 },
@@ -877,14 +1025,45 @@ export const CAMPAIGN_STAGES: StageDef[] = [
   { id: 34, realm: 2, realmStageIndex: 16, name: 'Starfall Terrace', subtitle: 'Astral Weavers blink in', themeFloor: 14, mapLayout: 'twin_bridges', killGoal: 48, parTimeSec: 166, bonusGold: 500, hpScale: 6.75, dmgScale: 3.2 },
   { id: 35, realm: 2, realmStageIndex: 17, name: 'Celestial Causeway', subtitle: 'Radiant skyward gauntlet', themeFloor: 14, mapLayout: 'spiral_bridge', killGoal: 52, parTimeSec: 174, bonusGold: 560, hpScale: 7.5, dmgScale: 3.4 },
   { id: 36, realm: 2, realmStageIndex: 18, name: 'Leviathan Crown', subtitle: 'Supreme Primal Leviathan', themeFloor: 14, mapLayout: 'hex_sanctum', killGoal: 56, parTimeSec: 190, bonusGold: 720, hpScale: 8.4, dmgScale: 3.65 },
+
+  // REALM III: Orbital Rift — Space Realm (Stages 37-54)
+  { id: 37, realm: 3, realmStageIndex: 1, name: 'Airlock Alpha', subtitle: 'Unlocks Starweaver on Clear!', themeFloor: 15, mapLayout: 'star_deck', killGoal: 16, parTimeSec: 62, bonusGold: 110, hpScale: 1.3, dmgScale: 1.1 },
+  { id: 38, realm: 3, realmStageIndex: 2, name: 'Observation Deck', subtitle: 'Orbital Drones flank in rings', themeFloor: 15, mapLayout: 'void_bridge', killGoal: 19, parTimeSec: 70, bonusGold: 130, hpScale: 1.5, dmgScale: 1.2 },
+  { id: 39, realm: 3, realmStageIndex: 3, name: 'Gravity Hangar', subtitle: 'Plasma Cores split on death', themeFloor: 15, mapLayout: 'star_deck', killGoal: 22, parTimeSec: 78, bonusGold: 150, hpScale: 1.72, dmgScale: 1.32 },
+  { id: 40, realm: 3, realmStageIndex: 4, name: 'Starlight Conduit', subtitle: 'Rift Stalkers phase behind', themeFloor: 16, mapLayout: 'void_bridge', killGoal: 24, parTimeSec: 84, bonusGold: 175, hpScale: 1.98, dmgScale: 1.44 },
+  { id: 41, realm: 3, realmStageIndex: 5, name: 'Violet Reactor', subtitle: 'Dual gravity wells warp shots', themeFloor: 16, mapLayout: 'star_deck', killGoal: 26, parTimeSec: 92, bonusGold: 200, hpScale: 2.26, dmgScale: 1.56 },
+  { id: 42, realm: 3, realmStageIndex: 6, name: 'Ion Catwalk', subtitle: 'Solar Turrets sweep beams', themeFloor: 16, mapLayout: 'void_bridge', killGoal: 28, parTimeSec: 98, bonusGold: 225, hpScale: 2.58, dmgScale: 1.7 },
+  { id: 43, realm: 3, realmStageIndex: 7, name: 'Meteor Quarry', subtitle: 'Hull Breakers bounce off walls', themeFloor: 17, mapLayout: 'star_deck', killGoal: 30, parTimeSec: 106, bonusGold: 255, hpScale: 2.94, dmgScale: 1.84 },
+  { id: 44, realm: 3, realmStageIndex: 8, name: 'Crater Smelter', subtitle: 'Solar flares ignite the deck', themeFloor: 17, mapLayout: 'void_bridge', killGoal: 32, parTimeSec: 112, bonusGold: 290, hpScale: 3.35, dmgScale: 1.98 },
+  { id: 45, realm: 3, realmStageIndex: 9, name: 'Debris Belt 09', subtitle: 'High-momentum zero-G clash', themeFloor: 17, mapLayout: 'star_deck', killGoal: 34, parTimeSec: 118, bonusGold: 325, hpScale: 3.8, dmgScale: 2.12 },
+  { id: 46, realm: 3, realmStageIndex: 10, name: 'Nebula Sanctum', subtitle: 'Stalker & Plasma Core surge', themeFloor: 16, mapLayout: 'void_bridge', killGoal: 36, parTimeSec: 126, bonusGold: 360, hpScale: 4.3, dmgScale: 2.28 },
+  { id: 47, realm: 3, realmStageIndex: 11, name: 'Pulsar Array', subtitle: 'Synchronized drone crossfire', themeFloor: 15, mapLayout: 'star_deck', killGoal: 38, parTimeSec: 132, bonusGold: 400, hpScale: 4.85, dmgScale: 2.45 },
+  { id: 48, realm: 3, realmStageIndex: 12, name: 'Event Horizon Gate', subtitle: 'Hull Breakers guard the core', themeFloor: 18, mapLayout: 'void_bridge', killGoal: 40, parTimeSec: 140, bonusGold: 445, hpScale: 5.45, dmgScale: 2.64 },
+  { id: 49, realm: 3, realmStageIndex: 13, name: 'Solar Crown Dock', subtitle: 'Overheated flare corridors', themeFloor: 17, mapLayout: 'star_deck', killGoal: 42, parTimeSec: 148, bonusGold: 490, hpScale: 6.1, dmgScale: 2.84 },
+  { id: 50, realm: 3, realmStageIndex: 14, name: 'Singularity Bridge', subtitle: 'Dense Rift Stalker ambush', themeFloor: 18, mapLayout: 'void_bridge', killGoal: 44, parTimeSec: 154, bonusGold: 540, hpScale: 6.8, dmgScale: 3.04 },
+  { id: 51, realm: 3, realmStageIndex: 15, name: 'Corona Spire', subtitle: 'Triple turret star barrage', themeFloor: 18, mapLayout: 'star_deck', killGoal: 46, parTimeSec: 160, bonusGold: 600, hpScale: 7.55, dmgScale: 3.24 },
+  { id: 52, realm: 3, realmStageIndex: 16, name: 'Dark Matter Vault', subtitle: 'Splitting plasma swarm', themeFloor: 16, mapLayout: 'void_bridge', killGoal: 48, parTimeSec: 168, bonusGold: 660, hpScale: 8.35, dmgScale: 3.45 },
+  { id: 53, realm: 3, realmStageIndex: 17, name: 'Eclipse Threshold', subtitle: 'Royal cosmic vanguard', themeFloor: 18, mapLayout: 'star_deck', killGoal: 52, parTimeSec: 178, bonusGold: 740, hpScale: 9.2, dmgScale: 3.68 },
+  { id: 54, realm: 3, realmStageIndex: 18, name: 'Throne of the Eclipse', subtitle: 'Supreme Eclipse Sovereign', themeFloor: 18, mapLayout: 'void_bridge', killGoal: 56, parTimeSec: 195, bonusGold: 950, hpScale: 10.2, dmgScale: 3.95 },
 ];
 
 export function isStageUnlocked(meta: MetaProgression, stageId: number): boolean {
   const def = getStageDef(stageId);
+  if (def.realm === 3) {
+    return stageId <= Math.max(37, meta.realm3UnlockedStage || 37);
+  }
   if (def.realm === 2) {
     return stageId <= Math.max(19, meta.realm2UnlockedStage || 19);
   }
   return stageId <= Math.max(1, meta.unlockedStage || 1);
+}
+
+export function isHeroUnlocked(meta: MetaProgression, id: HeroClassId): boolean {
+  if (id !== 'starweaver') return true;
+  if (meta.unlockedHeroes?.includes('starweaver')) return true;
+  if ((meta.realm3UnlockedStage || 37) >= 38) return true;
+  if (getTotalStars(meta.stageStars) >= 18) return true;
+  return false;
 }
 
 export function getStageDef(id: number): StageDef {
@@ -947,6 +1126,8 @@ export function defaultMeta(): MetaProgression {
     selectedMap: 0,
     unlockedStage: 1,
     realm2UnlockedStage: 19,
+    realm3UnlockedStage: 37,
+    unlockedHeroes: ['vanguard', 'arcanist', 'ranger', 'shadowblade', 'paladin', 'pyromancer'],
     stageStars: {},
     touchMode: 'joystick',
     touchSize: 'compact',
@@ -968,6 +1149,7 @@ export function defaultMeta(): MetaProgression {
       shadowblade: 1,
       paladin: 1,
       pyromancer: 1,
+      starweaver: 1,
     },
     claimedAchievements: [],
     relicInventory: [],
@@ -990,6 +1172,7 @@ export function defaultMeta(): MetaProgression {
       shadowblade: 0,
       paladin: 0,
       pyromancer: 0,
+      starweaver: 0,
     },
     duelElo: 1000,
     duelWins: 0,
@@ -1059,6 +1242,10 @@ export function loadMeta(): MetaProgression {
       claimedWeeklyBounties: Array.isArray(parsed.claimedWeeklyBounties) ? parsed.claimedWeeklyBounties : [],
       classMasteryXp: { ...base.classMasteryXp, ...(parsed.classMasteryXp ?? {}) },
       realm2UnlockedStage: Math.max(19, Math.min(36, Math.floor(Number(parsed.realm2UnlockedStage) || 19))),
+      realm3UnlockedStage: Math.max(37, Math.min(54, Math.floor(Number(parsed.realm3UnlockedStage) || 37))),
+      unlockedHeroes: Array.isArray(parsed.unlockedHeroes)
+        ? Array.from(new Set([...base.unlockedHeroes, ...parsed.unlockedHeroes]))
+        : [...base.unlockedHeroes],
       duelElo: Math.max(800, Number(parsed.duelElo) || 1000),
       codexKills: parsed.codexKills && typeof parsed.codexKills === 'object' ? { ...parsed.codexKills } : {},
       codexClaimed: Array.isArray(parsed.codexClaimed) ? parsed.codexClaimed : [],
@@ -1387,31 +1574,39 @@ export function checkMilestoneSkinUnlocks(meta: MetaProgression): HeroSkinId[] {
 // ---------- Bestiary / Enemy Codex (#6) ----------
 
 export const CODEX_ENTRIES: import('./types').CodexEntryDef[] = [
-  // Set I: Ember Citadel (10)
+  // Realm I: Ember Citadel (10)
   { kind: 'slime', name: 'Cinder Slime', realm: 1, role: 'Swarm', biome: 'Outer Courtyard', accent: '#34d399', weakness: 'Burn / Wide Cleave', lore: 'Gelatinous scavenger oozing from damp courtyard drains.', goal1: 15, reward1: 40, goal2: 60, reward2: 110 },
   { kind: 'skeleton', name: 'Crypt Soldier', realm: 1, role: 'Swarm', biome: 'Outer Courtyard', accent: '#cbd5e1', weakness: 'Knockback / Frost', lore: 'Reanimated watchman marching tirelessly along the stone walls.', goal1: 15, reward1: 45, goal2: 60, reward2: 120 },
   { kind: 'bat', name: 'Belfry Bat', realm: 1, role: 'Swarm', biome: 'Storm Belfry', accent: '#a78bfa', weakness: 'Lightning / Bow', lore: 'Swift shriekers that swoop in packs from shadowed rafters.', goal1: 15, reward1: 45, goal2: 60, reward2: 120 },
   { kind: 'imp', name: 'Ash Imp', realm: 1, role: 'Ranged', biome: 'Ashen Catacombs', accent: '#fb7185', weakness: 'Dash Close / Crit', lore: 'Cackling fire-slinger hurling glowing cinder orbs from afar.', goal1: 10, reward1: 55, goal2: 40, reward2: 140 },
-  { kind: 'knight', name: 'Iron Vanguard', realm: 1, role: 'Bruiser', biome: 'Gilded Sanctum', accent: '#94a3b8', weakness: 'Magic / Shatter', lore: 'Armored sentinel built to absorb heavy frontal strikes.', goal1: 10, reward1: 60, goal2: 40, reward2: 155 },
+  { kind: 'knight', name: 'Iron Vanguard', realm: 1, role: 'Bruiser', biome: 'Gilded Sanctum', accent: '#94a3b8', weakness: 'Magic / Shatter', lore: 'Shield-wall sentinel guarding ranged allies in Realm I.', goal1: 10, reward1: 60, goal2: 40, reward2: 155 },
   { kind: 'wraith', name: 'Frost Wraith', realm: 1, role: 'Assassin', biome: 'Frostbound Vault', accent: '#38bdf8', weakness: 'Burn / High DPS', lore: 'Lunging phantom that freezes the air before blinking forward.', goal1: 8, reward1: 65, goal2: 30, reward2: 165 },
-  { kind: 'golem', name: 'Obsidian Golem', realm: 1, role: 'Bruiser', biome: 'Crimson Foundry', accent: '#fb923c', weakness: 'Kite & Frost', lore: 'Molten stone colossus whose ground slam rattles the floor.', goal1: 6, reward1: 75, goal2: 24, reward2: 185 },
-  { kind: 'necro', name: 'Void Cultist', realm: 1, role: 'Ranged', biome: 'Void Citadel', accent: '#c084fc', weakness: 'Focus Fire / Dash', lore: 'Chants forbidden runes to fire triple-spread void bolts.', goal1: 8, reward1: 70, goal2: 30, reward2: 175 },
+  { kind: 'golem', name: 'Obsidian Golem', realm: 1, role: 'Bruiser', biome: 'Crimson Foundry', accent: '#fb923c', weakness: 'Wall-Slam / Frost', lore: 'Molten stone colossus whose ground slam rattles the floor.', goal1: 6, reward1: 75, goal2: 24, reward2: 185 },
+  { kind: 'necro', name: 'Void Cultist', realm: 1, role: 'Ranged', biome: 'Void Citadel', accent: '#c084fc', weakness: 'Focus Fire / Dash', lore: 'Chants forbidden runes behind a wall of Iron Vanguards.', goal1: 8, reward1: 70, goal2: 30, reward2: 175 },
   { kind: 'bomber', name: 'Blight Scarab', realm: 1, role: 'Assassin', biome: 'Ashen Catacombs', accent: '#f97316', weakness: 'Ranged Pop', lore: 'Scurries recklessly before detonating in a scorching blast.', goal1: 8, reward1: 65, goal2: 30, reward2: 165 },
-  { kind: 'warden', name: 'Citadel Warden', realm: 1, role: 'Boss', biome: 'Ember Citadel', accent: '#f43f5e', weakness: 'Phase 2 Dodge Rings', lore: 'Crowned tyrant of Set I. Enrages at half HP with radial volleys.', goal1: 1, reward1: 120, goal2: 5, reward2: 320 },
+  { kind: 'warden', name: 'Citadel Warden', realm: 1, role: 'Boss', biome: 'Ember Citadel', accent: '#f43f5e', weakness: 'Phase 2 Dodge Rings', lore: 'Crowned tyrant of Realm I. Enrages at half HP with radial volleys.', goal1: 1, reward1: 120, goal2: 5, reward2: 320 },
 
-  // Set II: Shattered Wilds (9)
-  { kind: 'scorpion', name: 'Dune Scorpion', realm: 2, role: 'Assassin', biome: 'Sunscorched Dunes', accent: '#fbbf24', weakness: 'Frost / Knockback', lore: 'Coils beneath desert sand before striking with venom.', goal1: 12, reward1: 55, goal2: 45, reward2: 145 },
+  // Realm II: Shattered Wilds (9)
+  { kind: 'scorpion', name: 'Dune Scorpion', realm: 2, role: 'Assassin', biome: 'Sunscorched Dunes', accent: '#fbbf24', weakness: 'Frost / Knockback', lore: 'Flanks in packs before striking sharply with desert venom.', goal1: 12, reward1: 55, goal2: 45, reward2: 145 },
   { kind: 'jelly', name: 'Tide Jelly', realm: 2, role: 'Ranged', biome: 'Sunken Coral Reef', accent: '#22d3ee', weakness: 'Lightning Conduct', lore: 'Bioluminescent drifter pulsing electric seafoam bolts.', goal1: 10, reward1: 60, goal2: 40, reward2: 155 },
   { kind: 'treant', name: 'Thorn Treant', realm: 2, role: 'Bruiser', biome: 'Verdant Canopy', accent: '#4ade80', weakness: 'Burn / Toxic Flare', lore: 'Ancient guardian smashing roots across the forest floor.', goal1: 6, reward1: 80, goal2: 24, reward2: 190 },
-  { kind: 'sporemage', name: 'Spore Mystic', realm: 2, role: 'Ranged', biome: 'Fungal Grotto', accent: '#e879f9', weakness: 'Burn / Dash In', lore: 'Weaves toxic spore orbs that blossom into glowing bursts.', goal1: 8, reward1: 75, goal2: 30, reward2: 180 },
-  { kind: 'magma_hound', name: 'Magma Hound', realm: 2, role: 'Assassin', biome: 'Obsidian Caldera', accent: '#f97316', weakness: 'Thermal Shatter', lore: 'Blazing beast leaving fiery pawprints during high-speed lunges.', goal1: 10, reward1: 70, goal2: 35, reward2: 175 },
+  { kind: 'sporemage', name: 'Spore Mystic', realm: 2, role: 'Ranged', biome: 'Fungal Grotto', accent: '#e879f9', weakness: 'Burst Focus', lore: 'Heals nearby wilds beasts while lobbing toxic spore orbs.', goal1: 8, reward1: 75, goal2: 30, reward2: 180 },
+  { kind: 'magma_hound', name: 'Magma Hound', realm: 2, role: 'Assassin', biome: 'Obsidian Caldera', accent: '#f97316', weakness: 'Thermal Shatter', lore: 'Blazing pack-runner flanking swiftly around your sides.', goal1: 10, reward1: 70, goal2: 35, reward2: 175 },
   { kind: 'frost_wisp', name: 'Astral Wisp', realm: 2, role: 'Ranged', biome: 'Astral Skybridge', accent: '#7dd3fc', weakness: 'Thermal Shatter', lore: 'Crystalline lantern spirit firing chilled starlight shards.', goal1: 10, reward1: 65, goal2: 35, reward2: 165 },
   { kind: 'beetle_tank', name: 'Carapace Titan', realm: 2, role: 'Bruiser', biome: 'Sunscorched Dunes', accent: '#2dd4bf', weakness: 'Side-step Charge', lore: 'Armored scarab hulk that charges down entire corridors.', goal1: 6, reward1: 85, goal2: 24, reward2: 205 },
   { kind: 'seraph', name: 'Solar Seraph', realm: 2, role: 'Ranged', biome: 'Astral Skybridge', accent: '#fde047', weakness: 'Shock / Burst', lore: 'Radiant winged sentinel raining golden spears from above.', goal1: 8, reward1: 80, goal2: 28, reward2: 195 },
-  { kind: 'dreadlord', name: 'Primal Leviathan', realm: 2, role: 'Boss', biome: 'Shattered Wilds', accent: '#2dd4bf', weakness: 'Phase 2 Sidestep', lore: 'Sovereign apex titan wielding tidal shockwaves and dual tridents.', goal1: 1, reward1: 160, goal2: 5, reward2: 400 },
+  { kind: 'dreadlord', name: 'Primal Leviathan', realm: 2, role: 'Boss', biome: 'Shattered Wilds', accent: '#2dd4bf', weakness: 'Phase 2 Sidestep', lore: 'Sovereign apex titan of Realm II wielding tidal shockwaves.', goal1: 1, reward1: 160, goal2: 5, reward2: 400 },
+
+  // Realm III: Orbital Rift — Space (6)
+  { kind: 'drone', name: 'Orbital Drone', realm: 3, role: 'Ranged', biome: 'Docking Bay Alpha', accent: '#38bdf8', weakness: 'Bowling Collisions', lore: 'Sleek sentry drone that orbits your ship firing cross-lasers.', goal1: 12, reward1: 65, goal2: 45, reward2: 165 },
+  { kind: 'rift_stalker', name: 'Rift Stalker', realm: 3, role: 'Assassin', biome: 'Nebula Reactor', accent: '#e879f9', weakness: 'AoE / Freeze', lore: 'Phase-blinks directly behind your drift vector with void blades.', goal1: 8, reward1: 80, goal2: 30, reward2: 200 },
+  { kind: 'hull_breaker', name: 'Hull Breaker', realm: 3, role: 'Bruiser', biome: 'Asteroid Foundry', accent: '#fb923c', weakness: 'Gravity Well / Dodge', lore: 'Thruster mech that boost-charges and ricochets off bulkheads.', goal1: 6, reward1: 95, goal2: 24, reward2: 230 },
+  { kind: 'plasma_core', name: 'Plasma Core', realm: 3, role: 'Swarm', biome: 'Nebula Reactor', accent: '#67e8f9', weakness: 'Shock Conduct', lore: 'Unstable orb that splits into two orbiting drones on death!', goal1: 10, reward1: 75, goal2: 36, reward2: 190 },
+  { kind: 'solar_turret', name: 'Solar Turret', realm: 3, role: 'Ranged', biome: 'Asteroid Foundry', accent: '#fde047', weakness: 'Rush Close', lore: 'Floating beacon firing synchronized solar tri-beams.', goal1: 8, reward1: 85, goal2: 28, reward2: 215 },
+  { kind: 'star_eater', name: 'Eclipse Sovereign', realm: 3, role: 'Boss', biome: 'Eclipse Citadel', accent: '#e879f9', weakness: 'Dodge Gravity Rings', lore: 'Apex singularity titan of Realm III. Bends space around it.', goal1: 1, reward1: 220, goal2: 5, reward2: 520 },
 
   // Special Event (1)
-  { kind: 'loot_goblin', name: 'Treasure Goblin', realm: 'event', role: 'Event', biome: 'All Biomes', accent: '#fde047', weakness: 'Slow / Dash Chase', lore: 'Greedy runner dropping gold coins—catch it before it escapes!', goal1: 1, reward1: 100, goal2: 5, reward2: 280 },
+  { kind: 'loot_goblin', name: 'Treasure Goblin', realm: 'event', role: 'Event', biome: 'All Realms', accent: '#fde047', weakness: 'Slow / Dash Chase', lore: 'Greedy runner dropping gold coins—catch it before it escapes!', goal1: 1, reward1: 100, goal2: 5, reward2: 280 },
 ];
 
 export function countClaimableCodexRewards(meta: MetaProgression): number {

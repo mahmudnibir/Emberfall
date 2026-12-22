@@ -114,6 +114,9 @@ function buildMetaSyncSig(m: MetaProgression): string {
     m.unlockedSkins,
     m.difficulty,
     m.unlockedStage,
+    m.realm2UnlockedStage,
+    m.realm3UnlockedStage,
+    m.unlockedHeroes,
     m.stageStars,
     m.campRanks,
     m.claimedAchievements,
@@ -237,6 +240,7 @@ export default function App() {
         setMeta({
           ...m,
           unlockedSkins: [...m.unlockedSkins],
+          unlockedHeroes: [...(m.unlockedHeroes ?? ['vanguard', 'arcanist', 'ranger', 'shadowblade', 'paladin', 'pyromancer'])],
           mutators: { ...m.mutators },
           campRanks: { ...m.campRanks },
           classBestFloor: { ...m.classBestFloor },
@@ -262,6 +266,7 @@ export default function App() {
     setMeta({
       ...initialMeta,
       unlockedSkins: [...initialMeta.unlockedSkins],
+      unlockedHeroes: [...(initialMeta.unlockedHeroes ?? ['vanguard', 'arcanist', 'ranger', 'shadowblade', 'paladin', 'pyromancer'])],
       mutators: { ...initialMeta.mutators },
       campRanks: { ...initialMeta.campRanks },
       classBestFloor: { ...initialMeta.classBestFloor },
@@ -566,6 +571,7 @@ export default function App() {
   };
 
   const handleSelectClass = (id: HeroClassId) => engineRef.current?.setHeroClass(id);
+  const handleUnlockHero = (id: HeroClassId) => engineRef.current?.buyOrUnlockHero(id);
   const handleSelectSkin = (id: HeroSkinId) => engineRef.current?.setHeroSkin(id);
   const handleBuySkin = (id: HeroSkinId) => engineRef.current?.buyHeroSkin(id);
   const handleSelectDifficulty = (id: DifficultyId) => engineRef.current?.setDifficulty(id);
@@ -776,7 +782,7 @@ export default function App() {
             {/* Center: Stage / Floor / Multiplayer Info */}
             <div className="flex flex-col items-center gap-0.5 sm:gap-1 bg-[#0e131e]/86 border border-[#2b3449] px-2.5 sm:px-4 py-1.5 sm:py-2 min-w-[130px] sm:min-w-[230px]">
               <div className="flex items-center gap-1.5 text-[10px] sm:text-xs font-pixel whitespace-nowrap">
-                <span className={hud.gameMode === 'duel_1v1' ? 'text-[#f43f5e]' : hud.gameMode === 'daily' ? 'text-[#c084fc]' : hud.gameMode === 'campaign' && hud.stageNumber > 18 ? 'text-[#2dd4bf]' : 'text-[#fbbf24]'}>
+                <span className={hud.gameMode === 'duel_1v1' ? 'text-[#f43f5e]' : hud.gameMode === 'daily' ? 'text-[#c084fc]' : hud.gameMode === 'campaign' && hud.stageNumber > 36 ? 'text-[#67e8f9]' : hud.gameMode === 'campaign' && hud.stageNumber > 18 ? 'text-[#2dd4bf]' : 'text-[#fbbf24]'}>
                   {hud.gameMode === 'duel_1v1'
                     ? `1v1 Duel · ${formatTime(Math.max(0, 180 - hud.timeSeconds))}`
                     : hud.gameMode === 'coop'
@@ -784,7 +790,7 @@ export default function App() {
                     : hud.gameMode === 'daily'
                     ? `Daily Trial · F${hud.floor}`
                     : hud.gameMode === 'campaign'
-                    ? hud.stageNumber > 18 ? `Wilds ${hud.stageNumber - 18}` : `Stage ${hud.stageNumber}`
+                    ? hud.stageNumber > 36 ? `Orbital ${hud.stageNumber - 36}` : hud.stageNumber > 18 ? `Wilds ${hud.stageNumber - 18}` : `Stage ${hud.stageNumber}`
                     : `Floor ${hud.floor}`}
                 </span>
                 {hud.gameMode !== 'duel_1v1' && (
@@ -931,9 +937,9 @@ export default function App() {
           className="pointer-events-none fixed inset-x-0 top-20 sm:top-24 z-10 flex flex-col items-center justify-center transition-opacity duration-300"
           style={{ opacity: hud.floorBanner.alpha }}
         >
-          <div className={`font-pixel text-lg sm:text-3xl drop-shadow-[0_3px_0_#090b10] ${hud.gameMode === 'campaign' && hud.floorBanner.floor > 18 ? 'text-[#2dd4bf]' : 'text-[#fbbf24]'}`}>
+          <div className={`font-pixel text-lg sm:text-3xl drop-shadow-[0_3px_0_#090b10] ${hud.gameMode === 'campaign' && hud.floorBanner.floor > 36 ? 'text-[#67e8f9]' : hud.gameMode === 'campaign' && hud.floorBanner.floor > 18 ? 'text-[#2dd4bf]' : 'text-[#fbbf24]'}`}>
             {hud.gameMode === 'campaign'
-              ? hud.floorBanner.floor > 18 ? `Wilds ${hud.floorBanner.floor - 18}` : `Stage ${hud.floorBanner.floor}`
+              ? hud.floorBanner.floor > 36 ? `Orbital ${hud.floorBanner.floor - 36}` : hud.floorBanner.floor > 18 ? `Wilds ${hud.floorBanner.floor - 18}` : `Stage ${hud.floorBanner.floor}`
               : `Floor ${hud.floorBanner.floor}`}
           </div>
           <div className="text-xs sm:text-sm font-semibold text-[#e2e8f0] drop-shadow-[0_2px_0_#090b10]">
@@ -1200,6 +1206,7 @@ export default function App() {
           onToggleReady={handleToggleReady}
           onStartMpMatch={handleStartMpMatch}
           onSelectClass={handleSelectClass}
+          onUnlockHero={handleUnlockHero}
           onSelectSkin={handleSelectSkin}
           onBuySkin={handleBuySkin}
           onSelectDifficulty={handleSelectDifficulty}
