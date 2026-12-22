@@ -64,6 +64,7 @@ import {
   DashEmblem,
   FrostWrathEmblem,
   HeroSkillEmblem,
+  JetpackEmblem,
   MobileControls,
 } from './components/MobileControls';
 import { PixelCoin, PixelSkull } from './components/PixelIcons';
@@ -951,8 +952,20 @@ export default function App() {
 
           {/* Zero-G Space Flight Controls Hint */}
           {hud.inSpaceRealm && hud.state === 'PLAYING' && (
-            <div className="mx-auto bg-[#081226]/86 border border-[#67e8f9]/60 px-3 py-0.5 text-[10px] font-pixel text-[#a5f3fc] whitespace-nowrap">
-              {hud.braking ? 'RETRO-BRAKE ENGAGED' : 'ZERO-G · WASD THRUST · SHIFT WARP · SPACE BRAKE'}
+            <div className={`mx-auto border px-3 py-0.5 text-[10px] font-pixel whitespace-nowrap ${
+              hud.jetpackOverheated
+                ? 'bg-[#3b0f1b]/90 border-[#f43f5e] text-[#fecdd3]'
+                : hud.jetpackActive
+                ? 'bg-[#361c0a]/90 border-[#fb923c] text-[#fed7aa]'
+                : 'bg-[#081226]/86 border-[#67e8f9]/60 text-[#a5f3fc]'
+            }`}>
+              {hud.braking
+                ? 'RETRO-BRAKE ENGAGED'
+                : hud.jetpackOverheated
+                ? 'JETPACK OVERHEATED · RECHARGING'
+                : hud.jetpackActive
+                ? 'JETPACK THRUSTING'
+                : 'ZERO-G · WASD FLY · HOLD SHIFT JETPACK · SPACE BRAKE'}
             </div>
           )}
 
@@ -1064,14 +1077,17 @@ export default function App() {
             [
               {
                 slot: 'dash' as const,
-                label: hud.inSpaceRealm ? 'Warp' : 'Dash',
-                keyCap: hud.inSpaceRealm ? 'Shift' : 'Space',
+                label: hud.dashSkillName,
+                keyCap: hud.inSpaceRealm ? 'Hold Shift' : 'Space',
                 boostKey: '1',
                 ratio: hud.dashReadyRatio,
-                activeCls: 'bg-gradient-to-b from-[#2563eb] to-[#1e3a8a] border-[#93c5fd] border-b-[#0f172a] text-[#eff6ff]',
-                fillCls: 'bg-[#60a5fa]/30',
-                icon: <DashEmblem className="relative h-4 w-4 shrink-0" />,
+                activeCls: hud.inSpaceRealm
+                  ? 'bg-gradient-to-b from-[#ea580c] to-[#7c2d12] border-[#fdba74] border-b-[#431407] text-[#ffedd5]'
+                  : 'bg-gradient-to-b from-[#2563eb] to-[#1e3a8a] border-[#93c5fd] border-b-[#0f172a] text-[#eff6ff]',
+                fillCls: hud.inSpaceRealm ? (hud.jetpackOverheated ? 'bg-[#f43f5e]/45' : 'bg-[#fb923c]/35') : 'bg-[#60a5fa]/30',
+                icon: hud.inSpaceRealm ? <JetpackEmblem className="relative h-4 w-4 shrink-0" /> : <DashEmblem className="relative h-4 w-4 shrink-0" />,
                 onCast: () => engineRef.current?.triggerDash(),
+                holdable: hud.inSpaceRealm,
               },
               {
                 slot: 'skill1' as const,
@@ -1137,9 +1153,17 @@ export default function App() {
                 )}
                 <button
                   type="button"
-                  onClick={sk.onCast}
+                  onClick={'holdable' in sk && sk.holdable ? undefined : sk.onCast}
+                  onPointerDown={'holdable' in sk && sk.holdable ? () => engineRef.current?.setJetpackHeld(true) : undefined}
+                  onPointerUp={'holdable' in sk && sk.holdable ? () => engineRef.current?.setJetpackHeld(false) : undefined}
+                  onPointerLeave={'holdable' in sk && sk.holdable ? () => engineRef.current?.setJetpackHeld(false) : undefined}
+                  onPointerCancel={'holdable' in sk && sk.holdable ? () => engineRef.current?.setJetpackHeld(false) : undefined}
                   className={`pointer-events-auto relative overflow-hidden flex flex-col gap-1 px-2.5 py-1.5 rounded-md border-2 border-b-4 active:border-b-2 active:translate-y-[2px] text-xs cursor-pointer transition-all ${
-                    sk.ratio >= 0.999 ? sk.activeCls : 'bg-[#171d2c] border-[#334155] border-b-[#0b0f18] text-[#94a3b8]'
+                    ('holdable' in sk && sk.holdable ? !hud.jetpackOverheated && sk.ratio > 0.05 : sk.ratio >= 0.999)
+                      ? sk.activeCls
+                      : 'holdable' in sk && sk.holdable && hud.jetpackOverheated
+                      ? 'bg-[#3b0f1b] border-[#f43f5e] border-b-[#1f070e] text-[#fecdd3]'
+                      : 'bg-[#171d2c] border-[#334155] border-b-[#0b0f18] text-[#94a3b8]'
                   }`}
                 >
                   <div
@@ -1194,17 +1218,31 @@ export default function App() {
         <MobileControls
           mode={hud.touchMode}
           size={hud.touchSize}
+          inSpaceRealm={hud.inSpaceRealm}
+          jetpackActive={hud.jetpackActive}
+          jetpackOverheated={hud.jetpackOverheated}
           dashReadyRatio={hud.dashReadyRatio}
+          dashLabel={hud.dashShortLabel}
+          dashFullName={hud.dashSkillName}
           skillReadyRatio={hud.skillReadyRatio}
+          skillLabel={hud.skillShortLabel}
+          skillFullName={hud.skillName}
           skill2ReadyRatio={hud.skill2ReadyRatio}
+          skill2Label={hud.skill2ShortLabel}
+          skill2FullName={hud.skill2Name}
           skill3ReadyRatio={hud.skill3ReadyRatio}
+          skill3Label={hud.skill3ShortLabel}
+          skill3FullName={hud.skill3Name}
           skill4ReadyRatio={hud.skill4ReadyRatio}
+          skill4Label={hud.skill4ShortLabel}
+          skill4FullName={hud.skill4Name}
           skillPoints={hud.skillPoints}
           skillRanks={hud.skillRanks}
           skillMaxRank={hud.skillMaxRank}
           onMoveVector={(x, y) => engineRef.current?.setJoystick(x, y)}
           onAttack={() => engineRef.current?.triggerAttack()}
           onDash={() => engineRef.current?.triggerDash()}
+          onJetpackHold={(held) => engineRef.current?.setJetpackHeld(held)}
           onSkill={() => engineRef.current?.triggerSkill()}
           onSkill2={() => engineRef.current?.triggerSkill2()}
           onSkill3={() => engineRef.current?.triggerSkill3()}

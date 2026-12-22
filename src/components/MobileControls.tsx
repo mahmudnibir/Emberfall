@@ -43,6 +43,21 @@ export function DashEmblem({ className = 'w-6 h-6' }: { className?: string }) {
   );
 }
 
+export function JetpackEmblem({ className = 'w-6 h-6' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+      <rect x="7" y="5" width="7.5" height="15" rx="3.2" fill="#e2e8f0" stroke="#431407" strokeWidth="1.5" />
+      <rect x="17.5" y="5" width="7.5" height="15" rx="3.2" fill="#e2e8f0" stroke="#431407" strokeWidth="1.5" />
+      <rect x="13" y="8.5" width="6" height="5" fill="#94a3b8" stroke="#431407" strokeWidth="1.2" />
+      <circle cx="16" cy="11" r="1.4" fill="#67e8f9" />
+      <path d="M8.5 20L10.75 28L13 20H8.5Z" fill="#fb923c" />
+      <path d="M19 20L21.25 28L23.5 20H19Z" fill="#fb923c" />
+      <path d="M9.6 20L10.75 24.8L11.9 20H9.6Z" fill="#fef08a" />
+      <path d="M20.1 20L21.25 24.8L22.4 20H20.1Z" fill="#fef08a" />
+    </svg>
+  );
+}
+
 export function HeroSkillEmblem({ className = 'w-6 h-6' }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
@@ -135,6 +150,10 @@ interface DeepGameButtonProps {
   readyGlow?: string;
   ariaLabel: string;
   onTrigger: () => void;
+  onPressStart?: () => void;
+  onPressEnd?: () => void;
+  isFuelMode?: boolean;
+  isOverheated?: boolean;
   icon: React.ReactNode;
   isPrimary?: boolean;
   rank?: number;
@@ -157,6 +176,10 @@ function DeepGameButton({
   readyGlow,
   ariaLabel,
   onTrigger,
+  onPressStart,
+  onPressEnd,
+  isFuelMode = false,
+  isOverheated = false,
   icon,
   isPrimary = false,
   rank,
@@ -164,7 +187,7 @@ function DeepGameButton({
   canUpgrade = false,
   onUpgrade,
 }: DeepGameButtonProps) {
-  const ready = ratio >= 0.999;
+  const ready = isFuelMode ? !isOverheated && ratio > 0.05 : ratio >= 0.999;
 
   return (
     <div
@@ -181,14 +204,26 @@ function DeepGameButton({
         type="button"
         onPointerDown={(e) => {
           e.preventDefault();
-          onTrigger();
+          if (onPressStart) onPressStart();
+          else onTrigger();
+        }}
+        onPointerUp={() => {
+          if (onPressEnd) onPressEnd();
+        }}
+        onPointerLeave={() => {
+          if (onPressEnd) onPressEnd();
+        }}
+        onPointerCancel={() => {
+          if (onPressEnd) onPressEnd();
         }}
         aria-label={ariaLabel}
         style={{
           background: ready
             ? `linear-gradient(180deg, ${topBg} 0%, ${bottomBg} 100%)`
+            : isOverheated
+            ? 'linear-gradient(180deg, #7f1d1d 0%, #310a0a 100%)'
             : 'linear-gradient(180deg, #1b2232 0%, #0f1420 100%)',
-          borderColor: ready ? ringColor : '#334155',
+          borderColor: ready ? ringColor : isOverheated ? '#f43f5e' : '#334155',
           borderBottomColor: ready ? lipColor : '#090d16',
         }}
         className={`${sizeClass} relative overflow-hidden rounded-full border-2 ${
@@ -205,14 +240,14 @@ function DeepGameButton({
           }}
         />
 
-        {/* Cooldown rising fill overlay */}
-        {!ready && (
+        {/* Cooldown / Fuel rising fill overlay */}
+        {(!ready || (isFuelMode && ratio < 0.999)) && (
           <span
             className="pointer-events-none absolute inset-x-0 bottom-0 transition-[height] duration-75"
             style={{
               height: `${Math.max(0, Math.min(100, Math.round(ratio * 100)))}%`,
-              background: `${accentHex}55`,
-              borderTop: `2px solid ${accentHex}cc`,
+              background: isOverheated ? 'rgba(244,63,94,0.35)' : `${accentHex}55`,
+              borderTop: `2px solid ${isOverheated ? '#fda4af' : `${accentHex}cc`}`,
             }}
           />
         )}
@@ -276,17 +311,31 @@ function DeepGameButton({
 interface MobileControlsProps {
   mode: TouchControlMode;
   size: TouchControlSize;
+  inSpaceRealm: boolean;
+  jetpackActive: boolean;
+  jetpackOverheated: boolean;
   dashReadyRatio: number;
+  dashLabel: string;
+  dashFullName: string;
   skillReadyRatio: number;
+  skillLabel: string;
+  skillFullName: string;
   skill2ReadyRatio: number;
+  skill2Label: string;
+  skill2FullName: string;
   skill3ReadyRatio: number;
+  skill3Label: string;
+  skill3FullName: string;
   skill4ReadyRatio: number;
+  skill4Label: string;
+  skill4FullName: string;
   skillPoints: number;
   skillRanks: SkillRanks;
   skillMaxRank: number;
   onMoveVector: (x: number, y: number) => void;
   onAttack: () => void;
   onDash: () => void;
+  onJetpackHold: (held: boolean) => void;
   onSkill: () => void;
   onSkill2: () => void;
   onSkill3: () => void;
@@ -297,17 +346,31 @@ interface MobileControlsProps {
 export function MobileControls({
   mode,
   size,
+  inSpaceRealm,
+  jetpackActive,
+  jetpackOverheated,
   dashReadyRatio,
+  dashLabel,
+  dashFullName,
   skillReadyRatio,
+  skillLabel,
+  skillFullName,
   skill2ReadyRatio,
+  skill2Label,
+  skill2FullName,
   skill3ReadyRatio,
+  skill3Label,
+  skill3FullName,
   skill4ReadyRatio,
+  skill4Label,
+  skill4FullName,
   skillPoints,
   skillRanks,
   skillMaxRank,
   onMoveVector,
   onAttack,
   onDash,
+  onJetpackHold,
   onSkill,
   onSkill2,
   onSkill3,
@@ -477,10 +540,10 @@ export function MobileControls({
 
       {/* Right Thumb Deep Beveled RPG Skill Cluster */}
       <div className="fixed safe-area-bottom-right z-20 flex flex-col items-end gap-2.5 select-none touch-none">
-        {/* Upper Skill Arc: Arc Nova (Q), Aegis Pulse (F), & Frost Wrath (C) */}
+        {/* Upper Skill Arc: Hero-unique Q, F, & C skills */}
         <div className="flex items-end gap-2 pr-0.5">
           <DeepGameButton
-            label="NOVA"
+            label={skill2Label}
             keyBadge="Q"
             ratio={skill2ReadyRatio}
             sizeClass={skillSize}
@@ -491,7 +554,7 @@ export function MobileControls({
             ringColor="#7dd3fc"
             textColor="#e0f2fe"
             readyGlow="rgba(56,189,248,0.45)"
-            ariaLabel="Arc Nova chain lightning skill"
+            ariaLabel={`${skill2FullName} skill`}
             onTrigger={onSkill2}
             icon={<ArcNovaEmblem className={iconCls} />}
             rank={skillRanks.skill2}
@@ -501,7 +564,7 @@ export function MobileControls({
           />
 
           <DeepGameButton
-            label="AEGIS"
+            label={skill3Label}
             keyBadge="F"
             ratio={skill3ReadyRatio}
             sizeClass={skillSize}
@@ -512,7 +575,7 @@ export function MobileControls({
             ringColor="#6ee7b7"
             textColor="#d1fae5"
             readyGlow="rgba(52,211,153,0.45)"
-            ariaLabel="Aegis Pulse healing ward skill"
+            ariaLabel={`${skill3FullName} skill`}
             onTrigger={onSkill3}
             icon={<AegisEmblem className={iconCls} />}
             rank={skillRanks.skill3}
@@ -522,7 +585,7 @@ export function MobileControls({
           />
 
           <DeepGameButton
-            label="WRATH"
+            label={skill4Label}
             keyBadge="C"
             ratio={skill4ReadyRatio}
             sizeClass={skillSize}
@@ -533,7 +596,7 @@ export function MobileControls({
             ringColor="#a5f3fc"
             textColor="#ecfeff"
             readyGlow="rgba(103,232,249,0.48)"
-            ariaLabel="Frost Wrath freeze blast skill"
+            ariaLabel={`${skill4FullName} skill`}
             onTrigger={onSkill4}
             icon={<FrostWrathEmblem className={iconCls} />}
             rank={skillRanks.skill4}
@@ -543,22 +606,27 @@ export function MobileControls({
           />
         </div>
 
-        {/* Lower Primary Arc: DASH, Hero Skill (E), & Anchor ATK */}
+        {/* Lower Primary Arc: Jetpack / Hero Mobility, Signature Skill (E), & Anchor ATK */}
         <div className="flex items-end gap-2">
           <DeepGameButton
-            label="DASH"
+            label={dashLabel}
+            keyBadge={inSpaceRealm ? 'HOLD' : undefined}
             ratio={dashReadyRatio}
             sizeClass={skillSize}
-            accentHex="#60a5fa"
-            topBg="#2563eb"
-            bottomBg="#1e3a8a"
-            lipColor="#0f172a"
-            ringColor="#93c5fd"
-            textColor="#dbeafe"
-            readyGlow="rgba(96,165,250,0.4)"
-            ariaLabel="Dash dodge"
+            accentHex={inSpaceRealm ? '#fb923c' : '#60a5fa'}
+            topBg={inSpaceRealm ? (jetpackActive ? '#f97316' : '#ea580c') : '#2563eb'}
+            bottomBg={inSpaceRealm ? '#7c2d12' : '#1e3a8a'}
+            lipColor={inSpaceRealm ? '#431407' : '#0f172a'}
+            ringColor={inSpaceRealm ? '#fdba74' : '#93c5fd'}
+            textColor={inSpaceRealm ? '#ffedd5' : '#dbeafe'}
+            readyGlow={inSpaceRealm ? 'rgba(251,146,60,0.52)' : 'rgba(96,165,250,0.4)'}
+            ariaLabel={inSpaceRealm ? 'Hold to fire Jetpack thrusters' : `${dashFullName} dodge`}
             onTrigger={onDash}
-            icon={<DashEmblem className={iconCls} />}
+            onPressStart={inSpaceRealm ? () => onJetpackHold(true) : undefined}
+            onPressEnd={inSpaceRealm ? () => onJetpackHold(false) : undefined}
+            isFuelMode={inSpaceRealm}
+            isOverheated={inSpaceRealm && jetpackOverheated}
+            icon={inSpaceRealm ? <JetpackEmblem className={iconCls} /> : <DashEmblem className={iconCls} />}
             rank={skillRanks.dash}
             maxRank={skillMaxRank}
             canUpgrade={skillPoints > 0 && skillRanks.dash < skillMaxRank}
@@ -566,7 +634,7 @@ export function MobileControls({
           />
 
           <DeepGameButton
-            label="SKILL"
+            label={skillLabel}
             keyBadge="E"
             ratio={skillReadyRatio}
             sizeClass={skillSize}
@@ -577,7 +645,7 @@ export function MobileControls({
             ringColor="#fde047"
             textColor="#fef3c7"
             readyGlow="rgba(251,191,36,0.52)"
-            ariaLabel="Hero signature skill"
+            ariaLabel={`${skillFullName} signature skill`}
             onTrigger={onSkill}
             icon={<HeroSkillEmblem className={iconCls} />}
             rank={skillRanks.skill1}

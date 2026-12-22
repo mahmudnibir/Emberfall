@@ -200,14 +200,21 @@ export interface HeroClassDef {
   role: string;
   accent: string;
   weaponName: string;
+  dashSkillName: string;
+  dashSkillDesc: string;
+  dashShortLabel: string;
   skillName: string;
   skillDesc: string;
+  skillShortLabel: string;
   skill2Name: string;
   skill2Desc: string;
+  skill2ShortLabel: string;
   skill3Name: string;
   skill3Desc: string;
+  skill3ShortLabel: string;
   skill4Name: string;
   skill4Desc: string;
+  skill4ShortLabel: string;
   maxHp: number;
   damage: number;
   moveSpeed: number;
@@ -440,14 +447,22 @@ export interface HudSnapshot {
   bestRunCombo: number;
   timeSeconds: number;
   dashReadyRatio: number; // 0..1
+  dashSkillName: string;
+  dashShortLabel: string;
   skillReadyRatio: number; // 0..1
   skillName: string;
+  skillShortLabel: string;
   skill2ReadyRatio: number; // 0..1
   skill2Name: string;
+  skill2ShortLabel: string;
   skill3ReadyRatio: number; // 0..1
   skill3Name: string;
+  skill3ShortLabel: string;
   skill4ReadyRatio: number; // 0..1
   skill4Name: string;
+  skill4ShortLabel: string;
+  jetpackActive: boolean;
+  jetpackOverheated: boolean;
   slayBoostCount: number;
   slayBoostTarget: number;
   skillPoints: number;

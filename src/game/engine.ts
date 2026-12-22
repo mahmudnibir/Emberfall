@@ -102,6 +102,7 @@ export interface InputState {
   mouseWorldY: number;
   mouseActive: boolean;
   brake: boolean;
+  jetpackHeld: boolean;
 }
 
 export class GameEngine {
@@ -206,6 +207,13 @@ export class GameEngine {
   private slayBoostStep = 0;
   private skillPoints = 0;
   private skillRanks: SkillRanks = { dash: 1, skill1: 1, skill2: 1, skill3: 1, skill4: 1 };
+  private jetpackFuel = 100;
+  private jetpackMaxFuel = 100;
+  private jetpackActive = false;
+  private jetpackOverheated = false;
+  private jetpackRechargeDelay = 0;
+  private jetpackSoundTimer = 0;
+  private jetpackBurstCd = 0;
 
   private input: InputState = {
     up: false,
@@ -223,6 +231,7 @@ export class GameEngine {
     mouseWorldY: ARENA_H / 2,
     mouseActive: false,
     brake: false,
+    jetpackHeld: false,
   };
 
   private tilePatternCanvas: HTMLCanvasElement | null = null;
@@ -1164,9 +1173,22 @@ export class GameEngine {
     this.startGame();
   }
 
+  setJetpackHeld(held: boolean) {
+    sound.unlock();
+    this.input.jetpackHeld = held;
+  }
+
   triggerDash() {
     sound.unlock();
-    this.input.dashQueued = true;
+    if (getFloorTheme(this.themeFloor).realm === 3) {
+      // Short ignition tap for accessibility; holding Shift / button gives continuous thrust
+      this.input.jetpackHeld = true;
+      setTimeout(() => {
+        this.input.jetpackHeld = false;
+      }, 220);
+    } else {
+      this.input.dashQueued = true;
+    }
   }
 
   triggerSkill() {
@@ -1199,33 +1221,38 @@ export class GameEngine {
     this.skillRanks[slot] = next;
     const p = this.player;
 
-    let label = 'Dash';
-    let color = '#60a5fa';
+    const clsDef = HERO_CLASSES[this.meta.selectedClass];
+    const isSpace = getFloorTheme(this.themeFloor).realm === 3;
+    let label = isSpace ? 'Jetpack' : clsDef.dashSkillName;
+    let color = isSpace ? '#fb923c' : '#60a5fa';
     if (slot === 'dash') {
       p.dashCooldown = Math.max(0.55, p.dashCooldown * 0.86);
       p.moveSpeed *= 1.05;
       p.dashTimer = 0;
-      label = 'Dash';
-      color = '#60a5fa';
+      this.jetpackMaxFuel += 18;
+      this.jetpackFuel = this.jetpackMaxFuel;
+      this.jetpackOverheated = false;
+      label = isSpace ? 'Jetpack' : clsDef.dashSkillName;
+      color = isSpace ? '#fb923c' : '#60a5fa';
     } else if (slot === 'skill1') {
       p.skillCooldown = Math.max(2.2, p.skillCooldown * 0.89);
       p.skillTimer = 0;
-      label = HERO_CLASSES[this.meta.selectedClass].skillName;
+      label = clsDef.skillName;
       color = '#fbbf24';
     } else if (slot === 'skill2') {
       p.skill2Cooldown = Math.max(3.2, p.skill2Cooldown * 0.89);
       p.skill2Timer = 0;
-      label = 'Arc Nova';
+      label = clsDef.skill2Name;
       color = '#38bdf8';
     } else if (slot === 'skill3') {
       p.skill3Cooldown = Math.max(4.0, p.skill3Cooldown * 0.9);
       p.skill3Timer = 0;
-      label = 'Aegis Pulse';
+      label = clsDef.skill3Name;
       color = '#34d399';
     } else if (slot === 'skill4') {
       p.skill4Cooldown = Math.max(3.6, p.skill4Cooldown * 0.89);
       p.skill4Timer = 0;
-      label = 'Frost Wrath';
+      label = clsDef.skill4Name;
       color = '#67e8f9';
     }
 
@@ -1358,13 +1385,17 @@ export class GameEngine {
     if (k === 'd' || k === 'arrowright') this.input.right = pressed;
     if (k === ' ') {
       this.input.brake = pressed;
-      // In Realms I & II, Space still dashes immediately; in Space Realm (III), Space is Retro-Brake & Shift is Warp Dash
+      // In Realms I & II, Space dashes immediately; in Space Realm (III), Space is Retro-Brake & hold Shift is Jetpack
       if (pressed && getFloorTheme(this.themeFloor).realm !== 3) {
         this.input.dashQueued = true;
       }
     }
-    if (pressed && k === 'shift') {
-      this.input.dashQueued = true;
+    if (k === 'shift') {
+      if (getFloorTheme(this.themeFloor).realm === 3) {
+        this.input.jetpackHeld = pressed;
+      } else if (pressed) {
+        this.input.dashQueued = true;
+      }
     }
     if (pressed && k === 'e') {
       this.input.skillQueued = true;
@@ -1581,6 +1612,14 @@ export class GameEngine {
     this.slayBoostStep = 0;
     this.skillPoints = 0;
     this.skillRanks = { dash: 1, skill1: 1, skill2: 1, skill3: 1, skill4: 1 };
+    this.jetpackMaxFuel = 100;
+    this.jetpackFuel = 100;
+    this.jetpackActive = false;
+    this.jetpackOverheated = false;
+    this.jetpackRechargeDelay = 0;
+    this.jetpackSoundTimer = 0;
+    this.jetpackBurstCd = 0;
+    this.input.jetpackHeld = false;
     this.mysteryChoices = [];
     this.lastDropRelic = null;
     this.duelRingRadius = 680;
@@ -2289,28 +2328,66 @@ export class GameEngine {
     const isReef = curTheme.tileStyle === 'reef';
     const isSand = curTheme.tileStyle === 'sand';
 
-    // Trigger Dash / Space Afterburner Warp
-    if (this.input.dashQueued) {
+    // Trigger Dash (Realms I & II) — Space Realm uses hold-to-fly Jetpack instead!
+    if (isSpace) {
       this.input.dashQueued = false;
-      if (p.dashTimer <= 0 && p.dashActiveTimer <= 0) {
-        p.dashTimer = p.dashCooldown;
-        p.dashActiveTimer = isSpace ? 0.28 : 0.19;
-        p.invulnTimer = Math.max(p.invulnTimer, isSpace ? 0.34 : 0.25);
-        if (this.mpMode === 'duel_1v1') {
-          this.netClient?.sendDashInvuln();
+      this.jetpackBurstCd = Math.max(0, this.jetpackBurstCd - dt);
+      this.jetpackSoundTimer = Math.max(0, this.jetpackSoundTimer - dt);
+      this.jetpackRechargeDelay = Math.max(0, this.jetpackRechargeDelay - dt);
+      const canBurn = !this.jetpackOverheated && this.jetpackFuel > 0.5 && !this.input.brake;
+      const wantJetpack = this.input.jetpackHeld && canBurn;
+      const wasActive = this.jetpackActive;
+      this.jetpackActive = wantJetpack;
+      if (wantJetpack) {
+        const burnRate = Math.max(26, 40 - (this.skillRanks.dash - 1) * 2.5);
+        this.jetpackFuel = Math.max(0, this.jetpackFuel - burnRate * dt);
+        this.jetpackRechargeDelay = 0.25;
+        if (!wasActive && this.jetpackBurstCd <= 0 && this.jetpackFuel >= 14) {
+          // Brief thruster flare dodge on ignition
+          this.jetpackBurstCd = 0.9;
+          p.invulnTimer = Math.max(p.invulnTimer, 0.22);
+          if (this.mpMode === 'duel_1v1') this.netClient?.sendDashInvuln();
+          this.spawnRing(p.x, p.y + 4, 6, 42, 0.24, '#fb923c', 3);
         }
-        if (len > 0.1) {
-          p.dashDirX = mx;
-          p.dashDirY = my;
-        } else {
-          p.dashDirX = p.facing;
-          p.dashDirY = 0;
+        if (this.jetpackSoundTimer <= 0) {
+          sound.playJetpackPulse();
+          this.jetpackSoundTimer = 0.095;
         }
-        sound.playDash();
-        if (isSpace) {
-          this.spawnRing(p.x, p.y, 6, 48, 0.28, '#67e8f9', 3);
+        if (this.jetpackFuel <= 0.5) {
+          this.jetpackFuel = 0;
+          this.jetpackOverheated = true;
+          this.jetpackRechargeDelay = 0.72;
+          this.jetpackActive = false;
         }
-        this.spawnDustBurst(p.x, p.y + 10, isSpace ? 12 : 7, isSpace ? '#67e8f9' : '#cbd5e1');
+      } else if (this.jetpackRechargeDelay <= 0) {
+        const swiftLvl = this.upgradeLevels.get('swift_boots') ?? 0;
+        const rechargeRate = 34 + (this.skillRanks.dash - 1) * 5 + swiftLvl * 5;
+        this.jetpackFuel = Math.min(this.jetpackMaxFuel, this.jetpackFuel + rechargeRate * dt);
+        if (this.jetpackOverheated && this.jetpackFuel >= this.jetpackMaxFuel * 0.35) {
+          this.jetpackOverheated = false;
+        }
+      }
+    } else {
+      this.jetpackActive = false;
+      if (this.input.dashQueued) {
+        this.input.dashQueued = false;
+        if (p.dashTimer <= 0 && p.dashActiveTimer <= 0) {
+          p.dashTimer = p.dashCooldown;
+          p.dashActiveTimer = 0.19;
+          p.invulnTimer = Math.max(p.invulnTimer, 0.25);
+          if (this.mpMode === 'duel_1v1') {
+            this.netClient?.sendDashInvuln();
+          }
+          if (len > 0.1) {
+            p.dashDirX = mx;
+            p.dashDirY = my;
+          } else {
+            p.dashDirX = p.facing;
+            p.dashDirY = 0;
+          }
+          sound.playDash();
+          this.spawnDustBurst(p.x, p.y + 10, 7, '#cbd5e1');
+        }
       }
     }
 
@@ -2341,27 +2418,11 @@ export class GameEngine {
     }
 
     // Movement integration with Realm-specific flight/traction physics
-    if (p.dashActiveTimer > 0) {
+    if (p.dashActiveTimer > 0 && !isSpace) {
       p.dashActiveTimer -= dt;
-      const dashSpeed = p.moveSpeed * (isSpace ? 3.55 : isSand ? 2.72 : 2.95);
+      const dashSpeed = p.moveSpeed * (isSand ? 2.72 : 2.95);
       p.vx = p.dashDirX * dashSpeed;
       p.vy = p.dashDirY * dashSpeed;
-      if (isSpace && Math.random() < 0.85) {
-        this.particles.push({
-          x: p.x - p.dashDirX * 14 + (Math.random() - 0.5) * 10,
-          y: p.y + 4 - p.dashDirY * 14,
-          z: 4,
-          vx: -p.dashDirX * 140,
-          vy: -p.dashDirY * 140,
-          vz: 8,
-          size: 4,
-          color: Math.random() < 0.5 ? '#67e8f9' : '#e879f9',
-          life: 0.3,
-          maxLife: 0.3,
-          gravity: 0,
-          fade: true,
-        });
-      }
       if (Math.random() < 0.72) {
         p.afterimages.push({
           x: p.x,
@@ -2373,15 +2434,47 @@ export class GameEngine {
         });
       }
     } else if (isSpace) {
-      // Realm III: True Zero-G Newtonian RCS Thruster Flight + Space Retro-Brake Stabilizer!
+      // Realm III: True Zero-G Newtonian RCS Thruster Flight + Hold-Shift Twin Jetpack + Space Retro-Brake!
+      p.dashActiveTimer = 0;
       const braking = this.input.brake;
-      const topSpeed = p.moveSpeed * 1.16;
-      const thrust = braking ? 0 : topSpeed * 4.2;
-      if (!braking && len > 0.08) {
-        p.vx += mx * thrust * dt;
-        p.vy += my * thrust * dt;
-        // Emit opposite-direction ion thruster exhaust
-        if (Math.random() < 0.65) {
+      const jet = this.jetpackActive;
+      const jx = len > 0.08 ? mx : p.facing;
+      const jy = len > 0.08 ? my : 0;
+      const topSpeed = p.moveSpeed * (jet ? 2.05 + (this.skillRanks.dash - 1) * 0.08 : 1.16);
+      const thrust = braking ? 0 : jet ? topSpeed * 6.8 : p.moveSpeed * 1.16 * 4.2;
+      if (!braking && (jet || len > 0.08)) {
+        p.vx += (jet ? jx : mx) * thrust * dt;
+        p.vy += (jet ? jy : my) * thrust * dt;
+        if (jet) {
+          // Blazing twin jetpack exhaust plumes + orange/cyan sparks
+          for (let n = 0; n < 2; n++) {
+            const side = n === 0 ? -7 : 7;
+            this.particles.push({
+              x: p.x - jx * 13 + side * (Math.abs(jy) > Math.abs(jx) ? 1 : 0.45) + (Math.random() - 0.5) * 4,
+              y: p.y + 4 - jy * 12 + side * (Math.abs(jx) >= Math.abs(jy) ? 0.65 : 0.15) + (Math.random() - 0.5) * 3,
+              z: 3,
+              vx: -jx * (175 + Math.random() * 90) + (Math.random() - 0.5) * 36,
+              vy: -jy * (175 + Math.random() * 90) + (Math.random() - 0.5) * 36,
+              vz: 4,
+              size: Math.random() < 0.45 ? 4 : 5,
+              color: Math.random() < 0.45 ? '#fef08a' : Math.random() < 0.75 ? '#fb923c' : '#67e8f9',
+              life: 0.28,
+              maxLife: 0.28,
+              gravity: 0,
+              fade: true,
+            });
+          }
+          if (Math.random() < 0.55) {
+            p.afterimages.push({
+              x: p.x,
+              y: p.y,
+              facing: p.facing,
+              alpha: 0.42,
+              state: 'dash',
+              frame: 0,
+            });
+          }
+        } else if (Math.random() < 0.65) {
           this.particles.push({
             x: p.x - mx * 14 + (Math.random() - 0.5) * 6,
             y: p.y + 2 - my * 14 + (Math.random() - 0.5) * 6,
@@ -2399,7 +2492,7 @@ export class GameEngine {
         }
       }
       // Low drift damping while coasting; crisp retro-brake damping while holding Space
-      const damp = braking ? 13.5 : len > 0.08 ? 2.1 : 1.45;
+      const damp = braking ? 13.5 : jet ? 2.4 : len > 0.08 ? 2.1 : 1.45;
       p.vx *= Math.exp(-damp * dt);
       p.vy *= Math.exp(-damp * dt);
       const curSpd = Math.hypot(p.vx, p.vy);
@@ -2507,7 +2600,7 @@ export class GameEngine {
     }
 
     // Resolve animation state cleanly
-    if (p.dashActiveTimer > 0) {
+    if (p.dashActiveTimer > 0 || this.jetpackActive) {
       p.animState = 'dash';
     } else if (p.hurtTimer > 0.08) {
       p.animState = 'hurt';
@@ -5282,12 +5375,22 @@ export class GameEngine {
   }
 
   private rollUpgradeChoices(): Array<{ def: (typeof UPGRADE_CATALOG)[number]; nextLevel: number }> {
+    const cls = HERO_CLASSES[this.meta.selectedClass];
     const pool = UPGRADE_CATALOG.filter((u) => (this.upgradeLevels.get(u.id) ?? 0) < u.maxLevel);
     const shuffled = [...pool].sort(() => Math.random() - 0.5);
-    return shuffled.slice(0, 3).map((def) => ({
-      def,
-      nextLevel: (this.upgradeLevels.get(def.id) ?? 0) + 1,
-    }));
+    return shuffled.slice(0, 3).map((def) => {
+      const nextLevel = (this.upgradeLevels.get(def.id) ?? 0) + 1;
+      if (def.id === 'tempest_coil') {
+        return { def: { ...def, name: `${cls.skill2Name}+`, description: (lvl: number) => `Boosts [Q] ${cls.skill2Name}: +28% power & shorter CD (Lv ${lvl})` }, nextLevel };
+      }
+      if (def.id === 'sanctuary_ward') {
+        return { def: { ...def, name: `${cls.skill3Name}+`, description: (lvl: number) => `Boosts [F] ${cls.skill3Name}: +5% heal, wider ward & push (Lv ${lvl})` }, nextLevel };
+      }
+      if (def.id === 'glacier_core') {
+        return { def: { ...def, name: `${cls.skill4Name}+`, description: (lvl: number) => `Boosts [C] ${cls.skill4Name}: +30% power & stronger effect (Lv ${lvl})` }, nextLevel };
+      }
+      return { def, nextLevel };
+    });
   }
 
   private applyUpgrade(id: string) {
@@ -5309,6 +5412,8 @@ export class GameEngine {
       case 'swift_boots':
         p.moveSpeed *= 1.13;
         p.dashCooldown = Math.max(0.75, p.dashCooldown * 0.86);
+        this.jetpackMaxFuel += 12;
+        this.jetpackFuel = Math.min(this.jetpackMaxFuel, this.jetpackFuel + 12);
         break;
       case 'iron_guard':
         p.armor += 3;
@@ -7637,8 +7742,61 @@ export class GameEngine {
       ctx.rotate(Math.max(-0.26, Math.min(0.26, p.vx * 0.0012)));
     }
     ctx.scale(p.facing, 1);
+    // In Space Realm, draw a pixel-art twin-nozzle Jetpack on the hero's back with live flames & fuel LED
+    if (inSpace && p.animState !== 'death') {
+      ctx.save();
+      // Thruster flame cones when Jetpack is firing
+      if (this.jetpackActive) {
+        const flick = 0.82 + Math.sin(this.worldTime * 55) * 0.25;
+        const fl = 18 * flick;
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.moveTo(-15, 6);
+        ctx.lineTo(-10, 6);
+        ctx.lineTo(-13, 6 + fl);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-10, 6);
+        ctx.lineTo(-5, 6);
+        ctx.lineTo(-7.5, 6 + fl * 0.9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.moveTo(-14, 6);
+        ctx.lineTo(-11, 6);
+        ctx.lineTo(-12.5, 6 + fl * 0.55);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Jetpack chassis
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-16, -7, 11, 13);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(-15, -6, 9, 4);
+      // Twin nozzles
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-15, 5, 4, 3);
+      ctx.fillRect(-10, 5, 4, 3);
+      // Status LED showing fuel state
+      ctx.fillStyle = this.jetpackOverheated ? '#f43f5e' : this.jetpackActive ? '#fef08a' : '#67e8f9';
+      ctx.fillRect(-12, -2, 3, 3);
+      ctx.restore();
+    }
     ctx.drawImage(sprite, Math.round(-w / 2), Math.round(-h / 2), w, h);
     ctx.restore();
+
+    // Sleek micro Jetpack fuel bar under the hero in Space Realm while draining/recharging
+    if (inSpace && p.animState !== 'death' && (this.jetpackActive || this.jetpackFuel < this.jetpackMaxFuel - 1 || this.jetpackOverheated)) {
+      const fRatio = Math.max(0, Math.min(1, this.jetpackFuel / Math.max(1, this.jetpackMaxFuel)));
+      ctx.save();
+      ctx.fillStyle = 'rgba(9, 13, 22, 0.85)';
+      ctx.fillRect(Math.round(p.x - 16), Math.round(p.y + 18 + hoverBob), 32, 4);
+      ctx.fillStyle = this.jetpackOverheated ? '#f43f5e' : this.jetpackActive ? '#fb923c' : '#67e8f9';
+      ctx.fillRect(Math.round(p.x - 15), Math.round(p.y + 19 + hoverBob), Math.round(30 * fRatio), 2);
+      ctx.restore();
+    }
 
     // Energy Shield force-field dome when Aegis Shield or Warp Shield is active
     if (this.energyShield > 0 && p.animState !== 'death') {
@@ -8096,9 +8254,10 @@ export class GameEngine {
     const boss = this.enemies.find((e) => e.kind === 'warden' || e.kind === 'dreadlord' || e.kind === 'star_eater');
     const theme = getFloorTheme(this.themeFloor);
     const clsDef = HERO_CLASSES[this.meta.selectedClass];
+    const inSpace = theme.realm === 3;
     const activeUpgrades = [
       ...(this.skillRanks.dash > 1
-        ? [{ id: 'skill_dash', name: 'Dash', level: this.skillRanks.dash, accent: '#60a5fa', kind: 'skill' as const }]
+        ? [{ id: 'skill_dash', name: inSpace ? 'Jetpack' : clsDef.dashSkillName, level: this.skillRanks.dash, accent: inSpace ? '#fb923c' : '#60a5fa', kind: 'skill' as const }]
         : []),
       ...(this.skillRanks.skill1 > 1
         ? [{ id: 'skill_1', name: clsDef.skillName, level: this.skillRanks.skill1, accent: '#fbbf24', kind: 'skill' as const }]
@@ -8114,7 +8273,15 @@ export class GameEngine {
         : []),
       ...Array.from(this.upgradeLevels.entries()).map(([id, level]) => {
         const def = UPGRADE_CATALOG.find((u) => u.id === id)!;
-        return { id, name: def.name, level, accent: def.accent, kind: def.kind };
+        const name =
+          id === 'tempest_coil'
+            ? `${clsDef.skill2Name}+`
+            : id === 'sanctuary_ward'
+            ? `${clsDef.skill3Name}+`
+            : id === 'glacier_core'
+            ? `${clsDef.skill4Name}+`
+            : def.name;
+        return { id, name, level, accent: def.accent, kind: def.kind };
       }),
     ];
 
@@ -8198,15 +8365,25 @@ export class GameEngine {
       combo: this.combo,
       bestRunCombo: this.bestRunCombo,
       timeSeconds: this.timeSeconds,
-      dashReadyRatio: 1 - Math.min(1, this.player.dashTimer / Math.max(0.01, this.player.dashCooldown)),
+      dashReadyRatio: inSpace
+        ? Math.max(0, Math.min(1, this.jetpackFuel / Math.max(1, this.jetpackMaxFuel)))
+        : 1 - Math.min(1, this.player.dashTimer / Math.max(0.01, this.player.dashCooldown)),
+      dashSkillName: inSpace ? 'Jetpack' : clsDef.dashSkillName,
+      dashShortLabel: inSpace ? 'JET' : clsDef.dashShortLabel,
       skillReadyRatio: 1 - Math.min(1, this.player.skillTimer / Math.max(0.01, this.player.skillCooldown)),
       skillName: clsDef.skillName,
+      skillShortLabel: clsDef.skillShortLabel,
       skill2ReadyRatio: 1 - Math.min(1, this.player.skill2Timer / Math.max(0.01, this.player.skill2Cooldown)),
       skill2Name: clsDef.skill2Name,
+      skill2ShortLabel: clsDef.skill2ShortLabel,
       skill3ReadyRatio: 1 - Math.min(1, this.player.skill3Timer / Math.max(0.01, this.player.skill3Cooldown)),
       skill3Name: clsDef.skill3Name,
+      skill3ShortLabel: clsDef.skill3ShortLabel,
       skill4ReadyRatio: 1 - Math.min(1, this.player.skill4Timer / Math.max(0.01, this.player.skill4Cooldown)),
       skill4Name: clsDef.skill4Name,
+      skill4ShortLabel: clsDef.skill4ShortLabel,
+      jetpackActive: this.jetpackActive,
+      jetpackOverheated: this.jetpackOverheated,
       slayBoostCount: this.slayBoostCount,
       slayBoostTarget: this.slayBoostTarget,
       skillPoints: this.skillPoints,

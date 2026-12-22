@@ -140,6 +140,11 @@ class SoundEngine {
     this.tone(280, 520, 0.08, 'sine', 0.035);
   }
 
+  playJetpackPulse() {
+    this.noiseBurst(0.085, 0.04, 1900);
+    this.tone(110, 155, 0.07, 'sawtooth', 0.02);
+  }
+
   playSkill() {
     this.noiseBurst(0.24, 0.08, 1800);
     this.tone(220, 660, 0.18, 'sawtooth', 0.05);

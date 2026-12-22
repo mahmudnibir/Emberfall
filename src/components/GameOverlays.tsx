@@ -1270,6 +1270,7 @@ export function TitleOverlay({
                     <div className="pt-2 border-t border-[#263044] text-[10px] text-[#cbd5e1] space-y-1">
                       <div><span className="text-[#94a3b8]">Weapon:</span> {cls.weaponName}</div>
                       <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px]">
+                        <div className="col-span-2 truncate" title={cls.dashSkillDesc}><span className="text-[#fb923c] font-mono">SPACE:</span> {cls.dashSkillName}</div>
                         <div className="truncate" title={cls.skillDesc}><span className="text-[#fbbf24] font-mono">E:</span> {cls.skillName}</div>
                         <div className="truncate" title={cls.skill2Desc}><span className="text-[#38bdf8] font-mono">Q:</span> {cls.skill2Name}</div>
                         <div className="truncate" title={cls.skill3Desc}><span className="text-[#34d399] font-mono">F:</span> {cls.skill3Name}</div>
@@ -2969,8 +2970,8 @@ export function TitleOverlay({
               <ul className="space-y-2 text-xs text-[#cbd5e1] leading-relaxed">
                 <li><span className="text-[#f8fafc] font-semibold">Move:</span> WASD / Arrow keys, or mobile Joystick / D-Pad</li>
                 <li><span className="text-[#f8fafc] font-semibold">Attack:</span> Auto-attacks nearest foe, or tap <span className="text-[#fbbf24]">ATK</span> on mobile for burst strikes</li>
-                <li><span className="text-[#f8fafc] font-semibold">Dash [Space]:</span> Fast dodge with brief invulnerability frames</li>
-                <li><span className="text-[#f8fafc] font-semibold">Skills [E / Q / F / C]:</span> Signature (E), Arc Nova (Q), Aegis Pulse (F), and Frost Wrath (C)</li>
+                <li><span className="text-[#f8fafc] font-semibold">Mobility [Space / Jetpack]:</span> Each hero has a unique dash skill — in Orbital Rift (Space), hold <span className="text-[#fb923c]">Shift</span> to fire your fuel-powered Jetpack and press Space to Retro-Brake</li>
+                <li><span className="text-[#f8fafc] font-semibold">Hero Skill Set [E / Q / F / C]:</span> Every hero comes with its own unique 5-skill kit with custom names, effects, and upgrades</li>
                 <li><span className="text-[#f8fafc] font-semibold">Skill Boosts [1–5]:</span> Level-ups &amp; kill milestones grant Skill Points — tap the golden <span className="text-[#fde047]">▲</span> Boost Mark on any skill (or press 1–5) to upgrade instantly mid-battle</li>
                 <li><span className="text-[#f8fafc] font-semibold">Mystery Boxes:</span> Touch glowing purple chests in the arena to pick 1 of 3 combat blessings</li>
                 <li><span className="text-[#f8fafc] font-semibold">Stage Stars:</span> Clear stage (1★) · 50%+ HP left (2★) · Beat par time or 15x combo (3★)</li>
