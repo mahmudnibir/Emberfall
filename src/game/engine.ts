@@ -2207,10 +2207,30 @@ export class GameEngine {
 
   private spawnTorchParticles(dt: number) {
     if (Math.random() > dt * 18) return;
-    const theme = getFloorTheme(this.floor);
+    const theme = getFloorTheme(this.themeFloor);
     const braziers = this.props.filter((p) => p.kind === 'brazier');
     if (!braziers.length) return;
     const b = braziers[Math.floor(Math.random() * braziers.length)];
+    if (theme.realm === 3) {
+      // Orbital beacon plasma sparks drifting in zero-G
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 12 + Math.random() * 20;
+      this.particles.push({
+        x: b.x + Math.cos(ang) * 6,
+        y: b.y - 6 + Math.sin(ang) * 6,
+        z: 4,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        vz: 0,
+        size: 2.5,
+        color: Math.random() > 0.4 ? '#67e8f9' : '#e879f9',
+        life: 0.45 + Math.random() * 0.25,
+        maxLife: 0.7,
+        gravity: 0,
+        fade: true,
+      });
+      return;
+    }
     this.particles.push({
       x: b.x + (Math.random() - 0.5) * 8,
       y: b.y - 10,
@@ -5703,6 +5723,115 @@ export class GameEngine {
     const g = c.getContext('2d')!;
     g.imageSmoothingEnabled = false;
 
+    // Realm III (Space): leave floor & outer perimeter TRANSPARENT so open cosmos, planets & stars shine everywhere!
+    if (theme.realm === 3) {
+      g.clearRect(0, 0, ARENA_W, ARENA_H);
+      const cx = ARENA_W / 2;
+      const cy = ARENA_H / 2 + 24;
+      const x0 = WALL_PAD - 8;
+      const y0 = WALL_PAD - 8;
+      const aw = ARENA_W - (WALL_PAD - 8) * 2;
+      const ah = ARENA_H - (WALL_PAD - 8) * 2;
+
+      // Ultra-subtle holographic flight grid
+      g.strokeStyle = 'rgba(103, 232, 249, 0.065)';
+      g.lineWidth = 1;
+      for (let gx = x0 + 64; gx < x0 + aw; gx += 64) {
+        g.beginPath();
+        g.moveTo(gx, y0);
+        g.lineTo(gx, y0 + ah);
+        g.stroke();
+      }
+      for (let gy = y0 + 64; gy < y0 + ah; gy += 64) {
+        g.beginPath();
+        g.moveTo(x0, gy);
+        g.lineTo(x0 + aw, gy);
+        g.stroke();
+      }
+
+      // Faint orbital radar rings & crosshair lines
+      g.strokeStyle = 'rgba(103, 232, 249, 0.14)';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(cx, cy, 110, 0, Math.PI * 2);
+      g.stroke();
+      g.beginPath();
+      g.arc(cx, cy, 240, 0, Math.PI * 2);
+      g.stroke();
+      g.strokeStyle = 'rgba(192, 132, 252, 0.11)';
+      g.beginPath();
+      g.arc(cx, cy, 370, 0, Math.PI * 2);
+      g.stroke();
+
+      // Layout-specific translucent cosmic lanes
+      if (this.mapLayout === 'void_bridge') {
+        g.strokeStyle = 'rgba(232, 121, 249, 0.28)';
+        g.lineWidth = 3;
+        g.strokeRect(WALL_PAD + 185, y0 + 18, ARENA_W - WALL_PAD * 2 - 370, ah - 36);
+      } else if (this.mapLayout === 'star_deck') {
+        g.strokeStyle = 'rgba(103, 232, 249, 0.24)';
+        g.lineWidth = 3;
+        g.setLineDash([12, 10]);
+        g.beginPath();
+        g.moveTo(cx, y0 + 36);
+        g.lineTo(cx, y0 + ah - 36);
+        g.moveTo(x0 + 36, cy);
+        g.lineTo(x0 + aw - 36, cy);
+        g.stroke();
+        g.setLineDash([]);
+      } else if (this.mapLayout === 'hex_sanctum') {
+        g.strokeStyle = 'rgba(168, 85, 247, 0.26)';
+        g.lineWidth = 3;
+        g.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 - Math.PI / 6;
+          const hx = cx + Math.cos(a) * 235;
+          const hy = cy + Math.sin(a) * 185;
+          if (i === 0) g.moveTo(hx, hy);
+          else g.lineTo(hx, hy);
+        }
+        g.closePath();
+        g.stroke();
+      }
+
+      // Translucent plasma laser containment boundary instead of stone walls
+      g.save();
+      g.strokeStyle = theme.accent;
+      g.globalAlpha = 0.52;
+      g.lineWidth = 3;
+      g.setLineDash([18, 12]);
+      g.strokeRect(x0, y0, aw, ah);
+      g.setLineDash([]);
+      g.globalAlpha = 0.16;
+      g.lineWidth = 10;
+      g.strokeRect(x0, y0, aw, ah);
+      g.restore();
+
+      // Glowing corner orbital anchor nodes
+      const corners: Array<[number, number]> = [
+        [x0, y0],
+        [x0 + aw, y0],
+        [x0, y0 + ah],
+        [x0 + aw, y0 + ah],
+      ];
+      for (const [bx, by] of corners) {
+        g.fillStyle = '#0f172a';
+        g.beginPath();
+        g.arc(bx, by, 10, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = theme.accent;
+        g.lineWidth = 2.5;
+        g.stroke();
+        g.fillStyle = '#e0f2fe';
+        g.beginPath();
+        g.arc(bx, by, 3.5, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      this.tilePatternCanvas = c;
+      return;
+    }
+
     g.fillStyle = theme.wallTop;
     g.fillRect(0, 0, ARENA_W, ARENA_H);
 
@@ -5869,7 +5998,7 @@ export class GameEngine {
     const cx = ARENA_W / 2;
     const cy = ARENA_H / 2 + 24;
     const basinColor = theme.waterOrHazardColor ?? '#0284c7';
-    g.strokeStyle = theme.realm === 3 ? 'rgba(103, 232, 249, 0.24)' : theme.realm === 2 ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.075)';
+    g.strokeStyle = theme.realm === 2 ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.075)';
     g.lineWidth = 4;
 
     if (this.mapLayout === 'crossroads') {
@@ -6035,16 +6164,7 @@ export class GameEngine {
     g.fillRect(WALL_PAD - 14, WALL_PAD - 26, ARENA_W - (WALL_PAD - 14) * 2, 34);
     g.fillStyle = theme.wallTrim;
     g.fillRect(WALL_PAD - 14, WALL_PAD - 26, ARENA_W - (WALL_PAD - 14) * 2, 6);
-    if (theme.realm === 3) {
-      for (let wx = WALL_PAD; wx < ARENA_W - WALL_PAD; wx += 48) {
-        g.fillStyle = theme.accent;
-        g.globalAlpha = 0.55;
-        g.fillRect(wx + 8, WALL_PAD - 16, 28, 6);
-        g.globalAlpha = 1;
-        g.fillStyle = '#e0f2fe';
-        g.fillRect(wx + 18, WALL_PAD - 15, 8, 4);
-      }
-    } else if (theme.realm === 2) {
+    if (theme.realm === 2) {
       for (let wx = WALL_PAD; wx < ARENA_W - WALL_PAD; wx += 40) {
         g.fillStyle = theme.accent;
         g.globalAlpha = 0.45;
@@ -6081,42 +6201,171 @@ export class GameEngine {
     const theme = getFloorTheme(this.themeFloor);
     ctx.imageSmoothingEnabled = false;
 
-    // Clear outer frame (Deep Space Parallax Starfield + Nebulae in Realm III!)
+    // Clear outer frame (Full-bleed Deep Space Cosmos with Planet, Ringed Moon, Asteroid Belt & Parallax Stars in Realm III!)
     if (theme.realm === 3) {
+      const style = theme.tileStyle ?? 'orbital';
       const bg = ctx.createLinearGradient(0, 0, this.viewW, this.viewH);
-      bg.addColorStop(0, '#040614');
-      bg.addColorStop(0.55, '#0b0e28');
-      bg.addColorStop(1, '#120829');
+      if (style === 'nebula') {
+        bg.addColorStop(0, '#09031c');
+        bg.addColorStop(0.5, '#190833');
+        bg.addColorStop(1, '#08051a');
+      } else if (style === 'eclipse') {
+        bg.addColorStop(0, '#07020c');
+        bg.addColorStop(0.52, '#1c0617');
+        bg.addColorStop(1, '#04020a');
+      } else if (style === 'asteroid') {
+        bg.addColorStop(0, '#050712');
+        bg.addColorStop(0.55, '#101428');
+        bg.addColorStop(1, '#1a1020');
+      } else {
+        bg.addColorStop(0, '#020410');
+        bg.addColorStop(0.55, '#07112a');
+        bg.addColorStop(1, '#0b0624');
+      }
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, this.viewW, this.viewH);
 
-      // Soft drifting nebula clouds
-      const neb1X = this.viewW * 0.25 - (this.cameraX - ARENA_W / 2) * 0.08;
-      const neb1Y = this.viewH * 0.3 - (this.cameraY - ARENA_H / 2) * 0.08;
-      const g1 = ctx.createRadialGradient(neb1X, neb1Y, 20, neb1X, neb1Y, this.viewW * 0.42);
-      g1.addColorStop(0, 'rgba(56, 189, 248, 0.14)');
-      g1.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      // Vivid swirling nebula clouds
+      const nebCol1 = style === 'eclipse' ? '244, 63, 94' : style === 'asteroid' ? '251, 146, 60' : '56, 189, 248';
+      const nebCol2 = style === 'nebula' ? '232, 121, 249' : style === 'eclipse' ? '192, 132, 252' : '168, 85, 247';
+      const neb1X = this.viewW * 0.24 - (this.cameraX - ARENA_W / 2) * 0.06;
+      const neb1Y = this.viewH * 0.3 - (this.cameraY - ARENA_H / 2) * 0.06;
+      const g1 = ctx.createRadialGradient(neb1X, neb1Y, 20, neb1X, neb1Y, this.viewW * 0.46);
+      g1.addColorStop(0, `rgba(${nebCol1}, 0.22)`);
+      g1.addColorStop(0.5, `rgba(${nebCol1}, 0.07)`);
+      g1.addColorStop(1, `rgba(${nebCol1}, 0)`);
       ctx.fillStyle = g1;
       ctx.fillRect(0, 0, this.viewW, this.viewH);
 
-      const neb2X = this.viewW * 0.78 - (this.cameraX - ARENA_W / 2) * 0.12;
-      const neb2Y = this.viewH * 0.72 - (this.cameraY - ARENA_H / 2) * 0.12;
-      const g2 = ctx.createRadialGradient(neb2X, neb2Y, 20, neb2X, neb2Y, this.viewW * 0.4);
-      g2.addColorStop(0, 'rgba(192, 132, 252, 0.14)');
-      g2.addColorStop(1, 'rgba(192, 132, 252, 0)');
+      const neb2X = this.viewW * 0.78 - (this.cameraX - ARENA_W / 2) * 0.09;
+      const neb2Y = this.viewH * 0.72 - (this.cameraY - ARENA_H / 2) * 0.09;
+      const g2 = ctx.createRadialGradient(neb2X, neb2Y, 20, neb2X, neb2Y, this.viewW * 0.45);
+      g2.addColorStop(0, `rgba(${nebCol2}, 0.22)`);
+      g2.addColorStop(0.5, `rgba(${nebCol2}, 0.07)`);
+      g2.addColorStop(1, `rgba(${nebCol2}, 0)`);
       ctx.fillStyle = g2;
       ctx.fillRect(0, 0, this.viewW, this.viewH);
 
-      // Multi-layer scrolling starfield
+      // Multi-layer scrolling starfield (behind planets & foreground asteroids)
       for (const st of this.spaceStars) {
-        const sx2 = ((st.x - this.cameraX * st.parallax - this.worldTime * st.parallax * 14) % (this.viewW + 120) + (this.viewW + 120)) % (this.viewW + 120) - 60;
+        const sx2 = ((st.x - this.cameraX * st.parallax - this.worldTime * st.parallax * 16) % (this.viewW + 120) + (this.viewW + 120)) % (this.viewW + 120) - 60;
         const sy2 = ((st.y - this.cameraY * st.parallax) % (this.viewH + 120) + (this.viewH + 120)) % (this.viewH + 120) - 60;
-        const tw = 0.7 + Math.sin(this.worldTime * 3.5 + st.twinkle) * 0.3;
+        const tw = 0.65 + Math.sin(this.worldTime * 3.5 + st.twinkle) * 0.35;
         ctx.globalAlpha = st.alpha * tw;
         ctx.fillStyle = st.color;
         ctx.fillRect(Math.round(sx2), Math.round(sy2), st.size, st.size);
       }
       ctx.globalAlpha = 1;
+
+      // Giant ringed gas planet drifting slowly in deep parallax
+      const planetX = this.viewW * 0.76 - (this.cameraX - ARENA_W / 2) * 0.04;
+      const planetY = this.viewH * 0.34 - (this.cameraY - ARENA_H / 2) * 0.04;
+      const pr = Math.max(62, Math.min(130, Math.min(this.viewW, this.viewH) * 0.17));
+      ctx.save();
+      ctx.translate(planetX, planetY);
+      // Outer atmospheric glow halo
+      const halo = ctx.createRadialGradient(0, 0, pr * 0.8, 0, 0, pr * 1.65);
+      halo.addColorStop(0, `rgba(${nebCol1}, 0.28)`);
+      halo.addColorStop(1, `rgba(${nebCol1}, 0)`);
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, pr * 1.65, 0, Math.PI * 2);
+      ctx.fill();
+      // Back half of planetary ring
+      ctx.save();
+      ctx.rotate(-0.28);
+      ctx.strokeStyle = style === 'eclipse' ? 'rgba(251, 146, 60, 0.38)' : 'rgba(165, 243, 252, 0.34)';
+      ctx.lineWidth = pr * 0.16;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pr * 1.95, pr * 0.42, 0, Math.PI, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      // Planet sphere
+      const pGrad = ctx.createRadialGradient(-pr * 0.35, -pr * 0.35, pr * 0.1, 0, 0, pr);
+      if (style === 'eclipse') {
+        pGrad.addColorStop(0, '#fb7185');
+        pGrad.addColorStop(0.5, '#4c1d95');
+        pGrad.addColorStop(1, '#050208');
+      } else if (style === 'nebula') {
+        pGrad.addColorStop(0, '#e879f9');
+        pGrad.addColorStop(0.45, '#3b0764');
+        pGrad.addColorStop(1, '#050314');
+      } else if (style === 'asteroid') {
+        pGrad.addColorStop(0, '#fdba74');
+        pGrad.addColorStop(0.5, '#475569');
+        pGrad.addColorStop(1, '#0b1120');
+      } else {
+        pGrad.addColorStop(0, '#67e8f9');
+        pGrad.addColorStop(0.45, '#1e3a8a');
+        pGrad.addColorStop(1, '#030712');
+      }
+      ctx.fillStyle = pGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, pr, 0, Math.PI * 2);
+      ctx.fill();
+      // Atmospheric band stripes clipped inside sphere
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, pr, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(-pr, -pr * 0.36, pr * 2, pr * 0.14);
+      ctx.fillRect(-pr, pr * 0.12, pr * 2, pr * 0.1);
+      ctx.restore();
+      // Front half of planetary ring
+      ctx.save();
+      ctx.rotate(-0.28);
+      ctx.strokeStyle = style === 'eclipse' ? 'rgba(253, 186, 116, 0.58)' : 'rgba(165, 243, 252, 0.54)';
+      ctx.lineWidth = pr * 0.14;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pr * 1.95, pr * 0.42, 0, 0, Math.PI);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(232, 121, 249, 0.42)';
+      ctx.lineWidth = pr * 0.05;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pr * 2.18, pr * 0.48, 0, 0, Math.PI);
+      ctx.stroke();
+      ctx.restore();
+      ctx.restore();
+
+      // Secondary glowing crescent moon (upper-left)
+      const moonX = this.viewW * 0.18 - (this.cameraX - ARENA_W / 2) * 0.06;
+      const moonY = this.viewH * 0.24 - (this.cameraY - ARENA_H / 2) * 0.06;
+      const mr = pr * 0.3;
+      ctx.save();
+      const mGrad = ctx.createRadialGradient(moonX - mr * 0.4, moonY - mr * 0.4, 2, moonX, moonY, mr);
+      mGrad.addColorStop(0, '#f8fafc');
+      mGrad.addColorStop(0.55, '#64748b');
+      mGrad.addColorStop(1, '#0b1020');
+      ctx.fillStyle = mGrad;
+      ctx.beginPath();
+      ctx.arc(moonX, moonY, mr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Distant slow-drifting asteroid silhouettes in deep background
+      for (let i = 0; i < 9; i++) {
+        const ax = (((i * 211 + this.worldTime * (8 + (i % 3) * 4) - this.cameraX * 0.18) % (this.viewW + 180)) + (this.viewW + 180)) % (this.viewW + 180) - 90;
+        const ay = ((i * 137 + Math.sin(this.worldTime * 0.4 + i) * 14 - this.cameraY * 0.15) % (this.viewH + 140) + (this.viewH + 140)) % (this.viewH + 140) - 70;
+        const asz = 8 + (i % 4) * 5;
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(this.worldTime * 0.12 * (i % 2 === 0 ? 1 : -1) + i);
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.55)';
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.18)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-asz, -asz * 0.4);
+        ctx.lineTo(-asz * 0.2, -asz * 0.9);
+        ctx.lineTo(asz * 0.85, -asz * 0.5);
+        ctx.lineTo(asz * 0.95, asz * 0.45);
+        ctx.lineTo(asz * 0.15, asz * 0.88);
+        ctx.lineTo(-asz * 0.75, asz * 0.55);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // Occasional streaking comet
       if (this.spaceComet) {
@@ -6127,7 +6376,7 @@ export class GameEngine {
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(c.x, c.y);
-        ctx.lineTo(c.x - c.vx * 0.16, c.y - c.vy * 0.16);
+        ctx.lineTo(c.x - c.vx * 0.18, c.y - c.vy * 0.18);
         ctx.stroke();
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
@@ -6148,19 +6397,9 @@ export class GameEngine {
     ctx.scale(this.cameraZoom, this.cameraZoom);
     ctx.translate(Math.round(-this.cameraX), Math.round(-this.cameraY));
 
-    // 1. Pre-baked arena floor, lingering death decals & living biome hazards
+    // 1. Pre-baked arena floor (opaque for Realms I/II, transparent holo-grid in Space Realm III!)
     if (this.tilePatternCanvas) {
-      if (theme.realm === 3) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(103, 232, 249, 0.38)';
-        ctx.lineWidth = 6;
-        ctx.strokeRect(WALL_PAD - 18, WALL_PAD - 18, ARENA_W - (WALL_PAD - 18) * 2, ARENA_H - (WALL_PAD - 18) * 2);
-        ctx.globalAlpha = 0.88;
-        ctx.drawImage(this.tilePatternCanvas, 0, 0);
-        ctx.restore();
-      } else {
-        ctx.drawImage(this.tilePatternCanvas, 0, 0);
-      }
+      ctx.drawImage(this.tilePatternCanvas, 0, 0);
     }
     this.drawFloorDecals(ctx);
     this.drawBiomeHazards(ctx);
@@ -6368,6 +6607,98 @@ export class GameEngine {
     const doorOffset = Math.max(0, Math.min(34, openEase * 31));
     const portalColor = theme.realm === 3 ? '#e879f9' : theme.realm === 2 ? '#2dd4bf' : '#fde047';
     const portalGlow = theme.realm === 3 ? '232, 121, 249' : theme.realm === 2 ? '45, 212, 191' : '253, 224, 71';
+
+    // Realm III (Space): Floating Stargate / Hyperspace Jump Ring instead of medieval stone archway!
+    if (theme.realm === 3) {
+      const hover = Math.sin(this.worldTime * 2.4) * 3;
+      const gx = ax;
+      const gy = ay + hover;
+      const outerR = 46;
+      const ringCol = isPortal ? '#e879f9' : isBoss ? '#f43f5e' : '#67e8f9';
+
+      // Ambient jump-gate glow halo
+      const gHalo = ctx.createRadialGradient(gx, gy, 10, gx, gy, isPortal ? 98 : 68);
+      gHalo.addColorStop(0, isPortal ? 'rgba(232, 121, 249, 0.55)' : isBoss ? 'rgba(244, 63, 94, 0.35)' : 'rgba(103, 232, 249, 0.28)');
+      gHalo.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gHalo;
+      ctx.beginPath();
+      ctx.arc(gx, gy, isPortal ? 98 : 68, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Inner swirling hyperspace wormhole when open
+      if (isPortal) {
+        ctx.save();
+        const wg = ctx.createRadialGradient(gx, gy, 2, gx, gy, outerR - 8);
+        wg.addColorStop(0, '#ffffff');
+        wg.addColorStop(0.38, '#67e8f9');
+        wg.addColorStop(0.76, '#9333ea');
+        wg.addColorStop(1, 'rgba(15, 23, 42, 0.2)');
+        ctx.fillStyle = wg;
+        ctx.beginPath();
+        ctx.arc(gx, gy, (outerR - 6) * Math.max(0.25, rawOpen), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+        ctx.lineWidth = 2;
+        const rot = this.worldTime * 4.2;
+        for (let k = 0; k < 3; k++) {
+          ctx.beginPath();
+          ctx.arc(gx, gy, 12 + k * 9, rot + k * 2, rot + k * 2 + 1.4);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else {
+        ctx.fillStyle = 'rgba(7, 13, 28, 0.72)';
+        ctx.beginPath();
+        ctx.arc(gx, gy, outerR - 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Metallic rotating Stargate outer ring & chevrons
+      ctx.save();
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.arc(gx, gy, outerR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = ringCol;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([14, 10]);
+      ctx.beginPath();
+      ctx.arc(gx, gy, outerR, this.worldTime * (isPortal ? 1.8 : 0.4), this.worldTime * (isPortal ? 1.8 : 0.4) + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + (isPortal ? this.worldTime * 0.6 : 0);
+        const cx2 = gx + Math.cos(a) * outerR;
+        const cy2 = gy + Math.sin(a) * outerR;
+        ctx.fillStyle = isPortal ? '#fde047' : ringCol;
+        ctx.beginPath();
+        ctx.arc(cx2, cy2, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      if (isPortal && rawOpen > 0.35) {
+        ctx.font = 'bold 11px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#040614';
+        ctx.fillText('▲ ENTER WARP', gx + 1, gy - 58 - pulse * 5);
+        ctx.fillStyle = '#a5f3fc';
+        ctx.fillText('▲ ENTER WARP', gx, gy - 59 - pulse * 5);
+      } else if (this.altarPhase === 'charging') {
+        const ratio = Math.min(1, this.floorKills / Math.max(1, this.floorKillsTarget));
+        ctx.fillStyle = 'rgba(4, 10, 24, 0.78)';
+        ctx.fillRect(gx - 38, gy + 54, 76, 7);
+        ctx.fillStyle = '#67e8f9';
+        ctx.fillRect(gx - 37, gy + 55, 74 * ratio, 5);
+      } else if (isBoss) {
+        ctx.font = 'bold 9px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fb7185';
+        ctx.fillText('WARP LOCKED', gx, gy + 62);
+      }
+      return;
+    }
 
     // Outer raised archway platform
     ctx.fillStyle = '#0b0f18';
@@ -6634,6 +6965,175 @@ export class GameEngine {
 
   private drawProp(ctx: CanvasRenderingContext2D, prop: PropEntity) {
     const theme = getFloorTheme(this.themeFloor);
+    if (theme.realm === 3) {
+      // Every prop in Space Realm is a floating zero-G sci-fi object (no ground shadows, no stone/wood!)
+      const bob = Math.sin(this.worldTime * 3.1 + prop.seed * 6) * 3.5;
+      const py = prop.y + bob;
+      if (prop.kind === 'brazier') {
+        // Orbital Navigation Beacon / Solar Buoy
+        const pulse = 0.8 + Math.sin(this.worldTime * 6 + prop.seed) * 0.2;
+        const g = ctx.createRadialGradient(prop.x, py, 2, prop.x, py, 74 * pulse);
+        g.addColorStop(0, 'rgba(103, 232, 249, 0.28)');
+        g.addColorStop(1, 'rgba(103, 232, 249, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(prop.x, py, 74 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        // Solar wing fins
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fillRect(Math.round(prop.x - 16), Math.round(py - 3), 32, 6);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(Math.round(prop.x - 15), Math.round(py - 2), 9, 4);
+        ctx.fillRect(Math.round(prop.x + 6), Math.round(py - 2), 9, 4);
+        // Core emitter pod
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(prop.x, py, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#67e8f9';
+        ctx.beginPath();
+        ctx.arc(prop.x, py, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(prop.x, py, 2, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+      }
+      if (prop.kind === 'pillar') {
+        // Drifting Cratered Space Asteroid
+        ctx.save();
+        ctx.translate(prop.x, py);
+        ctx.rotate(prop.seed * 6 + this.worldTime * 0.08);
+        ctx.fillStyle = '#334155';
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        const r = prop.radius + 3;
+        ctx.moveTo(-r, -r * 0.35);
+        ctx.lineTo(-r * 0.25, -r * 0.95);
+        ctx.lineTo(r * 0.78, -r * 0.55);
+        ctx.lineTo(r * 0.95, r * 0.4);
+        ctx.lineTo(r * 0.2, r * 0.92);
+        ctx.lineTo(-r * 0.8, r * 0.55);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Rim crescent + craters
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.arc(-4, -3, 5, 0, Math.PI * 2);
+        ctx.arc(7, 5, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.38)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.78, -2.4, -0.6);
+        ctx.stroke();
+        ctx.restore();
+        return;
+      }
+      if (prop.kind === 'crate') {
+        // Floating Cargo Satellite Pod
+        ctx.save();
+        ctx.translate(prop.x, py);
+        ctx.fillStyle = '#1e293b';
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 2;
+        ctx.fillRect(-13, -11, 26, 22);
+        ctx.strokeRect(-13, -11, 26, 22);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(-18, -4, 5, 8);
+        ctx.fillRect(13, -4, 5, 8);
+        ctx.fillStyle = Math.sin(this.worldTime * 8 + prop.seed) > 0 ? '#fde047' : '#fb923c';
+        ctx.fillRect(-3, -3, 6, 6);
+        ctx.restore();
+        return;
+      }
+      if (prop.kind === 'chest') {
+        // Orbital Supply Capsule
+        ctx.save();
+        ctx.translate(prop.x, py);
+        if (!prop.opened) {
+          ctx.fillStyle = 'rgba(103, 232, 249, 0.25)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 26, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = prop.opened ? '#1e293b' : '#0f172a';
+        ctx.strokeStyle = prop.opened ? '#475569' : '#fde047';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = prop.opened ? '#334155' : '#67e8f9';
+        ctx.fillRect(-7, -3, 14, 6);
+        ctx.restore();
+        return;
+      }
+      if (prop.kind === 'mystery_box') {
+        // Quantum Anomaly Tesseract Cube
+        ctx.save();
+        ctx.translate(prop.x, py);
+        if (!prop.opened) {
+          ctx.fillStyle = 'rgba(232, 121, 249, 0.28)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 30, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.rotate(this.worldTime * 1.8);
+          ctx.strokeStyle = '#67e8f9';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(-14, -14, 28, 28);
+          ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = '#581c87';
+          ctx.strokeStyle = '#e879f9';
+          ctx.fillRect(-10, -10, 20, 20);
+          ctx.strokeRect(-10, -10, 20, 20);
+          ctx.restore();
+          ctx.font = 'bold 11px "Silkscreen", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#fef08a';
+          ctx.fillText('?', prop.x, py - 24);
+        } else {
+          ctx.strokeStyle = '#475569';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(-10, -10, 20, 20);
+          ctx.restore();
+        }
+        return;
+      }
+      if (prop.kind === 'shrine_frenzy' || prop.kind === 'shrine_magnet') {
+        const col = prop.kind === 'shrine_frenzy' ? '#fb923c' : '#67e8f9';
+        ctx.save();
+        ctx.translate(prop.x, py);
+        if (!prop.opened) {
+          ctx.fillStyle = col;
+          ctx.globalAlpha = 0.22;
+          ctx.beginPath();
+          ctx.arc(0, 0, 30, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 15, this.worldTime * 2, this.worldTime * 2 + Math.PI * 1.4);
+        ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(0, 0, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = prop.opened ? '#334155' : col;
+        ctx.beginPath();
+        ctx.arc(0, 0, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        return;
+      }
+      return;
+    }
+
     ctx.fillStyle = 'rgba(0,0,0,0.42)';
     ctx.beginPath();
     ctx.ellipse(prop.x, prop.y + 10, prop.radius + 3, prop.radius * 0.48, 0, 0, Math.PI * 2);
@@ -7014,7 +7514,9 @@ export class GameEngine {
   }
 
   private drawFloorDecals(ctx: CanvasRenderingContext2D) {
+    const inSpace = getFloorTheme(this.themeFloor).realm === 3;
     for (const d of this.floorDecals) {
+      if (inSpace && (d.kind === 'splat' || d.kind === 'bone')) continue;
       const alpha = Math.max(0, Math.min(1, d.life / Math.min(2.2, d.maxLife)));
       ctx.save();
       ctx.globalAlpha = alpha * (d.kind === 'scorch' ? 0.52 : d.kind === 'soul' ? 0.42 : 0.36);
@@ -7553,10 +8055,14 @@ export class GameEngine {
 
   private drawParticles(ctx: CanvasRenderingContext2D) {
     const theme = getFloorTheme(this.themeFloor);
-    // Floating ambient embers
-    for (const em of this.ambientEmbers) {
-      ctx.fillStyle = theme.torchColor;
-      ctx.globalAlpha = em.a * 0.55;
+    // Floating ambient embers (or twinkling cosmic stardust in Space Realm III!)
+    for (let i = 0; i < this.ambientEmbers.length; i++) {
+      const em = this.ambientEmbers[i];
+      ctx.fillStyle =
+        theme.realm === 3
+          ? i % 3 === 0 ? '#67e8f9' : i % 3 === 1 ? '#e879f9' : '#f8fafc'
+          : theme.torchColor;
+      ctx.globalAlpha = em.a * (theme.realm === 3 ? 0.65 : 0.55);
       ctx.fillRect(Math.round(em.x), Math.round(em.y), em.s, em.s);
     }
     ctx.globalAlpha = 1;
