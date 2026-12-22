@@ -347,7 +347,7 @@ export function TitleOverlay({
       )}
 
       {/* Clean single-row top navigation bar with Coin & Profile */}
-      <header className="landscape-compact-header relative z-40 w-full max-w-5xl mx-auto flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6 py-2.5 sm:py-3.5 border-b border-[#253046]/80">
+      <header className="landscape-compact-header relative z-40 w-full max-w-5xl mx-auto flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6 py-2 sm:py-3.5 border-b border-[#253046]/80">
         <button
           type="button"
           onClick={() => setTab('play')}
@@ -368,7 +368,7 @@ export function TitleOverlay({
                   if (item.id === 'ranks') onRefreshLeaderboard();
                   if (item.id === 'multi') onRefreshRooms();
                 }}
-                className={`min-h-[40px] px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`landscape-btn-compact min-h-[36px] sm:min-h-[40px] px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'text-[#fbbf24] border-b-2 border-[#fbbf24]'
                     : 'text-[#cbd5e1] hover:text-[#f8fafc] border-b-2 border-transparent'
@@ -3009,26 +3009,26 @@ interface MysteryBoxOverlayProps {
 
 export function MysteryBoxOverlay({ choices, onSelect }: MysteryBoxOverlayProps) {
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/82 backdrop-blur-[2px] overflow-y-auto custom-scroll">
+    <div className="landscape-compact-overlay fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-[#070a10]/82 backdrop-blur-[2px] overflow-y-auto custom-scroll">
       <div className="landscape-compact-panel w-full max-w-3xl pixel-panel border-[#c084fc] p-4 sm:p-6 my-auto">
-        <div className="mb-3 sm:mb-5">
-          <h2 className="font-pixel text-xl sm:text-3xl text-[#e879f9]">Mystery Chest</h2>
-          <p className="text-xs sm:text-sm text-[#cbd5e1]">
+        <div className="mb-2 sm:mb-5">
+          <h2 className="landscape-compact-title font-pixel text-xl sm:text-3xl text-[#e879f9]">Mystery Chest</h2>
+          <p className="landscape-hide-short text-xs sm:text-sm text-[#cbd5e1]">
             Choose 1 battle blessing to aid your fight
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="landscape-grid-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
           {choices.map((c, idx) => (
             <button
               key={c.id}
               type="button"
               onClick={() => onSelect(idx)}
-              className="group min-h-[48px] flex sm:flex-col justify-between items-center sm:items-stretch gap-3 text-left p-3 sm:p-4 bg-[#1a1830] border-2 border-[#433366] hover:border-[#e879f9] hover:bg-[#241f3f] transition-all cursor-pointer"
+              className="group min-h-[48px] flex sm:flex-col justify-between items-center sm:items-stretch gap-2 text-left p-2.5 sm:p-4 bg-[#1a1830] border-2 border-[#433366] hover:border-[#e879f9] hover:bg-[#241f3f] transition-all cursor-pointer"
             >
-              <div className="flex sm:flex-col items-center sm:items-start gap-3 sm:gap-0 flex-1">
-                <div className="flex items-center justify-between sm:w-full gap-2 sm:mb-2">
-                  <div className="h-10 w-10 flex items-center justify-center bg-[#0f0e1c] border border-[#3d2e5c] shrink-0">
+              <div className="flex sm:flex-col items-center sm:items-start gap-2 sm:gap-0 flex-1 min-w-0">
+                <div className="flex items-center justify-between sm:w-full gap-2 sm:mb-1.5">
+                  <div className="h-8 w-8 sm:h-10 sm:w-10 flex items-center justify-center bg-[#0f0e1c] border border-[#3d2e5c] shrink-0">
                     <MysteryIcon icon={c.icon} color={c.accent} />
                   </div>
                   <span className="hidden sm:inline font-mono text-xs text-[#a78bfa] tabular-nums">
@@ -3036,11 +3036,11 @@ export function MysteryBoxOverlay({ choices, onSelect }: MysteryBoxOverlayProps)
                   </span>
                 </div>
                 <div className="min-w-0">
-                  <div className="font-pixel text-xs sm:text-sm text-[#f8fafc]">{c.title}</div>
-                  <p className="text-[11px] sm:text-xs text-[#cbd5e1] mt-1 leading-snug">{c.subtitle}</p>
+                  <div className="font-pixel text-[11px] sm:text-sm text-[#f8fafc] leading-tight">{c.title}</div>
+                  <p className="text-[10px] sm:text-xs text-[#cbd5e1] mt-0.5 leading-snug">{c.subtitle}</p>
                 </div>
               </div>
-              <div className="sm:mt-3 sm:pt-2 sm:border-t sm:border-[#342850] text-xs font-semibold text-[#e879f9] shrink-0">
+              <div className="landscape-hide-short sm:mt-2 sm:pt-2 sm:border-t sm:border-[#342850] text-xs font-semibold text-[#e879f9] shrink-0">
                 Claim
               </div>
             </button>
@@ -3063,32 +3063,32 @@ export function CampShrineOverlay({ meta, onBuy, onRefund, onBack, onStart }: Ca
   const investedGold = getCampInvestedGold(meta.campRanks);
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/84 backdrop-blur-[2px] overflow-y-auto custom-scroll">
-      <div className="w-full max-w-2xl pixel-panel p-4 sm:p-6 my-auto">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+    <div className="landscape-compact-overlay fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-[#070a10]/84 backdrop-blur-[2px] overflow-y-auto custom-scroll">
+      <div className="landscape-compact-panel w-full max-w-3xl pixel-panel p-4 sm:p-6 my-auto">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 sm:mb-4">
           <div>
-            <h2 className="font-pixel text-xl sm:text-2xl text-[#fbbf24]">Camp Upgrades</h2>
-            <p className="text-xs text-[#94a3b8]">Permanent bonuses kept across every run</p>
+            <h2 className="landscape-compact-title font-pixel text-xl sm:text-2xl text-[#fbbf24]">Camp Upgrades</h2>
+            <p className="landscape-hide-short text-xs text-[#94a3b8]">Permanent bonuses kept across every run</p>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             {investedGold > 0 && (
               <button
                 type="button"
                 onClick={onRefund}
-                className="pixel-btn min-h-[40px] inline-flex items-center gap-1.5 bg-[#1e2638] text-[#cbd5e1] text-xs font-semibold px-3 py-2 cursor-pointer whitespace-nowrap"
+                className="landscape-btn-compact pixel-btn min-h-[38px] inline-flex items-center gap-1 bg-[#1e2638] text-[#cbd5e1] text-xs font-semibold px-2.5 py-1.5 cursor-pointer whitespace-nowrap"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Refund ({investedGold}g)
               </button>
             )}
             <div className="flex items-center gap-1.5 font-pixel text-sm sm:text-base text-[#fbbf24] tabular-nums">
-              <PixelCoin size={19} />
+              <PixelCoin size={18} />
               {meta.gold.toLocaleString()}
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="landscape-grid-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
           {CAMP_UPGRADES.map((def) => {
             const rank = meta.campRanks[def.id] ?? 0;
             const maxed = rank >= def.maxRank;
@@ -3098,20 +3098,20 @@ export function CampShrineOverlay({ meta, onBuy, onRefund, onBack, onStart }: Ca
             return (
               <div
                 key={def.id}
-                className="flex items-center justify-between gap-3 p-3 bg-[#181f2e] border border-[#2d374e]"
+                className="flex items-center justify-between gap-2 p-2 sm:p-3 bg-[#181f2e] border border-[#2d374e]"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-pixel text-xs sm:text-sm text-[#f8fafc]">{def.name}</span>
-                    <span className="text-xs text-[#94a3b8] tabular-nums">{rank}/{def.maxRank}</span>
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="font-pixel text-[11px] sm:text-sm text-[#f8fafc] truncate">{def.name}</span>
+                    <span className="text-[10px] sm:text-xs text-[#94a3b8] tabular-nums shrink-0">{rank}/{def.maxRank}</span>
                   </div>
-                  <p className="text-[11px] text-[#cbd5e1] mt-0.5">{def.perRankLabel} · {def.description}</p>
+                  <p className="text-[10px] sm:text-[11px] text-[#cbd5e1] mt-0.5 truncate">{def.perRankLabel} · {def.description}</p>
                 </div>
                 <button
                   type="button"
                   disabled={!canAfford}
                   onClick={() => onBuy(def.id)}
-                  className={`pixel-btn min-h-[42px] px-3 py-2 text-xs font-pixel tabular-nums shrink-0 whitespace-nowrap ${
+                  className={`landscape-btn-compact pixel-btn min-h-[38px] px-2.5 py-1.5 text-[11px] font-pixel tabular-nums shrink-0 whitespace-nowrap ${
                     maxed
                       ? 'bg-[#1f2937] text-[#4ade80] cursor-default opacity-85'
                       : canAfford
@@ -3126,18 +3126,18 @@ export function CampShrineOverlay({ meta, onBuy, onRefund, onBack, onStart }: Ca
           })}
         </div>
 
-        <div className="mt-5 flex items-center justify-between gap-3">
+        <div className="mt-3 sm:mt-5 flex items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={onBack}
-            className="pixel-btn min-h-[44px] bg-[#1f2738] text-[#e2e8f0] text-sm font-semibold px-4 py-2.5 cursor-pointer whitespace-nowrap"
+            className="landscape-btn-compact pixel-btn min-h-[42px] bg-[#1f2738] text-[#e2e8f0] text-xs sm:text-sm font-semibold px-4 py-2 cursor-pointer whitespace-nowrap"
           >
             Main Menu
           </button>
           <button
             type="button"
             onClick={onStart}
-            className="pixel-btn min-h-[44px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold px-6 py-2.5 cursor-pointer whitespace-nowrap"
+            className="landscape-btn-compact pixel-btn min-h-[42px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-xs sm:text-sm font-bold px-5 py-2 cursor-pointer whitespace-nowrap"
           >
             <Play className="h-4 w-4 fill-current" />
             Play Again
@@ -3169,19 +3169,19 @@ export function PauseOverlay({
   const hero = HERO_CLASSES[hud.heroClass];
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/78 backdrop-blur-[2px] overflow-y-auto custom-scroll">
-      <div className="landscape-compact-panel w-full max-w-lg pixel-panel p-4 sm:p-6 flex flex-col gap-3.5 my-auto">
+    <div className="landscape-compact-overlay fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-[#070a10]/78 backdrop-blur-[2px] overflow-y-auto custom-scroll">
+      <div className="landscape-compact-panel landscape-tight-gap w-full max-w-lg pixel-panel p-4 sm:p-6 flex flex-col gap-2.5 sm:gap-3.5 my-auto">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-[#fbbf24]">
-            <Pause className="h-5 w-5" />
-            <h2 className="font-pixel text-xl sm:text-2xl">Paused</h2>
+            <Pause className="h-4 w-4 sm:h-5 sm:w-5" />
+            <h2 className="landscape-compact-title font-pixel text-xl sm:text-2xl">Paused</h2>
           </div>
           <div className="text-xs font-semibold truncate" style={{ color: diff.accent }}>
             {hero.name} · {diff.name}
           </div>
         </div>
 
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-center">
+        <div className="grid grid-cols-6 gap-1 sm:gap-1.5 text-center">
           {[
             { label: 'DMG', value: hud.stats.damage },
             { label: 'SPD', value: hud.stats.moveSpeed },
@@ -3190,27 +3190,27 @@ export function PauseOverlay({
             { label: 'Atk/s', value: hud.stats.attackSpeed },
             { label: 'Mag', value: hud.stats.magnetRadius },
           ].map((s) => (
-            <div key={s.label} className="bg-[#151b28] border border-[#283247] p-2">
-              <div className="text-[10px] text-[#94a3b8]">{s.label}</div>
-              <div className="font-mono text-xs sm:text-sm font-bold text-[#f8fafc] tabular-nums">{s.value}</div>
+            <div key={s.label} className="bg-[#151b28] border border-[#283247] p-1.5 sm:p-2">
+              <div className="text-[9px] sm:text-[10px] text-[#94a3b8]">{s.label}</div>
+              <div className="font-mono text-[11px] sm:text-sm font-bold text-[#f8fafc] tabular-nums">{s.value}</div>
             </div>
           ))}
         </div>
 
         {/* Quick Mobile Control Toggles inside Pause */}
-        <div className="flex flex-wrap items-center gap-2 bg-[#151b28] border border-[#283247] p-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2 bg-[#151b28] border border-[#283247] p-2 text-xs">
           <span className="text-[#94a3b8] mr-auto">Touch Controls</span>
           <button
             type="button"
             onClick={() => onSetTouchMode(hud.touchMode === 'joystick' ? 'dpad' : 'joystick')}
-            className="min-h-[38px] px-3 bg-[#1e2638] border border-[#35415c] text-[#f8fafc] font-semibold cursor-pointer"
+            className="landscape-btn-compact min-h-[34px] px-2.5 bg-[#1e2638] border border-[#35415c] text-[#f8fafc] font-semibold cursor-pointer"
           >
             {hud.touchMode === 'joystick' ? 'Joystick' : 'D-Pad'}
           </button>
           <button
             type="button"
             onClick={onToggleForceTouch}
-            className={`min-h-[38px] px-3 border font-semibold cursor-pointer ${
+            className={`landscape-btn-compact min-h-[34px] px-2.5 border font-semibold cursor-pointer ${
               hud.forceTouchControls
                 ? 'bg-[#10b981] border-[#34d399] text-[#052e16]'
                 : 'bg-[#1e2638] border-[#35415c] text-[#cbd5e1]'
@@ -3221,12 +3221,12 @@ export function PauseOverlay({
         </div>
 
         {hud.activeUpgrades.length > 0 && (
-          <div className="bg-[#151b28] border border-[#283247] p-2.5">
-            <div className="flex items-center gap-1.5 text-[11px] text-[#94a3b8] mb-1">
-              <Swords className="h-3.5 w-3.5" />
+          <div className="bg-[#151b28] border border-[#283247] p-2">
+            <div className="flex items-center gap-1.5 text-[10px] text-[#94a3b8] mb-0.5">
+              <Swords className="h-3 w-3" />
               Active Build
             </div>
-            <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums">
+            <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] tabular-nums max-h-14 overflow-y-auto custom-scroll">
               {hud.activeUpgrades.map((u) => (
                 <span key={u.id} style={{ color: u.accent }} className="font-medium">
                   {u.name} Lv {u.level}
@@ -3240,21 +3240,21 @@ export function PauseOverlay({
           <button
             type="button"
             onClick={onResume}
-            className="pixel-btn min-h-[46px] bg-[#f59e0b] text-[#11151f] font-pixel text-xs sm:text-sm font-bold cursor-pointer"
+            className="landscape-btn-compact pixel-btn min-h-[42px] bg-[#f59e0b] text-[#11151f] font-pixel text-xs sm:text-sm font-bold cursor-pointer"
           >
             Resume
           </button>
           <button
             type="button"
             onClick={onRestart}
-            className="pixel-btn min-h-[46px] bg-[#222a3d] text-[#f8fafc] font-semibold text-xs sm:text-sm cursor-pointer"
+            className="landscape-btn-compact pixel-btn min-h-[42px] bg-[#222a3d] text-[#f8fafc] font-semibold text-xs sm:text-sm cursor-pointer"
           >
             Restart
           </button>
           <button
             type="button"
             onClick={onTitle}
-            className="pixel-btn min-h-[46px] bg-[#19202f] text-[#cbd5e1] font-semibold text-xs sm:text-sm cursor-pointer"
+            className="landscape-btn-compact pixel-btn min-h-[42px] bg-[#19202f] text-[#cbd5e1] font-semibold text-xs sm:text-sm cursor-pointer"
           >
             Menu
           </button>
@@ -3288,38 +3288,38 @@ export function StageClearOverlay({
   const nextLabel = curStage.realm === 3 ? `Orbital ${curStage.realmStageIndex + 1}` : curStage.realm === 2 ? `Wilds ${curStage.realmStageIndex + 1}` : `Stage ${hud.stageNumber + 1}`;
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/85 backdrop-blur-[2px] overflow-y-auto custom-scroll">
-      <div className="landscape-compact-panel w-full max-w-lg pixel-panel p-5 sm:p-6 text-center my-auto border-[#fbbf24]">
-        <div className="flex justify-center mb-2">
-          <StarRow earned={hud.stageStarsEarned} size={32} />
-        </div>
-        <h2 className="font-pixel text-2xl sm:text-3xl text-[#fde047]">{stageLabel} Clear!</h2>
-        <p className="text-xs sm:text-sm text-[#cbd5e1] mt-1">{hud.stageName}</p>
-        {hud.nextStageUnlocked && (
-          <div className="mt-1.5 text-xs font-pixel text-[#4ade80]">
-            {nextLabel} Unlocked
+    <div className="landscape-compact-overlay fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-[#070a10]/85 backdrop-blur-[2px] overflow-y-auto custom-scroll">
+      <div className="landscape-compact-panel w-full max-w-2xl pixel-panel p-4 sm:p-6 text-center my-auto border-[#fbbf24]">
+        <div className="flex items-center justify-center gap-3 mb-1.5 sm:mb-2">
+          <StarRow earned={hud.stageStarsEarned} size={26} />
+          <div className="text-left">
+            <h2 className="landscape-compact-title font-pixel text-xl sm:text-3xl text-[#fde047]">{stageLabel} Clear!</h2>
+            <p className="text-[11px] sm:text-sm text-[#cbd5e1] leading-tight">
+              {hud.stageName}
+              {hud.nextStageUnlocked && <span className="ml-2 font-pixel text-[10px] text-[#4ade80]">· {nextLabel} Unlocked</span>}
+            </p>
           </div>
-        )}
+        </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+        <div className="mt-2.5 sm:mt-4 grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-center">
           {[
-            { label: 'Bonus Gold', value: `+${hud.stageBonusGold}` },
+            { label: 'Bonus', value: `+${hud.stageBonusGold}g` },
             { label: 'Score', value: hud.score.toLocaleString() },
             { label: 'Time', value: formatTime(hud.timeSeconds) },
             { label: 'Kills', value: hud.kills },
             { label: 'Combo', value: `${hud.bestRunCombo}x` },
-            { label: 'Bank Gold', value: meta.gold.toLocaleString() },
+            { label: 'Bank', value: meta.gold.toLocaleString() },
           ].map((stat) => (
-            <div key={stat.label} className="bg-[#151b28] border border-[#283247] p-2">
-              <div className="text-[10px] text-[#94a3b8]">{stat.label}</div>
-              <div className="font-pixel text-xs sm:text-sm text-[#f8fafc] tabular-nums mt-0.5">{stat.value}</div>
+            <div key={stat.label} className="bg-[#151b28] border border-[#283247] p-1.5 sm:p-2">
+              <div className="text-[9px] sm:text-[10px] text-[#94a3b8]">{stat.label}</div>
+              <div className="font-pixel text-[11px] sm:text-xs text-[#f8fafc] tabular-nums mt-0.5">{stat.value}</div>
             </div>
           ))}
         </div>
 
         {hud.lastDropRelic && (
           <div
-            className="mt-3 p-2.5 border-2 text-left"
+            className="mt-2 sm:mt-3 p-2 border-2 text-left"
             style={{
               backgroundColor: RELIC_RARITY_META[hud.lastDropRelic.rarity].bg,
               borderColor: RELIC_RARITY_META[hud.lastDropRelic.rarity].border,
@@ -3327,32 +3327,31 @@ export function StageClearOverlay({
           >
             <div className="flex items-center justify-between text-[10px] font-pixel">
               <span style={{ color: RELIC_RARITY_META[hud.lastDropRelic.rarity].color }}>
-                Relic Found · {RELIC_RARITY_META[hud.lastDropRelic.rarity].label}
+                Relic · {hud.lastDropRelic.name} ({RELIC_RARITY_META[hud.lastDropRelic.rarity].label})
               </span>
               <span className="text-[#94a3b8] uppercase">{hud.lastDropRelic.slot}</span>
             </div>
-            <div className="font-semibold text-xs text-[#f8fafc] mt-0.5">{hud.lastDropRelic.name}</div>
-            <div className="text-[10px] text-[#cbd5e1] mt-0.5">
+            <div className="text-[10px] text-[#cbd5e1] mt-0.5 truncate">
               {hud.lastDropRelic.affixes.map((af) => formatRelicAffix(af, hud.lastDropRelic!.level)).join(' · ')}
             </div>
           </div>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+        <div className="mt-3 sm:mt-4 flex flex-wrap items-center justify-center gap-2">
           {hasNext ? (
             <button
               type="button"
               onClick={onNextStage}
-              className="pixel-btn min-h-[46px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold px-6 py-2.5 cursor-pointer whitespace-nowrap"
+              className="landscape-btn-compact pixel-btn min-h-[42px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-xs sm:text-sm font-bold px-5 py-2 cursor-pointer whitespace-nowrap"
             >
-              Stage {curStage.realm === 2 ? `W${curStage.realmStageIndex + 1}` : hud.stageNumber + 1}
+              {nextLabel}
               <ArrowRight className="h-4 w-4" />
             </button>
           ) : (
             <button
               type="button"
               onClick={onTitle}
-              className="pixel-btn min-h-[46px] inline-flex items-center gap-2 bg-[#10b981] text-[#052e16] font-pixel text-sm font-bold px-6 py-2.5 cursor-pointer whitespace-nowrap"
+              className="landscape-btn-compact pixel-btn min-h-[42px] inline-flex items-center gap-2 bg-[#10b981] text-[#052e16] font-pixel text-xs sm:text-sm font-bold px-5 py-2 cursor-pointer whitespace-nowrap"
             >
               <Trophy className="h-4 w-4" />
               Victory!
@@ -3361,20 +3360,20 @@ export function StageClearOverlay({
           <button
             type="button"
             onClick={onReplay}
-            className="pixel-btn min-h-[46px] bg-[#20283b] text-[#f8fafc] text-xs sm:text-sm font-semibold px-4 py-2.5 cursor-pointer whitespace-nowrap"
+            className="landscape-btn-compact pixel-btn min-h-[42px] bg-[#20283b] text-[#f8fafc] text-xs sm:text-sm font-semibold px-4 py-2 cursor-pointer whitespace-nowrap"
           >
             Replay
           </button>
           <button
             type="button"
             onClick={onOpenCamp}
-            className="pixel-btn min-h-[46px] bg-[#1e2638] text-[#fbbf24] text-xs sm:text-sm font-semibold px-4 py-2.5 cursor-pointer whitespace-nowrap"
+            className="landscape-btn-compact pixel-btn min-h-[42px] bg-[#1e2638] text-[#fbbf24] text-xs sm:text-sm font-semibold px-4 py-2 cursor-pointer whitespace-nowrap"
           >
             Upgrades
           </button>
         </div>
 
-        <div className="mt-4 pt-3 border-t border-[#283247]">
+        <div className="mt-2.5 sm:mt-4 pt-2 sm:pt-3 border-t border-[#283247]">
           <SocialShareButtons
             floor={hud.stageNumber}
             score={hud.score}
@@ -3400,45 +3399,44 @@ export function GameOverOverlay({ hud, meta, onPlayAgain, onOpenCamp, onTitle }:
   const diff = DIFFICULTIES[hud.difficulty];
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/85 backdrop-blur-[2px] overflow-y-auto custom-scroll">
-      <div className="landscape-compact-panel w-full max-w-lg pixel-panel p-5 sm:p-6 text-center my-auto">
-        <div className="flex justify-center mb-2">
-          <div className="bg-[#0e121b] border border-[#2c364d] px-3 pt-1">
-            <SpritePreview hero={hud.heroClass} skin={hud.heroSkin} active={false} size={56} />
+    <div className="landscape-compact-overlay fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-[#070a10]/85 backdrop-blur-[2px] overflow-y-auto custom-scroll">
+      <div className="landscape-compact-panel w-full max-w-2xl pixel-panel p-4 sm:p-6 text-center my-auto">
+        <div className="flex items-center justify-center gap-3 mb-1.5 sm:mb-2">
+          <div className="bg-[#0e121b] border border-[#2c364d] px-2 pt-0.5 shrink-0">
+            <SpritePreview hero={hud.heroClass} skin={hud.heroSkin} active={false} size={44} />
+          </div>
+          <div className="text-left">
+            <h2 className="landscape-compact-title font-pixel text-xl sm:text-3xl text-[#f43f5e]">Run Ended</h2>
+            <p className="text-[11px] sm:text-sm text-[#cbd5e1] leading-tight">
+              {hud.lastRunCause} · <span style={{ color: diff.accent }}>{diff.name}</span>
+              {(hud.isNewBestScore || hud.isNewBestFloor) && (
+                <span className="ml-2 font-pixel text-[10px] text-[#fde047]">
+                  ★ {hud.isNewBestFloor ? `Best ${hud.floor}` : `Best ${hud.score.toLocaleString()}`}
+                </span>
+              )}
+            </p>
           </div>
         </div>
 
-        <h2 className="font-pixel text-2xl sm:text-3xl text-[#f43f5e]">Run Ended</h2>
-        <p className="text-xs sm:text-sm text-[#cbd5e1] mt-1">
-          {hud.lastRunCause} · <span style={{ color: diff.accent }}>{diff.name}</span>
-        </p>
-
-        {(hud.isNewBestScore || hud.isNewBestFloor) && (
-          <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-pixel text-[#fde047]">
-            <Trophy className="h-4 w-4" />
-            {hud.isNewBestFloor ? `New Best: ${hud.floor}` : `New Best Score: ${hud.score.toLocaleString()}`}
-          </div>
-        )}
-
-        <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+        <div className="mt-2.5 sm:mt-4 grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-center">
           {[
             { label: hud.gameMode === 'campaign' ? 'Stage' : 'Floor', value: `${hud.floor}` },
             { label: 'Score', value: hud.score.toLocaleString() },
             { label: 'Kills', value: hud.kills.toLocaleString() },
-            { label: 'Best Combo', value: `${hud.bestRunCombo}x` },
+            { label: 'Combo', value: `${hud.bestRunCombo}x` },
             { label: 'Time', value: formatTime(hud.timeSeconds) },
             { label: 'Gold', value: `+${hud.gold}` },
           ].map((stat) => (
-            <div key={stat.label} className="bg-[#151b28] border border-[#283247] p-2">
-              <div className="text-[10px] text-[#94a3b8]">{stat.label}</div>
-              <div className="font-pixel text-xs sm:text-sm text-[#f8fafc] tabular-nums mt-0.5">{stat.value}</div>
+            <div key={stat.label} className="bg-[#151b28] border border-[#283247] p-1.5 sm:p-2">
+              <div className="text-[9px] sm:text-[10px] text-[#94a3b8]">{stat.label}</div>
+              <div className="font-pixel text-[11px] sm:text-xs text-[#f8fafc] tabular-nums mt-0.5">{stat.value}</div>
             </div>
           ))}
         </div>
 
         {hud.lastDropRelic && (
           <div
-            className="mt-3 p-2.5 border-2 text-left"
+            className="mt-2 sm:mt-3 p-2 border-2 text-left"
             style={{
               backgroundColor: RELIC_RARITY_META[hud.lastDropRelic.rarity].bg,
               borderColor: RELIC_RARITY_META[hud.lastDropRelic.rarity].border,
@@ -3446,22 +3444,21 @@ export function GameOverOverlay({ hud, meta, onPlayAgain, onOpenCamp, onTitle }:
           >
             <div className="flex items-center justify-between text-[10px] font-pixel">
               <span style={{ color: RELIC_RARITY_META[hud.lastDropRelic.rarity].color }}>
-                Relic Found · {RELIC_RARITY_META[hud.lastDropRelic.rarity].label}
+                Relic · {hud.lastDropRelic.name} ({RELIC_RARITY_META[hud.lastDropRelic.rarity].label})
               </span>
               <span className="text-[#94a3b8] uppercase">{hud.lastDropRelic.slot}</span>
             </div>
-            <div className="font-semibold text-xs text-[#f8fafc] mt-0.5">{hud.lastDropRelic.name}</div>
-            <div className="text-[10px] text-[#cbd5e1] mt-0.5">
+            <div className="text-[10px] text-[#cbd5e1] mt-0.5 truncate">
               {hud.lastDropRelic.affixes.map((af) => formatRelicAffix(af, hud.lastDropRelic!.level)).join(' · ')}
             </div>
           </div>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+        <div className="mt-3 sm:mt-4 flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
             onClick={onPlayAgain}
-            className="pixel-btn min-h-[46px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold px-6 py-2.5 cursor-pointer whitespace-nowrap"
+            className="landscape-btn-compact pixel-btn min-h-[42px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-xs sm:text-sm font-bold px-5 py-2 cursor-pointer whitespace-nowrap"
           >
             <RotateCcw className="h-4 w-4" />
             Play Again
@@ -3469,22 +3466,22 @@ export function GameOverOverlay({ hud, meta, onPlayAgain, onOpenCamp, onTitle }:
           <button
             type="button"
             onClick={onOpenCamp}
-            className="pixel-btn min-h-[46px] inline-flex items-center gap-1.5 bg-[#20283b] text-[#f8fafc] text-xs sm:text-sm font-semibold px-4 py-2.5 cursor-pointer whitespace-nowrap"
+            className="landscape-btn-compact pixel-btn min-h-[42px] inline-flex items-center gap-1.5 bg-[#20283b] text-[#f8fafc] text-xs sm:text-sm font-semibold px-4 py-2 cursor-pointer whitespace-nowrap"
           >
-            <PixelCoin size={16} />
+            <PixelCoin size={15} />
             Upgrades ({meta.gold})
           </button>
           <button
             type="button"
             onClick={onTitle}
-            className="pixel-btn min-h-[46px] bg-[#181f2e] text-[#cbd5e1] text-xs sm:text-sm font-semibold px-4 py-2.5 cursor-pointer whitespace-nowrap"
+            className="landscape-btn-compact pixel-btn min-h-[42px] bg-[#181f2e] text-[#cbd5e1] text-xs sm:text-sm font-semibold px-4 py-2 cursor-pointer whitespace-nowrap"
           >
             Menu
           </button>
         </div>
 
-        <div className="mt-4 pt-3 border-t border-[#283247]">
-          <p className="text-xs text-[#94a3b8] mb-2">Share your run</p>
+        <div className="mt-2.5 sm:mt-4 pt-2 sm:pt-3 border-t border-[#283247]">
+          <p className="landscape-hide-short text-xs text-[#94a3b8] mb-2">Share your run</p>
           <SocialShareButtons
             floor={hud.floor}
             score={hud.score}
@@ -3509,21 +3506,22 @@ export function MpMatchOverOverlay({ result, lastDropRelic, onRematch, onLeaveRo
   const delta = result.eloDelta ?? 0;
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#070a10]/86 backdrop-blur-[2px] overflow-y-auto custom-scroll">
-      <div className="landscape-compact-panel w-full max-w-lg pixel-panel p-5 sm:p-6 text-center my-auto border-[#fbbf24]">
-        <div className="flex justify-center mb-2">
-          <Trophy className={`h-10 w-10 ${result.won ? 'text-[#fde047]' : 'text-[#94a3b8]'}`} />
+    <div className="landscape-compact-overlay fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-[#070a10]/86 backdrop-blur-[2px] overflow-y-auto custom-scroll">
+      <div className="landscape-compact-panel w-full max-w-2xl pixel-panel p-4 sm:p-6 text-center my-auto border-[#fbbf24]">
+        <div className="flex items-center justify-center gap-2.5 mb-1.5 sm:mb-2">
+          <Trophy className={`h-7 w-7 sm:h-10 sm:w-10 ${result.won ? 'text-[#fde047]' : 'text-[#94a3b8]'}`} />
+          <div className="text-left">
+            <h2 className={`landscape-compact-title font-pixel text-xl sm:text-3xl ${result.won ? 'text-[#fde047]' : 'text-[#f43f5e]'}`}>
+              {result.mode === 'duel_1v1' ? (result.won ? 'Duel Victory!' : 'Duel Defeat') : 'Co-op Summary'}
+            </h2>
+            <p className="text-[11px] sm:text-sm text-[#cbd5e1] leading-tight">
+              {result.reason} · Winner: <span className="text-[#fbbf24] font-semibold">{result.winnerName}</span>
+            </p>
+          </div>
         </div>
 
-        <h2 className={`font-pixel text-2xl sm:text-3xl ${result.won ? 'text-[#fde047]' : 'text-[#f43f5e]'}`}>
-          {result.mode === 'duel_1v1' ? (result.won ? 'Duel Victory!' : 'Duel Defeat') : 'Co-op Summary'}
-        </h2>
-        <p className="text-xs sm:text-sm text-[#cbd5e1] mt-1">
-          {result.reason} · Winner: <span className="text-[#fbbf24] font-semibold">{result.winnerName}</span>
-        </p>
-
         {result.mode === 'duel_1v1' && result.newElo !== undefined && rank && (
-          <div className="mt-3 bg-[#121826] border border-[#2f3b58] px-3 py-2 flex items-center justify-between text-xs">
+          <div className="mt-2 bg-[#121826] border border-[#2f3b58] px-3 py-1.5 flex items-center justify-between text-xs">
             <div className="flex items-center gap-2">
               <Award className="h-4 w-4" style={{ color: rank.color }} />
               <span className="font-pixel" style={{ color: rank.color }}>{rank.tier}</span>
@@ -3537,33 +3535,33 @@ export function MpMatchOverOverlay({ result, lastDropRelic, onRematch, onLeaveRo
           </div>
         )}
 
-        <div className="mt-4 grid grid-cols-2 gap-2.5 text-center">
-          <div className="bg-[#151b28] border border-[#38bdf8]/50 p-3">
-            <div className="text-[11px] text-[#38bdf8] font-semibold truncate">{result.myName} (You)</div>
-            <div className="font-pixel text-sm text-[#f8fafc] mt-1 tabular-nums">{result.myKills} Kills</div>
+        <div className="mt-2.5 sm:mt-4 grid grid-cols-2 gap-2 text-center">
+          <div className="bg-[#151b28] border border-[#38bdf8]/50 p-2 sm:p-3">
+            <div className="text-[10px] text-[#38bdf8] font-semibold truncate">{result.myName} (You)</div>
+            <div className="font-pixel text-xs sm:text-sm text-[#f8fafc] mt-0.5 tabular-nums">{result.myKills} Kills</div>
           </div>
-          <div className="bg-[#151b28] border border-[#f43f5e]/50 p-3">
-            <div className="text-[11px] text-[#fda4af] font-semibold truncate">{result.oppName}</div>
-            <div className="font-pixel text-sm text-[#f8fafc] mt-1 tabular-nums">{result.oppKills} Kills</div>
+          <div className="bg-[#151b28] border border-[#f43f5e]/50 p-2 sm:p-3">
+            <div className="text-[10px] text-[#fda4af] font-semibold truncate">{result.oppName}</div>
+            <div className="font-pixel text-xs sm:text-sm text-[#f8fafc] mt-0.5 tabular-nums">{result.oppKills} Kills</div>
           </div>
         </div>
 
-        <div className="mt-2.5 grid grid-cols-3 gap-2 text-center">
-          <div className="bg-[#151b28] border border-[#283247] p-2">
-            <div className="text-[10px] text-[#94a3b8]">Time</div>
-            <div className="font-pixel text-xs sm:text-sm text-[#f8fafc] tabular-nums mt-0.5">
+        <div className="mt-2 grid grid-cols-3 gap-1.5 text-center">
+          <div className="bg-[#151b28] border border-[#283247] p-1.5 sm:p-2">
+            <div className="text-[9px] sm:text-[10px] text-[#94a3b8]">Time</div>
+            <div className="font-pixel text-[11px] sm:text-sm text-[#f8fafc] tabular-nums mt-0.5">
               {formatTime(result.timeSeconds)}
             </div>
           </div>
-          <div className="bg-[#151b28] border border-[#283247] p-2">
-            <div className="text-[10px] text-[#94a3b8]">Score</div>
-            <div className="font-pixel text-xs sm:text-sm text-[#f8fafc] tabular-nums mt-0.5">
+          <div className="bg-[#151b28] border border-[#283247] p-1.5 sm:p-2">
+            <div className="text-[9px] sm:text-[10px] text-[#94a3b8]">Score</div>
+            <div className="font-pixel text-[11px] sm:text-sm text-[#f8fafc] tabular-nums mt-0.5">
               {result.score.toLocaleString()}
             </div>
           </div>
-          <div className="bg-[#151b28] border border-[#283247] p-2">
-            <div className="text-[10px] text-[#94a3b8]">Gold Earned</div>
-            <div className="font-pixel text-xs sm:text-sm text-[#fbbf24] tabular-nums mt-0.5">
+          <div className="bg-[#151b28] border border-[#283247] p-1.5 sm:p-2">
+            <div className="text-[9px] sm:text-[10px] text-[#94a3b8]">Gold Earned</div>
+            <div className="font-pixel text-[11px] sm:text-sm text-[#fbbf24] tabular-nums mt-0.5">
               +{result.goldEarned}
             </div>
           </div>
@@ -3571,7 +3569,7 @@ export function MpMatchOverOverlay({ result, lastDropRelic, onRematch, onLeaveRo
 
         {lastDropRelic && (
           <div
-            className="mt-3 p-2.5 border-2 text-left"
+            className="mt-2 p-2 border-2 text-left"
             style={{
               backgroundColor: RELIC_RARITY_META[lastDropRelic.rarity].bg,
               borderColor: RELIC_RARITY_META[lastDropRelic.rarity].border,
@@ -3579,22 +3577,21 @@ export function MpMatchOverOverlay({ result, lastDropRelic, onRematch, onLeaveRo
           >
             <div className="flex items-center justify-between text-[10px] font-pixel">
               <span style={{ color: RELIC_RARITY_META[lastDropRelic.rarity].color }}>
-                Spoils Found · {RELIC_RARITY_META[lastDropRelic.rarity].label}
+                Spoils · {lastDropRelic.name} ({RELIC_RARITY_META[lastDropRelic.rarity].label})
               </span>
               <span className="text-[#94a3b8] uppercase">{lastDropRelic.slot}</span>
             </div>
-            <div className="font-semibold text-xs text-[#f8fafc] mt-0.5">{lastDropRelic.name}</div>
-            <div className="text-[10px] text-[#cbd5e1] mt-0.5">
+            <div className="text-[10px] text-[#cbd5e1] mt-0.5 truncate">
               {lastDropRelic.affixes.map((af) => formatRelicAffix(af, lastDropRelic.level)).join(' · ')}
             </div>
           </div>
         )}
 
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+        <div className="mt-3 sm:mt-5 flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
             onClick={onRematch}
-            className="pixel-btn min-h-[46px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold px-6 py-2.5 cursor-pointer whitespace-nowrap"
+            className="landscape-btn-compact pixel-btn min-h-[42px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-xs sm:text-sm font-bold px-5 py-2 cursor-pointer whitespace-nowrap"
           >
             <RotateCcw className="h-4 w-4" />
             Rematch
@@ -3602,7 +3599,7 @@ export function MpMatchOverOverlay({ result, lastDropRelic, onRematch, onLeaveRo
           <button
             type="button"
             onClick={onLeaveRoom}
-            className="pixel-btn min-h-[46px] bg-[#1e2638] text-[#e2e8f0] text-xs sm:text-sm font-semibold px-5 py-2.5 cursor-pointer whitespace-nowrap"
+            className="landscape-btn-compact pixel-btn min-h-[42px] bg-[#1e2638] text-[#e2e8f0] text-xs sm:text-sm font-semibold px-4 py-2 cursor-pointer whitespace-nowrap"
           >
             Back to Menu
           </button>

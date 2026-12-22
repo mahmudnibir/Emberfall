@@ -164,6 +164,7 @@ export default function App() {
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [isPortraitMobile, setIsPortraitMobile] = useState(false);
   const [rotateHintDismissed, setRotateHintDismissed] = useState(false);
+  const [dismissedToastId, setDismissedToastId] = useState<number | null>(null);
 
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
@@ -745,31 +746,31 @@ export default function App() {
 
       {/* Unobtrusive Top Active HUD (safe-area aware for landscape phones!) */}
       {showActiveHud && hud && (
-        <div className="pointer-events-none fixed inset-x-0 top-0 z-10 safe-area-hud flex flex-col gap-1.5">
+        <div className="pointer-events-none fixed inset-x-0 top-0 z-10 safe-area-hud flex flex-col gap-1">
           <div className="flex items-start justify-between gap-2">
             {/* Left: HP, XP & Active Buff */}
-            <div className="w-36 sm:w-52 flex flex-col gap-1 bg-[#0e131e]/86 border border-[#2b3449] p-1.5 sm:p-2">
-              <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold tabular-nums">
+            <div className="w-32 sm:w-52 flex flex-col gap-0.5 sm:gap-1 bg-[#0e131e]/84 border border-[#2b3449] p-1 sm:p-2">
+              <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold tabular-nums leading-tight">
                 <span className="text-[#f8fafc]">HP {hud.hp}/{hud.maxHp}</span>
                 <span className="font-pixel text-[#fbbf24]">Lv {hud.level}</span>
               </div>
-              <div className="h-2 sm:h-2.5 w-full bg-[#1f2636] overflow-hidden">
+              <div className="h-1.5 sm:h-2.5 w-full bg-[#1f2636] overflow-hidden">
                 <div
                   className={`h-full transition-[width] duration-100 ${hpPct < 30 ? 'bg-[#f43f5e]' : 'bg-[#10b981]'}`}
                   style={{ width: `${hpPct}%` }}
                 />
               </div>
-              <div className="h-1.5 w-full bg-[#1f2636] overflow-hidden">
+              <div className="h-1 sm:h-1.5 w-full bg-[#1f2636] overflow-hidden">
                 <div
                   className="h-full bg-[#38bdf8] transition-[width] duration-100"
                   style={{ width: `${xpPct}%` }}
                 />
               </div>
-              <div className="flex items-center justify-between text-[9px] sm:text-[10px] text-[#fde047] tabular-nums leading-none pt-0.5">
+              <div className="landscape-hide-short flex items-center justify-between text-[9px] sm:text-[10px] text-[#fde047] tabular-nums leading-none pt-0.5">
                 <span className="whitespace-nowrap">Skill Boost</span>
                 <span>{hud.slayBoostCount}/{hud.slayBoostTarget}</span>
               </div>
-              <div className="h-1 w-full bg-[#1f2636] overflow-hidden">
+              <div className="landscape-hide-short h-1 w-full bg-[#1f2636] overflow-hidden">
                 <div
                   className="h-full bg-[#fbbf24] transition-[width] duration-100"
                   style={{ width: `${slayPct}%` }}
@@ -950,22 +951,24 @@ export default function App() {
             </div>
           )}
 
-          {/* Zero-G Space Flight Controls Hint */}
-          {hud.inSpaceRealm && hud.state === 'PLAYING' && (
-            <div className={`mx-auto border px-3 py-0.5 text-[10px] font-pixel whitespace-nowrap ${
+          {/* Zero-G Space Flight Controls Hint (active status prominent, idle hint subtle & compact) */}
+          {hud.inSpaceRealm && hud.state === 'PLAYING' && (hud.braking || hud.jetpackOverheated || hud.jetpackActive || hud.timeSeconds < 8) && (
+            <div className={`mx-auto border px-2.5 py-0.5 text-[9px] sm:text-[10px] font-pixel whitespace-nowrap transition-opacity ${
               hud.jetpackOverheated
                 ? 'bg-[#3b0f1b]/90 border-[#f43f5e] text-[#fecdd3]'
                 : hud.jetpackActive
-                ? 'bg-[#361c0a]/90 border-[#fb923c] text-[#fed7aa]'
-                : 'bg-[#081226]/86 border-[#67e8f9]/60 text-[#a5f3fc]'
+                ? 'bg-[#361c0a]/88 border-[#fb923c] text-[#fed7aa]'
+                : hud.braking
+                ? 'bg-[#2e2609]/88 border-[#fde047] text-[#fef08a]'
+                : 'bg-[#081226]/70 border-[#67e8f9]/40 text-[#a5f3fc]/90 landscape-hide-short'
             }`}>
               {hud.braking
-                ? 'RETRO-BRAKE ENGAGED'
+                ? 'BRAKE'
                 : hud.jetpackOverheated
-                ? 'JETPACK OVERHEATED · RECHARGING'
+                ? 'JETPACK COOLING'
                 : hud.jetpackActive
-                ? 'JETPACK THRUSTING'
-                : 'ZERO-G · WASD FLY · HOLD SHIFT JETPACK · SPACE BRAKE'}
+                ? 'JETPACK ON'
+                : 'WASD FLY · HOLD SHIFT JETPACK · SPACE BRAKE'}
             </div>
           )}
 
@@ -987,37 +990,42 @@ export default function App() {
         </div>
       )}
 
-      {/* Dramatic Stage / Floor Banner */}
+      {/* Brief Stage / Floor Banner — tucked high so the center field stays wide open */}
       {hud && hud.state === 'PLAYING' && hud.floorBanner && (
         <div
-          className="pointer-events-none fixed inset-x-0 top-20 sm:top-24 z-10 flex flex-col items-center justify-center transition-opacity duration-300"
-          style={{ opacity: hud.floorBanner.alpha }}
+          className="pointer-events-none fixed inset-x-0 top-12 sm:top-16 z-10 flex flex-col items-center justify-center transition-opacity duration-200"
+          style={{ opacity: hud.floorBanner.alpha * 0.88 }}
         >
-          <div className={`font-pixel text-lg sm:text-3xl drop-shadow-[0_3px_0_#090b10] ${hud.gameMode === 'campaign' && hud.floorBanner.floor > 36 ? 'text-[#67e8f9]' : hud.gameMode === 'campaign' && hud.floorBanner.floor > 18 ? 'text-[#2dd4bf]' : 'text-[#fbbf24]'}`}>
+          <div className={`font-pixel text-sm sm:text-xl drop-shadow-[0_2px_0_#090b10] ${hud.gameMode === 'campaign' && hud.floorBanner.floor > 36 ? 'text-[#67e8f9]' : hud.gameMode === 'campaign' && hud.floorBanner.floor > 18 ? 'text-[#2dd4bf]' : 'text-[#fbbf24]'}`}>
             {hud.gameMode === 'campaign'
               ? hud.floorBanner.floor > 36 ? `Orbital ${hud.floorBanner.floor - 36}` : hud.floorBanner.floor > 18 ? `Wilds ${hud.floorBanner.floor - 18}` : `Stage ${hud.floorBanner.floor}`
               : `Floor ${hud.floorBanner.floor}`}
-          </div>
-          <div className="text-xs sm:text-sm font-semibold text-[#e2e8f0] drop-shadow-[0_2px_0_#090b10]">
-            {hud.floorBanner.name}
+            <span className="ml-2 font-sans text-xs sm:text-sm font-semibold text-[#e2e8f0]/90">
+              {hud.floorBanner.name}
+            </span>
           </div>
         </div>
       )}
 
-      {/* Compact Milestone / Shrine Toast */}
-      {hud && hud.state === 'PLAYING' && hud.toast && (
-        <div
+      {/* Slim Non-Blocking Corner Notification (tap to dismiss, never covers center arena) */}
+      {hud && hud.state === 'PLAYING' && hud.toast && hud.toast.id !== dismissedToastId && (
+        <button
+          type="button"
           key={hud.toast.id}
-          className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-20 bg-[#0e131e]/92 border-2 px-3.5 py-1.5 text-center shadow-lg ${
-            showMobileControls ? 'top-[76px]' : 'bottom-20'
+          onClick={() => setDismissedToastId(hud.toast!.id)}
+          aria-label="Dismiss notification"
+          className={`pointer-events-auto fixed z-20 flex items-center gap-2 bg-[#0a0e17]/82 border border-[#2b3449]/80 border-l-[3px] px-2.5 py-1 text-left shadow-md cursor-pointer transition-opacity max-w-[230px] sm:max-w-[270px] ${
+            showMobileControls ? 'top-[52px] right-2' : 'bottom-3 left-3'
           }`}
-          style={{ borderColor: hud.toast.color }}
+          style={{ borderLeftColor: hud.toast.color }}
         >
-          <div className="font-pixel text-[11px] sm:text-xs" style={{ color: hud.toast.color }}>
-            {hud.toast.title}
+          <div className="min-w-0 leading-tight">
+            <div className="font-pixel text-[9px] sm:text-[10px] truncate" style={{ color: hud.toast.color }}>
+              {hud.toast.title}
+            </div>
+            <div className="text-[9px] sm:text-[10px] text-[#cbd5e1] truncate">{hud.toast.subtitle}</div>
           </div>
-          <div className="text-[10px] sm:text-[11px] text-[#e2e8f0]">{hud.toast.subtitle}</div>
-        </div>
+        </button>
       )}
 
       {/* Corner Mini-Map Radar (placed above right controls when mobile controls active) */}
@@ -1251,7 +1259,7 @@ export default function App() {
         />
       )}
 
-      {/* Touch Retro-Brake Button in Space Realm */}
+      {/* Touch Retro-Brake Button in Space Realm — tucked beside the joystick */}
       {showMobileControls && hud?.inSpaceRealm && (
         <button
           type="button"
@@ -1259,10 +1267,10 @@ export default function App() {
           onPointerUp={() => engineRef.current?.setBrakeHeld(false)}
           onPointerLeave={() => engineRef.current?.setBrakeHeld(false)}
           onPointerCancel={() => engineRef.current?.setBrakeHeld(false)}
-          className={`fixed bottom-28 left-4 z-20 px-3 py-2 font-pixel text-[10px] border-2 ${
+          className={`fixed bottom-3 left-[138px] z-20 px-2.5 py-1.5 font-pixel text-[9px] border-2 rounded-full ${
             hud.braking
               ? 'bg-[#fde047] text-[#11151f] border-[#fef9c3]'
-              : 'bg-[#0b162c]/90 text-[#67e8f9] border-[#67e8f9]/80'
+              : 'bg-[#0b162c]/86 text-[#67e8f9] border-[#67e8f9]/75'
           }`}
         >
           BRAKE

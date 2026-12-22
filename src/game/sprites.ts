@@ -1401,31 +1401,156 @@ class SpriteAtlas {
 
     const potion = bakePixelCanvas(
       [
-        '..kkkk..',
-        '..kwwk..',
-        '..kggk..',
-        '.kkggkk.',
-        'krrwwrrk',
-        'krrrrrrk',
-        'krrddrrk',
-        '.kkkkkk.',
+        '....kkkk....',
+        '...kccclk...',
+        '...kccddk...',
+        '...kggggk...',
+        '..kkwggwkk..',
+        '.krrwwwwrrk.',
+        'krrwwrrrrrrk',
+        'krwrrrrrrrdk',
+        'krrrrrrrrddk',
+        'krrddrrddddk',
+        '.kddddddddk.',
+        '..kkkkkkkk..',
       ],
-      { k: '#111827', w: '#fef2f2', g: '#cbd5e1', r: '#ef4444', d: '#991b1b' }
+      { k: '#0b0e16', c: '#d97706', l: '#fbbf24', g: '#e2e8f0', w: '#fff1f2', r: '#ef4444', d: '#991b1b' }
     );
     this.propCache.set('potion', potion);
 
     const gold = bakePixelCanvas(
       [
-        '.kkkk.',
-        'kyyyyk',
-        'kywwyk',
-        'kyggyk',
-        'kggggk',
-        '.kkkk.',
+        '...kkkkkk...',
+        '..kyyyyyyk..',
+        '.kywyyyyyyk.',
+        'kywyggyygydk',
+        'kyyygyyygydk',
+        'kyyygygygydk',
+        'kyyygggggydk',
+        'kyyyyyyygydk',
+        'kyggyyyggydk',
+        '.kggyyyyddk.',
+        '..kddddddk..',
+        '...kkkkkk...',
       ],
-      { k: '#1c1205', y: '#facc15', w: '#fef9c3', g: '#ca8a04' }
+      { k: '#160d03', y: '#facc15', w: '#fefce8', g: '#eab308', d: '#92400e' }
     );
     this.propCache.set('gold', gold);
+
+    const goldLg = bakePixelCanvas(
+      [
+        '..ww..kkkkkk..',
+        '.wwwwkyyyyyyk.',
+        '..wwkywyyyyyyk',
+        '.kkkkwyggyygyd',
+        'kyyykyyygygydk',
+        'kywyykyggggydk',
+        'kyyygykyyygydk',
+        'kygygydkddddk.',
+        'kyyygydkyyyyk.',
+        'kddddddkggddk.',
+        '.kkkkkk.kkkk..',
+        '..kyyyyk......',
+        '..kddddk......',
+        '...kkkk.......',
+      ],
+      { k: '#140b02', y: '#fde047', w: '#ffffff', g: '#d97706', d: '#78350f' }
+    );
+    this.propCache.set('gold_lg', goldLg);
+
+    const xpSm = bakePixelCanvas(
+      [
+        '....kk....',
+        '...kwwk...',
+        '..kwccck..',
+        '.kwccccdk.',
+        'kwccccccdk',
+        'kccbbbbbdk',
+        '.kbbbbbdk.',
+        '..kbbbdk..',
+        '...kddk...',
+        '....kk....',
+      ],
+      { k: '#071222', w: '#f0f9ff', c: '#38bdf8', b: '#0284c7', d: '#0c4a6e' }
+    );
+    this.propCache.set('xp_sm', xpSm);
+
+    const xpMd = bakePixelCanvas(
+      [
+        '.....kk.....',
+        '....kwwk....',
+        '...kwlllk...',
+        '..kwllllpk..',
+        '.kwllllppdk.',
+        'kwllllpppddk',
+        'kllppppppddk',
+        '.kppppppddk.',
+        '..kppppddk..',
+        '...kppddk...',
+        '....kddk....',
+        '.....kk.....',
+      ],
+      { k: '#160926', w: '#fdf4ff', l: '#e879f9', p: '#a855f7', d: '#581c87' }
+    );
+    this.propCache.set('xp_md', xpMd);
+
+    const xpLg = bakePixelCanvas(
+      [
+        '.....kkkk.....',
+        '....kwwwwk....',
+        '...kwyyyywk...',
+        '..kwyywwyyok..',
+        '.kwyyyyyyyyok.',
+        'kwyyooyyyyoook',
+        'koyooooooooook',
+        'kkooooooooookk',
+        '.koooddddoook.',
+        '..kooddddoook.',
+        '...koddddook..',
+        '....kddddok...',
+        '.....kdddk....',
+        '......kkk.....',
+      ],
+      { k: '#1b0d02', w: '#fffbeb', y: '#fde047', o: '#f59e0b', d: '#9a3412' }
+    );
+    this.propCache.set('xp_lg', xpLg);
+
+    const credit = bakePixelCanvas(
+      [
+        '...kkkkkk...',
+        '..kcccccck..',
+        '.kcwwwwwwck.',
+        'kccwwbbwwcck',
+        'kcbwbbbbwbck',
+        'kcbwwbbwwbck',
+        'kcbbwwwwbbck',
+        'kcbbbbbbbbck',
+        '.kddddddddk.',
+        '..kcccccck..',
+        '...kkkkkk...',
+      ],
+      { k: '#04121f', c: '#67e8f9', w: '#ecfeff', b: '#0284c7', d: '#0e7490' }
+    );
+    this.propCache.set('credit', credit);
+
+    const creditLg = bakePixelCanvas(
+      [
+        '....kkkkkk....',
+        '...kmmmmmmk...',
+        '..kmwwwwwwmk..',
+        '.kmwccccccwmk.',
+        'kmwcwbbbbwcmk.',
+        'kmwcwbyybwcmk.',
+        'kmwcwbyybwcmk.',
+        'kmwcwbbbbwcmk.',
+        '.kmwccccccwmk.',
+        '..kmddddddmk..',
+        '...kmmmmmmk...',
+        '....kkkkkk....',
+      ],
+      { k: '#11041c', m: '#e879f9', w: '#ffffff', c: '#67e8f9', b: '#6d28d9', y: '#fef08a', d: '#701a75' }
+    );
+    this.propCache.set('credit_lg', creditLg);
   }
 
   getHero(hero: HeroClassId, skin: HeroSkinId, anim: AnimState, frame: number): SpritePack {

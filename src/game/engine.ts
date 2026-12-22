@@ -804,7 +804,7 @@ export class GameEngine {
     }
     this.resetWorld(this.meta.selectedClass, false);
     this.state = 'PLAYING';
-    this.floorBannerTimer = 2.4;
+    this.floorBannerTimer = 1.5;
     this.pushHud();
   }
 
@@ -880,7 +880,7 @@ export class GameEngine {
       : null;
 
     this.state = 'PLAYING';
-    this.floorBannerTimer = 2.2;
+    this.floorBannerTimer = 1.4;
     this.showToast(
       room.mode === 'duel_1v1' ? '1v1 Arena Duel!' : 'Co-op Survival!',
       opp ? `VS ${opp.name} · Room ${room.code}` : `Room ${room.code}`,
@@ -4798,15 +4798,16 @@ export class GameEngine {
       this.spawnRing(e.x, e.y, 12, 118, 0.52, '#fde047', 6, true);
       this.spawnBurst(e.x, e.y, 28, '#fde047', 230);
       const rewardMult = DIFFICULTIES[this.getActiveDifficulty()].rewardMult * this.getTotalGoldMultiplier();
-      for (let g = 0; g < 10; g++) {
+      // Compact high-value jackpot stash instead of spamming 10+ scattered coins
+      for (let g = 0; g < 3; g++) {
         this.spawnPickup(
-          e.x + (Math.random() - 0.5) * 56,
-          e.y + (Math.random() - 0.5) * 44,
-          g % 3 === 0 ? 'gold_lg' : 'gold',
-          Math.max(4, Math.round((g % 3 === 0 ? 32 : 12) * rewardMult))
+          e.x + (g - 1) * 24,
+          e.y + (g % 2 === 0 ? -8 : 10),
+          'gold_lg',
+          Math.max(18, Math.round(58 * rewardMult))
         );
       }
-      this.spawnPickup(e.x, e.y, 'potion', 38);
+      this.spawnPickup(e.x, e.y, 'potion', 42);
       if (this.mpMode === 'solo' && Math.random() < 0.65) {
         this.grantRelicDrop('rare', 'Goblin Relic Hoard!');
       }
@@ -4907,18 +4908,11 @@ export class GameEngine {
           e.kind === 'star_eater' ? 'Eclipse Sovereign Relic Drop!' : e.kind === 'dreadlord' ? 'Leviathan Relic Drop!' : 'Warden Relic Drop!'
         );
       }
-      // Boss shower of loot
+      // Clean consolidated boss reward bundle (1 massive XP gem + 1 rich gold stash + 1 potion)
       const rewardMult = DIFFICULTIES[this.getActiveDifficulty()].rewardMult * this.getTotalGoldMultiplier();
-      for (let i = 0; i < 6; i++) {
-        this.spawnPickup(e.x + (Math.random() - 0.5) * 44, e.y + (Math.random() - 0.5) * 44, 'xp_lg', Math.round(e.xpValue / 6));
-        this.spawnPickup(
-          e.x + (Math.random() - 0.5) * 44,
-          e.y + (Math.random() - 0.5) * 44,
-          i < 3 ? 'gold_lg' : 'gold',
-          Math.round((i < 3 ? 28 : 10) * rewardMult)
-        );
-      }
-      this.spawnPickup(e.x, e.y, 'potion', 38);
+      this.spawnPickup(e.x - 20, e.y, 'xp_lg', Math.max(40, Math.round(e.xpValue)));
+      this.spawnPickup(e.x + 20, e.y, 'gold_lg', Math.max(25, Math.round(114 * rewardMult)));
+      this.spawnPickup(e.x, e.y + 12, 'potion', 45);
       this.pushHud();
       return;
     }
@@ -4938,16 +4932,17 @@ export class GameEngine {
     const gemKind = e.xpValue >= 28 ? 'xp_lg' : e.xpValue >= 16 ? 'xp_md' : 'xp_sm';
     this.spawnPickup(e.x, e.y, gemKind, e.xpValue);
 
-    if (Math.random() < e.goldChance) {
+    // Consolidated, clutter-free enemy drops (fewer coins with proportionally higher value!)
+    if (Math.random() < (e.eliteAffix ? 1 : e.goldChance * 0.42)) {
       const greedMult = this.getTotalGoldMultiplier();
       const diffMult = DIFFICULTIES[this.getActiveDifficulty()].rewardMult;
       const mutMult = this.getMutatorRewardMult();
-      const isBigDrop = Boolean(e.eliteAffix) || getFloorTheme(this.themeFloor).realm === 3 && Math.random() < 0.22;
-      const baseVal = (isBigDrop ? 7 + this.floor * 1.4 : 2 + this.floor * 0.6) * greedMult * diffMult * mutMult;
-      this.spawnPickup(e.x + 8, e.y + 4, isBigDrop ? 'gold_lg' : 'gold', Math.max(1, Math.round(baseVal)));
+      const isBigDrop = Boolean(e.eliteAffix) || (getFloorTheme(this.themeFloor).realm === 3 && Math.random() < 0.3);
+      const baseVal = (isBigDrop ? 14 + this.floor * 2.6 : 5 + this.floor * 1.35) * greedMult * diffMult * mutMult;
+      this.spawnPickup(e.x + 8, e.y + 4, isBigDrop ? 'gold_lg' : 'gold', Math.max(2, Math.round(baseVal)));
     }
-    if (Math.random() < 0.045) {
-      this.spawnPickup(e.x - 8, e.y + 4, 'potion', 28);
+    if (Math.random() < 0.032) {
+      this.spawnPickup(e.x - 8, e.y + 4, 'potion', 32);
     }
 
     // Grant instant MLBB-style Skill Boost point on elimination milestones without interrupting combat
@@ -5041,7 +5036,7 @@ export class GameEngine {
   }
 
   private showToast(title: string, subtitle: string, color: string) {
-    this.toast = { title, subtitle, color, id: this.nextToastId++, timer: 3.1 };
+    this.toast = { title, subtitle, color, id: this.nextToastId++, timer: 1.9 };
   }
 
   private damagePlayer(rawAmount: number, cause: string) {
@@ -5166,11 +5161,12 @@ export class GameEngine {
         this.spawnBurst(prop.x, prop.y, 5, '#c48547', 110);
         if (prop.hp <= 0) {
           sound.playEnemyDie();
-          if (Math.random() < 0.45) {
-            this.spawnPickup(prop.x, prop.y, 'potion', 30);
+          if (Math.random() < 0.35) {
+            this.spawnPickup(prop.x, prop.y, 'potion', 32);
+          } else if (Math.random() < 0.55) {
+            this.spawnPickup(prop.x, prop.y, 'gold', Math.round(12 * this.getTotalGoldMultiplier()));
           } else {
-            this.spawnPickup(prop.x, prop.y, 'gold', Math.round(8 * this.getTotalGoldMultiplier()));
-            this.spawnPickup(prop.x + 10, prop.y, 'xp_md', 20);
+            this.spawnPickup(prop.x, prop.y, 'xp_md', 24);
           }
         }
       }
@@ -5183,17 +5179,15 @@ export class GameEngine {
     this.spawnRing(prop.x, prop.y, 10, 62, 0.35, '#fde047', 3);
     this.spawnBurst(prop.x, prop.y, 14, '#fde047', 150);
     const greedMult = this.getTotalGoldMultiplier();
-    for (let i = 0; i < 3; i++) {
-      this.spawnPickup(
-        prop.x + (Math.random() - 0.5) * 32,
-        prop.y + (Math.random() - 0.5) * 28,
-        i === 0 ? 'gold_lg' : 'gold',
-        Math.round(((i === 0 ? 22 : 8) + this.floor * (i === 0 ? 5 : 3)) * greedMult)
-      );
-    }
-    this.spawnPickup(prop.x, prop.y + 10, 'xp_lg', 32 + this.floor * 6);
+    this.spawnPickup(
+      prop.x - 10,
+      prop.y,
+      'gold_lg',
+      Math.round((38 + this.floor * 11) * greedMult)
+    );
+    this.spawnPickup(prop.x + 12, prop.y + 4, 'xp_lg', 32 + this.floor * 6);
     if (this.player.hp < this.player.maxHp * 0.8) {
-      this.spawnPickup(prop.x - 12, prop.y + 8, 'potion', 34);
+      this.spawnPickup(prop.x, prop.y - 10, 'potion', 36);
     }
   }
 
@@ -5559,7 +5553,7 @@ export class GameEngine {
     this.pickups = [];
     this.setupFloorProps();
     this.cachedThemeKey = '';
-    this.floorBannerTimer = 2.6;
+    this.floorBannerTimer = 1.6;
     this.spawnRing(this.player.x, this.player.y, 12, 95, 0.5, getFloorTheme(this.themeFloor).accent, 4);
     for (let i = 0; i < 4; i++) {
       this.spawnWaveEnemy();
@@ -5605,8 +5599,51 @@ export class GameEngine {
   }
 
   private spawnPickup(x: number, y: number, kind: PickupEntity['kind'], value: number) {
+    const isGold = kind === 'gold' || kind === 'gold_lg';
+    const isXp = kind === 'xp_sm' || kind === 'xp_md' || kind === 'xp_lg';
+
+    // Smart auto-merge: combine nearby same-type pickups so the arena stays crisp & readable
+    if (isGold || isXp) {
+      for (const existing of this.pickups) {
+        if (existing.magnetized) continue;
+        const sameGroup = isGold
+          ? existing.kind === 'gold' || existing.kind === 'gold_lg'
+          : existing.kind === 'xp_sm' || existing.kind === 'xp_md' || existing.kind === 'xp_lg';
+        if (sameGroup && Math.hypot(existing.x - x, existing.y - y) <= 56) {
+          existing.value += value;
+          if (isGold && existing.value >= 14) existing.kind = 'gold_lg';
+          if (isXp) {
+            existing.kind = existing.value >= 30 ? 'xp_lg' : existing.value >= 16 ? 'xp_md' : 'xp_sm';
+          }
+          return;
+        }
+      }
+      // Hard screen clutter cap — if 20+ pickups already sit on screen, fold into nearest matching one
+      if (this.pickups.length >= 20) {
+        let best: PickupEntity | null = null;
+        let bestD = Infinity;
+        for (const existing of this.pickups) {
+          const sameGroup = isGold
+            ? existing.kind === 'gold' || existing.kind === 'gold_lg'
+            : existing.kind === 'xp_sm' || existing.kind === 'xp_md' || existing.kind === 'xp_lg';
+          if (!sameGroup) continue;
+          const d = Math.hypot(existing.x - x, existing.y - y);
+          if (d < bestD) {
+            bestD = d;
+            best = existing;
+          }
+        }
+        if (best) {
+          best.value += value;
+          if (isGold && best.value >= 14) best.kind = 'gold_lg';
+          if (isXp) best.kind = best.value >= 30 ? 'xp_lg' : best.value >= 16 ? 'xp_md' : 'xp_sm';
+          return;
+        }
+      }
+    }
+
     const ang = Math.random() * Math.PI * 2;
-    const spd = 40 + Math.random() * 65;
+    const spd = 28 + Math.random() * 44;
     this.pickups.push({
       x,
       y,
@@ -8158,56 +8195,72 @@ export class GameEngine {
 
   private drawPickups(ctx: CanvasRenderingContext2D) {
     const inSpace = getFloorTheme(this.themeFloor).realm === 3;
+    const pulse = 0.85 + Math.sin(this.worldTime * 5.2) * 0.15;
     for (const pk of this.pickups) {
-      const bob = Math.sin(this.worldTime * 6 + pk.bobOffset) * 3;
+      const bob = Math.sin(this.worldTime * 5.5 + pk.bobOffset) * 3.2;
       const py = pk.y + bob;
+      ctx.save();
+      ctx.translate(Math.round(pk.x), Math.round(py));
+
       if (pk.kind === 'gold' || pk.kind === 'gold_lg') {
-        if (inSpace) {
-          // Glowing cyan/violet Stellar Credit shard in Space Realm
-          const sz = pk.kind === 'gold_lg' ? 8.5 : 6;
-          ctx.save();
-          ctx.translate(pk.x, py);
-          ctx.rotate(this.worldTime * 2.5 + pk.bobOffset);
-          ctx.fillStyle = pk.kind === 'gold_lg' ? 'rgba(232,121,249,0.38)' : 'rgba(103,232,249,0.32)';
-          ctx.beginPath();
-          ctx.arc(0, 0, sz + 4, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = pk.kind === 'gold_lg' ? '#e879f9' : '#67e8f9';
-          ctx.fillRect(-sz * 0.7, -sz * 0.7, sz * 1.4, sz * 1.4);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(-sz * 0.3, -sz * 0.3, sz * 0.6, sz * 0.6);
-          ctx.restore();
-        } else if (pk.kind === 'gold_lg') {
-          ctx.save();
-          ctx.translate(pk.x, py);
-          ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
-          ctx.beginPath();
-          ctx.arc(0, 0, 12, 0, Math.PI * 2);
-          ctx.fill();
-          const img = sprites.getProp('gold');
-          if (img) ctx.drawImage(img, -10, -10, 20, 20);
-          ctx.restore();
-        } else {
-          const img = sprites.getProp('gold');
-          if (img) ctx.drawImage(img, Math.round(pk.x - 8), Math.round(py - 8), 16, 16);
+        const isLg = pk.kind === 'gold_lg';
+        const haloColor = inSpace
+          ? isLg ? 'rgba(232, 121, 249, 0.34)' : 'rgba(103, 232, 249, 0.28)'
+          : isLg ? 'rgba(253, 224, 71, 0.36)' : 'rgba(250, 204, 21, 0.26)';
+        const ringColor = inSpace
+          ? isLg ? '#f0abfc' : '#67e8f9'
+          : isLg ? '#fef08a' : '#facc15';
+        const sz = isLg ? 26 : 20;
+        const r = (isLg ? 14 : 11) * pulse;
+        ctx.fillStyle = haloColor;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = ringColor;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 1.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        const key = inSpace ? (isLg ? 'credit_lg' : 'credit') : (isLg ? 'gold_lg' : 'gold');
+        const img = sprites.getProp(key);
+        if (img) {
+          ctx.drawImage(img, Math.round(-sz / 2), Math.round(-sz / 2), sz, sz);
         }
       } else if (pk.kind === 'potion') {
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.32)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 14 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fda4af';
+        ctx.globalAlpha = 0.6;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 15.5 * pulse, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
         const img = sprites.getProp('potion');
-        if (img) ctx.drawImage(img, Math.round(pk.x - 10), Math.round(py - 10), 20, 20);
+        if (img) ctx.drawImage(img, -12, -12, 24, 24);
       } else {
-        const sz = pk.kind === 'xp_lg' ? 7 : pk.kind === 'xp_md' ? 5.5 : 4.5;
-        const col = pk.kind === 'xp_lg' ? '#f59e0b' : pk.kind === 'xp_md' ? '#a855f7' : '#38bdf8';
-        ctx.save();
-        ctx.translate(pk.x, py);
-        ctx.rotate(Math.PI / 4);
-        ctx.fillStyle = '#090d16';
-        ctx.fillRect(-sz - 1, -sz - 1, sz * 2 + 2, sz * 2 + 2);
-        ctx.fillStyle = col;
-        ctx.fillRect(-sz, -sz, sz * 2, sz * 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(-sz * 0.45, -sz * 0.45, sz * 0.7, sz * 0.7);
-        ctx.restore();
+        const isLg = pk.kind === 'xp_lg';
+        const isMd = pk.kind === 'xp_md';
+        const halo = isLg ? 'rgba(245, 158, 11, 0.34)' : isMd ? 'rgba(168, 85, 247, 0.3)' : 'rgba(56, 189, 248, 0.28)';
+        const sz = isLg ? 24 : isMd ? 20 : 16;
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(0, 0, (sz * 0.56) * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        const img = sprites.getProp(pk.kind);
+        if (img) ctx.drawImage(img, Math.round(-sz / 2), Math.round(-sz / 2), sz, sz);
       }
+
+      // Crisp specular twinkle dot on high-value drops
+      if ((pk.kind === 'gold_lg' || pk.kind === 'xp_lg' || pk.kind === 'potion') && Math.sin(this.worldTime * 8 + pk.bobOffset * 2) > 0.35) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(6, -10, 3, 3);
+      }
+      ctx.restore();
     }
   }
 

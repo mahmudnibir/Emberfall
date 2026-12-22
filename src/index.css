@@ -19,7 +19,8 @@ html,
 body,
 #root {
   width: 100%;
-  height: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
   margin: 0;
   padding: 0;
   overflow: hidden;
@@ -33,19 +34,19 @@ body,
 }
 
 .safe-area-hud {
-  padding-top: max(0.5rem, env(safe-area-inset-top));
+  padding-top: max(0.4rem, env(safe-area-inset-top));
   padding-left: max(0.5rem, env(safe-area-inset-left));
   padding-right: max(0.5rem, env(safe-area-inset-right));
 }
 
 .safe-area-bottom-left {
-  bottom: max(0.75rem, env(safe-area-inset-bottom));
-  left: max(0.75rem, env(safe-area-inset-left));
+  bottom: max(0.55rem, env(safe-area-inset-bottom));
+  left: max(0.65rem, env(safe-area-inset-left));
 }
 
 .safe-area-bottom-right {
-  bottom: max(0.75rem, env(safe-area-inset-bottom));
-  right: max(0.75rem, env(safe-area-inset-right));
+  bottom: max(0.55rem, env(safe-area-inset-bottom));
+  right: max(0.65rem, env(safe-area-inset-right));
 }
 
 .pixelated {
@@ -104,14 +105,53 @@ body,
   background: #2f3950;
 }
 
-/* Landscape phone ergonomics */
+/* Landscape phone ergonomics — fit overlays, HUD, and controls cleanly with no scrolling */
 @media (orientation: landscape) and (max-height: 540px) {
+  .safe-area-hud {
+    padding-top: max(0.25rem, env(safe-area-inset-top));
+  }
+  .safe-area-bottom-left {
+    bottom: max(0.35rem, env(safe-area-inset-bottom));
+    left: max(0.5rem, env(safe-area-inset-left));
+  }
+  .safe-area-bottom-right {
+    bottom: max(0.35rem, env(safe-area-inset-bottom));
+    right: max(0.5rem, env(safe-area-inset-right));
+  }
   .landscape-compact-header {
-    padding-top: 0.4rem;
-    padding-bottom: 0.4rem;
+    padding-top: 0.25rem !important;
+    padding-bottom: 0.25rem !important;
   }
   .landscape-compact-panel {
-    padding: 0.75rem;
+    padding: 0.6rem 0.85rem !important;
+    max-height: calc(100dvh - 1rem);
+  }
+  .landscape-compact-overlay {
+    padding: 0.45rem 0.75rem !important;
+    align-items: center !important;
+  }
+  .landscape-compact-title {
+    font-size: 1.05rem !important;
+    line-height: 1.2 !important;
+  }
+  .landscape-grid-3 {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 0.45rem !important;
+  }
+  .landscape-tight-gap {
+    gap: 0.35rem !important;
+    margin-top: 0.4rem !important;
+    margin-bottom: 0.35rem !important;
+  }
+  .landscape-hide-short {
+    display: none !important;
+  }
+  .landscape-btn-compact {
+    min-height: 34px !important;
+    padding-top: 0.3rem !important;
+    padding-bottom: 0.3rem !important;
+    font-size: 0.7rem !important;
   }
 }
 
