@@ -32,11 +32,12 @@ import {
   HeroSkinId,
   MetaProgression,
   MultiplayerMode,
+  RelicItem,
   RoomLobbyState,
   RoomPlayerInfo,
   RoomSummary,
 } from './game/types';
-import { defaultMeta } from './game/upgrades';
+import { defaultMeta, emptyBountyProgress, normalizeBountyRollovers } from './game/upgrades';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyBrw7x8MHnEi8ikNBUvkd_Mc8w-f8bLYuA',
@@ -152,26 +153,64 @@ export interface EndlessLeaderboardEntry {
   timeSeconds: number;
 }
 
+export interface DailyLeaderboardEntry {
+  entryId: string;
+  dateKey: string;
+  userId: string;
+  displayName: string;
+  heroClass: HeroClassId;
+  heroSkin: HeroSkinId;
+  floor: number;
+  score: number;
+  kills: number;
+  timeSeconds: number;
+}
+
+export interface DuelLeaderboardEntry {
+  userId: string;
+  displayName: string;
+  elo: number;
+  wins: number;
+  losses: number;
+  streak: number;
+  bestStreak: number;
+  heroClass: HeroClassId;
+  heroSkin: HeroSkinId;
+  masteryLevel: number;
+}
+
 function sanitizeDisplayName(raw: string | null | undefined): string {
   const clean = (raw ?? 'Citadel Hero').trim().replace(/\s+/g, ' ');
   return clean.slice(0, 40) || 'Citadel Hero';
 }
 
 function sanitizeMetaPayload(meta: MetaProgression): MetaProgression {
+  const base = defaultMeta();
+  const normalized = normalizeBountyRollovers({ ...base, ...meta });
   return {
-    ...defaultMeta(),
-    ...meta,
-    gold: Math.max(0, Math.min(50000000, Math.floor(meta.gold || 0))),
-    bestScore: Math.max(0, Math.min(50000000, Math.floor(meta.bestScore || 0))),
-    bestFloor: Math.max(1, Math.min(9999, Math.floor(meta.bestFloor || 1))),
-    bestKills: Math.max(0, Math.min(1000000, Math.floor(meta.bestKills || 0))),
-    bestCombo: Math.max(0, Math.min(100000, Math.floor(meta.bestCombo || 0))),
-    bestTime: Math.max(0, Math.min(86400, Math.floor(meta.bestTime || 0))),
-    totalRuns: Math.max(0, Math.min(1000000, Math.floor(meta.totalRuns || 0))),
-    totalKills: Math.max(0, Math.min(10000000, Math.floor(meta.totalKills || 0))),
-    veteranBestFloor: Math.max(0, Math.min(9999, Math.floor(meta.veteranBestFloor || 0))),
-    unlockedStage: Math.max(1, Math.min(18, Math.floor(meta.unlockedStage || 1))),
-    selectedStage: Math.max(1, Math.min(18, Math.floor(meta.selectedStage || 1))),
+    ...normalized,
+    gold: Math.max(0, Math.min(50000000, Math.floor(normalized.gold || 0))),
+    bestScore: Math.max(0, Math.min(50000000, Math.floor(normalized.bestScore || 0))),
+    bestFloor: Math.max(1, Math.min(9999, Math.floor(normalized.bestFloor || 1))),
+    bestKills: Math.max(0, Math.min(1000000, Math.floor(normalized.bestKills || 0))),
+    bestCombo: Math.max(0, Math.min(100000, Math.floor(normalized.bestCombo || 0))),
+    bestTime: Math.max(0, Math.min(86400, Math.floor(normalized.bestTime || 0))),
+    totalRuns: Math.max(0, Math.min(1000000, Math.floor(normalized.totalRuns || 0))),
+    totalKills: Math.max(0, Math.min(10000000, Math.floor(normalized.totalKills || 0))),
+    veteranBestFloor: Math.max(0, Math.min(9999, Math.floor(normalized.veteranBestFloor || 0))),
+    unlockedStage: Math.max(1, Math.min(18, Math.floor(normalized.unlockedStage || 1))),
+    realm2UnlockedStage: Math.max(19, Math.min(36, Math.floor(normalized.realm2UnlockedStage || 19))),
+    selectedStage: Math.max(1, Math.min(36, Math.floor(normalized.selectedStage || 1))),
+    relicInventory: Array.isArray(normalized.relicInventory) ? normalized.relicInventory.slice(0, 36) : [],
+    equippedRelics: { ...base.equippedRelics, ...(normalized.equippedRelics ?? {}) },
+    dailyStreak: Math.max(0, Math.min(7, Math.floor(normalized.dailyStreak || 0))),
+    dailyChallengeBestScore: Math.max(0, Math.min(50000000, Math.floor(normalized.dailyChallengeBestScore || 0))),
+    prestigeLevel: Math.max(0, Math.min(999, Math.floor(normalized.prestigeLevel || 0))),
+    duelElo: Math.max(800, Math.min(5000, Math.floor(normalized.duelElo || 1000))),
+    duelWins: Math.max(0, Math.min(1000000, Math.floor(normalized.duelWins || 0))),
+    duelLosses: Math.max(0, Math.min(1000000, Math.floor(normalized.duelLosses || 0))),
+    duelStreak: Math.max(0, Math.min(100000, Math.floor(normalized.duelStreak || 0))),
+    bestDuelStreak: Math.max(0, Math.min(100000, Math.floor(normalized.bestDuelStreak || 0))),
   };
 }
 
@@ -183,13 +222,39 @@ export function mergeMetaProgress(localMeta: MetaProgression, cloudMeta: Partial
     mergedStars[id] = Math.max(mergedStars[id] ?? 0, Number(v) || 0);
   }
   const mergedCamp = { ...base.campRanks, ...localMeta.campRanks };
+  const localPrestige = Math.max(0, localMeta.prestigeLevel || 0);
+  const cloudPrestige = Math.max(0, Number(cloudMeta.prestigeLevel) || 0);
+  const topPrestige = Math.max(localPrestige, cloudPrestige);
   for (const key of Object.keys(base.campRanks) as Array<keyof MetaProgression['campRanks']>) {
-    mergedCamp[key] = Math.max(mergedCamp[key] ?? 0, Number(cloudMeta.campRanks?.[key]) || 0);
+    if (localPrestige === cloudPrestige) {
+      mergedCamp[key] = Math.max(mergedCamp[key] ?? 0, Number(cloudMeta.campRanks?.[key]) || 0);
+    } else if (cloudPrestige > localPrestige) {
+      mergedCamp[key] = Number(cloudMeta.campRanks?.[key]) || 0;
+    }
   }
   const mergedClassBest = { ...base.classBestFloor, ...localMeta.classBestFloor };
   for (const key of Object.keys(base.classBestFloor) as Array<keyof MetaProgression['classBestFloor']>) {
     mergedClassBest[key] = Math.max(mergedClassBest[key] ?? 1, Number(cloudMeta.classBestFloor?.[key]) || 1);
   }
+  const mergedMasteryXp = { ...base.classMasteryXp, ...localMeta.classMasteryXp };
+  for (const key of Object.keys(base.classMasteryXp) as Array<keyof MetaProgression['classMasteryXp']>) {
+    mergedMasteryXp[key] = Math.max(mergedMasteryXp[key] ?? 0, Number(cloudMeta.classMasteryXp?.[key]) || 0);
+  }
+  const relicMap = new Map<string, RelicItem>();
+  for (const item of cloudMeta.relicInventory ?? []) {
+    if (item && item.id) relicMap.set(item.id, item);
+  }
+  for (const item of localMeta.relicInventory ?? []) {
+    if (!item || !item.id) continue;
+    const prev = relicMap.get(item.id);
+    if (!prev || item.level >= prev.level) relicMap.set(item.id, item);
+  }
+  const mergedRelics = Array.from(relicMap.values()).slice(0, 36);
+  const mergedEquipped = {
+    weapon: localMeta.equippedRelics.weapon ?? cloudMeta.equippedRelics?.weapon ?? null,
+    ring: localMeta.equippedRelics.ring ?? cloudMeta.equippedRelics?.ring ?? null,
+    amulet: localMeta.equippedRelics.amulet ?? cloudMeta.equippedRelics?.amulet ?? null,
+  };
   const skins = new Set<HeroSkinId>([
     ...localMeta.unlockedSkins,
     ...((cloudMeta.unlockedSkins ?? []) as HeroSkinId[]),
@@ -198,6 +263,50 @@ export function mergeMetaProgress(localMeta: MetaProgression, cloudMeta: Partial
   const achievements = Array.from(
     new Set([...localMeta.claimedAchievements, ...(cloudMeta.claimedAchievements ?? [])])
   );
+
+  const today = base.dailyBountyDate;
+  const week = base.weeklyBountyWeek;
+  const useLocalDailyB = localMeta.dailyBountyDate === today;
+  const useCloudDailyB = cloudMeta.dailyBountyDate === today;
+  const mergedDailyProg = emptyBountyProgress();
+  if (useLocalDailyB || useCloudDailyB) {
+    const ld = useLocalDailyB ? localMeta.dailyBountyProgress : emptyBountyProgress();
+    const cd = useCloudDailyB && cloudMeta.dailyBountyProgress ? cloudMeta.dailyBountyProgress : emptyBountyProgress();
+    mergedDailyProg.kills = Math.max(ld.kills, cd.kills);
+    mergedDailyProg.runs = Math.max(ld.runs, cd.runs);
+    mergedDailyProg.bosses = Math.max(ld.bosses, cd.bosses);
+    mergedDailyProg.stages = Math.max(ld.stages, cd.stages);
+    mergedDailyProg.duelWins = Math.max(ld.duelWins, cd.duelWins);
+  }
+  const mergedClaimedDaily = Array.from(
+    new Set([
+      ...(useLocalDailyB ? localMeta.claimedDailyBounties : []),
+      ...(useCloudDailyB ? cloudMeta.claimedDailyBounties ?? [] : []),
+    ])
+  );
+
+  const useLocalWeeklyB = localMeta.weeklyBountyWeek === week;
+  const useCloudWeeklyB = cloudMeta.weeklyBountyWeek === week;
+  const mergedWeeklyProg = emptyBountyProgress();
+  if (useLocalWeeklyB || useCloudWeeklyB) {
+    const lw = useLocalWeeklyB ? localMeta.weeklyBountyProgress : emptyBountyProgress();
+    const cw = useCloudWeeklyB && cloudMeta.weeklyBountyProgress ? cloudMeta.weeklyBountyProgress : emptyBountyProgress();
+    mergedWeeklyProg.kills = Math.max(lw.kills, cw.kills);
+    mergedWeeklyProg.runs = Math.max(lw.runs, cw.runs);
+    mergedWeeklyProg.bosses = Math.max(lw.bosses, cw.bosses);
+    mergedWeeklyProg.stages = Math.max(lw.stages, cw.stages);
+    mergedWeeklyProg.duelWins = Math.max(lw.duelWins, cw.duelWins);
+  }
+  const mergedClaimedWeekly = Array.from(
+    new Set([
+      ...(useLocalWeeklyB ? localMeta.claimedWeeklyBounties : []),
+      ...(useCloudWeeklyB ? cloudMeta.claimedWeeklyBounties ?? [] : []),
+    ])
+  );
+
+  const localClaimDate = localMeta.lastDailyClaimDate || '';
+  const cloudClaimDate = cloudMeta.lastDailyClaimDate || '';
+  const useCloudDailyClaim = cloudClaimDate > localClaimDate;
 
   return sanitizeMetaPayload({
     ...base,
@@ -213,6 +322,7 @@ export function mergeMetaProgress(localMeta: MetaProgression, cloudMeta: Partial
     totalKills: Math.max(localMeta.totalKills, Number(cloudMeta.totalKills) || 0),
     veteranBestFloor: Math.max(localMeta.veteranBestFloor, Number(cloudMeta.veteranBestFloor) || 0),
     unlockedStage: Math.max(localMeta.unlockedStage, Number(cloudMeta.unlockedStage) || 1),
+    realm2UnlockedStage: Math.max(localMeta.realm2UnlockedStage || 19, Number(cloudMeta.realm2UnlockedStage) || 19),
     selectedClass: cloudMeta.selectedClass ?? localMeta.selectedClass,
     selectedSkin: cloudMeta.selectedSkin ?? localMeta.selectedSkin,
     unlockedSkins: Array.from(skins),
@@ -220,6 +330,28 @@ export function mergeMetaProgress(localMeta: MetaProgression, cloudMeta: Partial
     classBestFloor: mergedClassBest,
     stageStars: mergedStars,
     claimedAchievements: achievements,
+    relicInventory: mergedRelics,
+    equippedRelics: mergedEquipped,
+    prestigeLevel: topPrestige,
+    classMasteryXp: mergedMasteryXp,
+    dailyStreak: useCloudDailyClaim ? Number(cloudMeta.dailyStreak) || 0 : localMeta.dailyStreak,
+    lastDailyClaimDate: useCloudDailyClaim ? cloudClaimDate : localClaimDate,
+    dailyChallengeBestDate: today,
+    dailyChallengeBestScore: Math.max(
+      localMeta.dailyChallengeBestDate === today ? localMeta.dailyChallengeBestScore : 0,
+      cloudMeta.dailyChallengeBestDate === today ? Number(cloudMeta.dailyChallengeBestScore) || 0 : 0
+    ),
+    dailyBountyDate: today,
+    dailyBountyProgress: mergedDailyProg,
+    claimedDailyBounties: mergedClaimedDaily,
+    weeklyBountyWeek: week,
+    weeklyBountyProgress: mergedWeeklyProg,
+    claimedWeeklyBounties: mergedClaimedWeekly,
+    duelElo: Math.max(localMeta.duelElo, Number(cloudMeta.duelElo) || 1000),
+    duelWins: Math.max(localMeta.duelWins, Number(cloudMeta.duelWins) || 0),
+    duelLosses: Math.max(localMeta.duelLosses, Number(cloudMeta.duelLosses) || 0),
+    duelStreak: Math.max(localMeta.duelStreak, Number(cloudMeta.duelStreak) || 0),
+    bestDuelStreak: Math.max(localMeta.bestDuelStreak, Number(cloudMeta.bestDuelStreak) || 0),
   });
 }
 
@@ -292,6 +424,90 @@ export async function submitEndlessScore(
       updatedAt: serverTimestamp(),
     });
     return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchDailyLeaderboard(dateKey: string, maxRows = 25): Promise<DailyLeaderboardEntry[]> {
+  const path = 'leaderboard_daily';
+  try {
+    const q = query(collection(db, path), where('dateKey', '==', dateKey), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as DailyLeaderboardEntry)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, maxRows);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function submitDailyScore(
+  uid: string,
+  displayName: string | null | undefined,
+  entry: Omit<DailyLeaderboardEntry, 'entryId' | 'userId' | 'displayName'>
+): Promise<boolean> {
+  const entryId = `${entry.dateKey}_${uid}`;
+  const path = `leaderboard_daily/${entryId}`;
+  try {
+    const docRef = doc(db, 'leaderboard_daily', entryId);
+    const existingSnap = await getDoc(docRef);
+    const cleanScore = Math.max(0, Math.min(50000000, Math.floor(entry.score)));
+    if (existingSnap.exists()) {
+      const prev = existingSnap.data() as DailyLeaderboardEntry;
+      if (cleanScore < prev.score) return false;
+    }
+    await setDoc(docRef, {
+      entryId,
+      dateKey: entry.dateKey,
+      userId: uid,
+      displayName: sanitizeDisplayName(displayName),
+      heroClass: entry.heroClass,
+      heroSkin: entry.heroSkin,
+      floor: Math.max(1, Math.min(9999, Math.floor(entry.floor))),
+      score: cleanScore,
+      kills: Math.max(0, Math.min(1000000, Math.floor(entry.kills))),
+      timeSeconds: Math.max(0, Math.min(86400, Math.floor(entry.timeSeconds))),
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchDuelLeaderboard(maxRows = 25): Promise<DuelLeaderboardEntry[]> {
+  const path = 'leaderboard_duel';
+  try {
+    const q = query(collection(db, path), orderBy('elo', 'desc'), limit(maxRows));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as DuelLeaderboardEntry);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function submitDuelRecord(
+  uid: string,
+  displayName: string | null | undefined,
+  entry: Omit<DuelLeaderboardEntry, 'userId' | 'displayName'>
+): Promise<void> {
+  const path = `leaderboard_duel/${uid}`;
+  try {
+    await setDoc(doc(db, 'leaderboard_duel', uid), {
+      userId: uid,
+      displayName: sanitizeDisplayName(displayName),
+      elo: Math.max(800, Math.min(5000, Math.floor(entry.elo))),
+      wins: Math.max(0, Math.min(1000000, Math.floor(entry.wins))),
+      losses: Math.max(0, Math.min(1000000, Math.floor(entry.losses))),
+      streak: Math.max(0, Math.min(100000, Math.floor(entry.streak))),
+      bestStreak: Math.max(0, Math.min(100000, Math.floor(entry.bestStreak))),
+      heroClass: entry.heroClass,
+      heroSkin: entry.heroSkin,
+      masteryLevel: Math.max(1, Math.min(20, Math.floor(entry.masteryLevel))),
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

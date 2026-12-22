@@ -1,6 +1,9 @@
 import {
   AchievementDef,
+  BountyDef,
+  BountyProgress,
   CampUpgradeDef,
+  DailyChallengeDef,
   DifficultyDef,
   DifficultyId,
   FloorTheme,
@@ -9,6 +12,11 @@ import {
   HeroSkinDef,
   HeroSkinId,
   MetaProgression,
+  RelicAffix,
+  RelicAffixStat,
+  RelicItem,
+  RelicRarity,
+  RelicSlot,
   StageDef,
   UpgradeDef,
 } from './types';
@@ -153,11 +161,29 @@ export const HERO_SKINS: Record<HeroSkinId, HeroSkinDef> = {
     accent: '#fde047',
     tagline: 'Imperial obsidian & gilded plate',
   },
+  abyssal: {
+    id: 'abyssal',
+    name: 'Abyssal Void',
+    cost: 0,
+    accent: '#e879f9',
+    tagline: 'Void-forged amethyst armor & neon edge',
+    unlockNote: 'Reach Stage/Floor 12 or Ascend Prestige I',
+  },
+  champion: {
+    id: 'champion',
+    name: 'Apex Champion',
+    cost: 0,
+    accent: '#fbbf24',
+    tagline: 'Crimson-gold conqueror regalia',
+    unlockNote: 'Win 5 1v1 Duels, reach Gold Rank, or clear Stage 18',
+  },
 };
 
 export const FLOOR_THEMES: FloorTheme[] = [
   {
     floorName: 'Outer Courtyard',
+    realm: 1,
+    tileStyle: 'stone',
     floorBase: '#202633',
     floorAlt: '#262d3d',
     floorCrack: '#141822',
@@ -174,6 +200,8 @@ export const FLOOR_THEMES: FloorTheme[] = [
   },
   {
     floorName: 'Mossy Cloister',
+    realm: 1,
+    tileStyle: 'stone',
     floorBase: '#1d2827',
     floorAlt: '#23312e',
     floorCrack: '#111a18',
@@ -190,6 +218,8 @@ export const FLOOR_THEMES: FloorTheme[] = [
   },
   {
     floorName: 'Ashen Catacombs',
+    realm: 1,
+    tileStyle: 'stone',
     floorBase: '#291f25',
     floorAlt: '#32252d',
     floorCrack: '#181116',
@@ -206,6 +236,8 @@ export const FLOOR_THEMES: FloorTheme[] = [
   },
   {
     floorName: 'Storm Belfry',
+    realm: 1,
+    tileStyle: 'stone',
     floorBase: '#1d2236',
     floorAlt: '#242b44',
     floorCrack: '#121524',
@@ -222,6 +254,8 @@ export const FLOOR_THEMES: FloorTheme[] = [
   },
   {
     floorName: 'Frostbound Vault',
+    realm: 1,
+    tileStyle: 'stone',
     floorBase: '#182838',
     floorAlt: '#1e3247',
     floorCrack: '#0f1924',
@@ -238,6 +272,8 @@ export const FLOOR_THEMES: FloorTheme[] = [
   },
   {
     floorName: 'Crimson Foundry',
+    realm: 1,
+    tileStyle: 'stone',
     floorBase: '#2d1c19',
     floorAlt: '#38221e',
     floorCrack: '#1a0e0c',
@@ -254,6 +290,8 @@ export const FLOOR_THEMES: FloorTheme[] = [
   },
   {
     floorName: 'Gilded Sanctum',
+    realm: 1,
+    tileStyle: 'stone',
     floorBase: '#29231a',
     floorAlt: '#332c20',
     floorCrack: '#18140e',
@@ -270,6 +308,8 @@ export const FLOOR_THEMES: FloorTheme[] = [
   },
   {
     floorName: 'Void Citadel',
+    realm: 1,
+    tileStyle: 'stone',
     floorBase: '#1d162c',
     floorAlt: '#261c3b',
     floorCrack: '#110c1c',
@@ -283,6 +323,121 @@ export const FLOOR_THEMES: FloorTheme[] = [
     defaultLayout: 'twin_halls',
     enemyHpScale: 5.4,
     enemyDmgScale: 2.68,
+  },
+  // -------- REALM II: SHATTERED WILDS & DEPTHS BIOMES (9..14) --------
+  {
+    floorName: 'Sunscorched Dunes',
+    realm: 2,
+    tileStyle: 'sand',
+    floorBase: '#8f6538',
+    floorAlt: '#a37743',
+    floorCrack: '#6e4a24',
+    wallTop: '#4a3117',
+    wallFace: '#b4834e',
+    wallTrim: '#f5d08a',
+    accent: '#fbbf24',
+    torchColor: '#fde047',
+    ambientTint: 'rgba(72, 42, 12, 0.12)',
+    mossColor: '#c99c5d',
+    waterOrHazardColor: '#0ea5e9',
+    defaultLayout: 'oasis_isle',
+    enemyHpScale: 1.45,
+    enemyDmgScale: 1.25,
+  },
+  {
+    floorName: 'Sunken Coral Reef',
+    realm: 2,
+    tileStyle: 'reef',
+    floorBase: '#155463',
+    floorAlt: '#1b6778',
+    floorCrack: '#0b3844',
+    wallTop: '#082730',
+    wallFace: '#237c8f',
+    wallTrim: '#5eead4',
+    accent: '#2dd4bf',
+    torchColor: '#67e8f9',
+    ambientTint: 'rgba(6, 52, 68, 0.16)',
+    mossColor: '#fb7185',
+    waterOrHazardColor: '#0c4a6e',
+    defaultLayout: 'spiral_bridge',
+    enemyHpScale: 1.95,
+    enemyDmgScale: 1.45,
+  },
+  {
+    floorName: 'Verdant Canopy',
+    realm: 2,
+    tileStyle: 'forest',
+    floorBase: '#234a2c',
+    floorAlt: '#2a5934',
+    floorCrack: '#16301c',
+    wallTop: '#0e2112',
+    wallFace: '#4d3a24',
+    wallTrim: '#86efac',
+    accent: '#4ade80',
+    torchColor: '#bef264',
+    ambientTint: 'rgba(14, 40, 18, 0.14)',
+    mossColor: '#3f7d47',
+    waterOrHazardColor: '#0f4c5c',
+    defaultLayout: 'hex_sanctum',
+    enemyHpScale: 2.55,
+    enemyDmgScale: 1.68,
+  },
+  {
+    floorName: 'Fungal Grotto',
+    realm: 2,
+    tileStyle: 'fungal',
+    floorBase: '#251e3d',
+    floorAlt: '#30274e',
+    floorCrack: '#171226',
+    wallTop: '#100c1c',
+    wallFace: '#43346e',
+    wallTrim: '#e879f9',
+    accent: '#e879f9',
+    torchColor: '#2dd4bf',
+    ambientTint: 'rgba(32, 16, 58, 0.16)',
+    mossColor: '#14b8a6',
+    waterOrHazardColor: '#3b0764',
+    defaultLayout: 'twin_bridges',
+    enemyHpScale: 3.25,
+    enemyDmgScale: 1.92,
+  },
+  {
+    floorName: 'Obsidian Caldera',
+    realm: 2,
+    tileStyle: 'lava',
+    floorBase: '#261e20',
+    floorAlt: '#302527',
+    floorCrack: '#171112',
+    wallTop: '#120a0b',
+    wallFace: '#4f2924',
+    wallTrim: '#f97316',
+    accent: '#fb923c',
+    torchColor: '#fef08a',
+    ambientTint: 'rgba(64, 18, 8, 0.15)',
+    mossColor: '#ea580c',
+    waterOrHazardColor: '#f97316',
+    defaultLayout: 'oasis_isle',
+    enemyHpScale: 4.1,
+    enemyDmgScale: 2.2,
+  },
+  {
+    floorName: 'Astral Skybridge',
+    realm: 2,
+    tileStyle: 'sky',
+    floorBase: '#2d3759',
+    floorAlt: '#38446b',
+    floorCrack: '#1c243d',
+    wallTop: '#0d1326',
+    wallFace: '#4f6294',
+    wallTrim: '#fde68a',
+    accent: '#fde047',
+    torchColor: '#a5f3fc',
+    ambientTint: 'rgba(18, 28, 62, 0.14)',
+    mossColor: '#93c5fd',
+    waterOrHazardColor: '#0f172a',
+    defaultLayout: 'twin_bridges',
+    enemyHpScale: 5.2,
+    enemyDmgScale: 2.55,
   },
 ];
 
@@ -667,26 +822,70 @@ export function countClaimableAchievements(meta: MetaProgression): number {
 
 const STORAGE_KEY = 'emberfall_rpg_save_v1';
 
+export const REALM_META: Record<1 | 2, { name: string; subtitle: string; accent: string; bossName: string }> = {
+  1: {
+    name: 'Ember Citadel',
+    subtitle: '8 Stone Dungeon Biomes · Citadel Warden',
+    accent: '#fbbf24',
+    bossName: 'Citadel Warden',
+  },
+  2: {
+    name: 'Shattered Wilds',
+    subtitle: '6 New Frontier Biomes · New Foes & Leviathan Titan',
+    accent: '#2dd4bf',
+    bossName: 'Primal Leviathan',
+  },
+};
+
 export const CAMPAIGN_STAGES: StageDef[] = [
-  { id: 1, name: 'Gatehouse Courtyard', subtitle: 'Slimes & Skeletons', themeFloor: 1, mapLayout: 'courtyard', killGoal: 12, parTimeSec: 55, bonusGold: 35, hpScale: 0.9, dmgScale: 0.9 },
-  { id: 2, name: 'Torchlit Outer Wall', subtitle: 'Ash Bats join the horde', themeFloor: 1, mapLayout: 'crossroads', killGoal: 16, parTimeSec: 65, bonusGold: 45, hpScale: 1.05, dmgScale: 1.0 },
-  { id: 3, name: 'Mossy Cloister', subtitle: 'Ember Imps cast firebolts', themeFloor: 2, mapLayout: 'twin_halls', killGoal: 18, parTimeSec: 72, bonusGold: 60, hpScale: 1.25, dmgScale: 1.12 },
-  { id: 4, name: 'Overgrown Vault', subtitle: 'Volatile Blight Scarabs', themeFloor: 2, mapLayout: 'ring_arena', killGoal: 22, parTimeSec: 80, bonusGold: 75, hpScale: 1.45, dmgScale: 1.22 },
-  { id: 5, name: 'Ashen Catacombs', subtitle: 'Crypt Knights enter battle', themeFloor: 3, mapLayout: 'crossroads', killGoal: 24, parTimeSec: 88, bonusGold: 90, hpScale: 1.7, dmgScale: 1.35 },
-  { id: 6, name: 'Bone Ossuary', subtitle: 'Shadow Wraiths blink close', themeFloor: 3, mapLayout: 'gauntlet', killGoal: 26, parTimeSec: 95, bonusGold: 108, hpScale: 1.95, dmgScale: 1.46 },
-  { id: 7, name: 'Storm Belfry', subtitle: 'Necro Acolytes fire spreads', themeFloor: 4, mapLayout: 'ring_arena', killGoal: 28, parTimeSec: 102, bonusGold: 125, hpScale: 2.25, dmgScale: 1.58 },
-  { id: 8, name: 'Lightning Spire', subtitle: 'High-voltage ambush', themeFloor: 4, mapLayout: 'courtyard', killGoal: 32, parTimeSec: 110, bonusGold: 145, hpScale: 2.55, dmgScale: 1.7 },
-  { id: 9, name: 'Frostbound Vault', subtitle: 'Obsidian Golems awaken', themeFloor: 5, mapLayout: 'gauntlet', killGoal: 34, parTimeSec: 118, bonusGold: 165, hpScale: 2.9, dmgScale: 1.84 },
-  { id: 10, name: 'Glacier Keep', subtitle: 'Frozen halls & scarab swarms', themeFloor: 5, mapLayout: 'twin_halls', killGoal: 36, parTimeSec: 124, bonusGold: 190, hpScale: 3.25, dmgScale: 1.98 },
-  { id: 11, name: 'Crimson Foundry', subtitle: 'Smelted iron & flame imps', themeFloor: 6, mapLayout: 'crossroads', killGoal: 38, parTimeSec: 130, bonusGold: 215, hpScale: 3.65, dmgScale: 2.12 },
-  { id: 12, name: 'Molten Anvil', subtitle: 'Armored golems & necromancers', themeFloor: 6, mapLayout: 'ring_arena', killGoal: 40, parTimeSec: 136, bonusGold: 240, hpScale: 4.1, dmgScale: 2.28 },
-  { id: 13, name: 'Gilded Hall', subtitle: 'Royal sanctum guardians', themeFloor: 7, mapLayout: 'twin_halls', killGoal: 42, parTimeSec: 142, bonusGold: 270, hpScale: 4.55, dmgScale: 2.44 },
-  { id: 14, name: 'Solar Treasury', subtitle: 'Dense elite knight phalanx', themeFloor: 7, mapLayout: 'courtyard', killGoal: 44, parTimeSec: 148, bonusGold: 300, hpScale: 5.05, dmgScale: 2.6 },
-  { id: 15, name: 'Void Threshold', subtitle: 'Wraiths & dark spellcasters', themeFloor: 8, mapLayout: 'gauntlet', killGoal: 46, parTimeSec: 155, bonusGold: 340, hpScale: 5.6, dmgScale: 2.78 },
-  { id: 16, name: 'Astral Spire', subtitle: 'Eldritch citadel gauntlet', themeFloor: 8, mapLayout: 'crossroads', killGoal: 48, parTimeSec: 162, bonusGold: 380, hpScale: 6.2, dmgScale: 2.95 },
-  { id: 17, name: 'Sovereign Bastion', subtitle: 'Final ascent before the throne', themeFloor: 7, mapLayout: 'ring_arena', killGoal: 52, parTimeSec: 170, bonusGold: 430, hpScale: 6.9, dmgScale: 3.15 },
-  { id: 18, name: 'Abyssal Throne', subtitle: 'Supreme Citadel Warden', themeFloor: 8, mapLayout: 'courtyard', killGoal: 56, parTimeSec: 185, bonusGold: 550, hpScale: 7.7, dmgScale: 3.4 },
+  // SET I: Ember Citadel (Stages 1-18)
+  { id: 1, realm: 1, realmStageIndex: 1, name: 'Gatehouse Courtyard', subtitle: 'Slimes & Skeletons', themeFloor: 1, mapLayout: 'courtyard', killGoal: 12, parTimeSec: 55, bonusGold: 35, hpScale: 0.9, dmgScale: 0.9 },
+  { id: 2, realm: 1, realmStageIndex: 2, name: 'Torchlit Outer Wall', subtitle: 'Ash Bats join the horde', themeFloor: 1, mapLayout: 'crossroads', killGoal: 16, parTimeSec: 65, bonusGold: 45, hpScale: 1.05, dmgScale: 1.0 },
+  { id: 3, realm: 1, realmStageIndex: 3, name: 'Mossy Cloister', subtitle: 'Ember Imps cast firebolts', themeFloor: 2, mapLayout: 'twin_halls', killGoal: 18, parTimeSec: 72, bonusGold: 60, hpScale: 1.25, dmgScale: 1.12 },
+  { id: 4, realm: 1, realmStageIndex: 4, name: 'Overgrown Vault', subtitle: 'Volatile Blight Scarabs', themeFloor: 2, mapLayout: 'ring_arena', killGoal: 22, parTimeSec: 80, bonusGold: 75, hpScale: 1.45, dmgScale: 1.22 },
+  { id: 5, realm: 1, realmStageIndex: 5, name: 'Ashen Catacombs', subtitle: 'Crypt Knights enter battle', themeFloor: 3, mapLayout: 'crossroads', killGoal: 24, parTimeSec: 88, bonusGold: 90, hpScale: 1.7, dmgScale: 1.35 },
+  { id: 6, realm: 1, realmStageIndex: 6, name: 'Bone Ossuary', subtitle: 'Shadow Wraiths blink close', themeFloor: 3, mapLayout: 'gauntlet', killGoal: 26, parTimeSec: 95, bonusGold: 108, hpScale: 1.95, dmgScale: 1.46 },
+  { id: 7, realm: 1, realmStageIndex: 7, name: 'Storm Belfry', subtitle: 'Necro Acolytes fire spreads', themeFloor: 4, mapLayout: 'ring_arena', killGoal: 28, parTimeSec: 102, bonusGold: 125, hpScale: 2.25, dmgScale: 1.58 },
+  { id: 8, realm: 1, realmStageIndex: 8, name: 'Lightning Spire', subtitle: 'High-voltage ambush', themeFloor: 4, mapLayout: 'courtyard', killGoal: 32, parTimeSec: 110, bonusGold: 145, hpScale: 2.55, dmgScale: 1.7 },
+  { id: 9, realm: 1, realmStageIndex: 9, name: 'Frostbound Vault', subtitle: 'Obsidian Golems awaken', themeFloor: 5, mapLayout: 'gauntlet', killGoal: 34, parTimeSec: 118, bonusGold: 165, hpScale: 2.9, dmgScale: 1.84 },
+  { id: 10, realm: 1, realmStageIndex: 10, name: 'Glacier Keep', subtitle: 'Frozen halls & scarab swarms', themeFloor: 5, mapLayout: 'twin_halls', killGoal: 36, parTimeSec: 124, bonusGold: 190, hpScale: 3.25, dmgScale: 1.98 },
+  { id: 11, realm: 1, realmStageIndex: 11, name: 'Crimson Foundry', subtitle: 'Smelted iron & flame imps', themeFloor: 6, mapLayout: 'crossroads', killGoal: 38, parTimeSec: 130, bonusGold: 215, hpScale: 3.65, dmgScale: 2.12 },
+  { id: 12, realm: 1, realmStageIndex: 12, name: 'Molten Anvil', subtitle: 'Armored golems & necromancers', themeFloor: 6, mapLayout: 'ring_arena', killGoal: 40, parTimeSec: 136, bonusGold: 240, hpScale: 4.1, dmgScale: 2.28 },
+  { id: 13, realm: 1, realmStageIndex: 13, name: 'Gilded Hall', subtitle: 'Royal sanctum guardians', themeFloor: 7, mapLayout: 'twin_halls', killGoal: 42, parTimeSec: 142, bonusGold: 270, hpScale: 4.55, dmgScale: 2.44 },
+  { id: 14, realm: 1, realmStageIndex: 14, name: 'Solar Treasury', subtitle: 'Dense elite knight phalanx', themeFloor: 7, mapLayout: 'courtyard', killGoal: 44, parTimeSec: 148, bonusGold: 300, hpScale: 5.05, dmgScale: 2.6 },
+  { id: 15, realm: 1, realmStageIndex: 15, name: 'Void Threshold', subtitle: 'Wraiths & dark spellcasters', themeFloor: 8, mapLayout: 'gauntlet', killGoal: 46, parTimeSec: 155, bonusGold: 340, hpScale: 5.6, dmgScale: 2.78 },
+  { id: 16, realm: 1, realmStageIndex: 16, name: 'Astral Spire', subtitle: 'Eldritch citadel gauntlet', themeFloor: 8, mapLayout: 'crossroads', killGoal: 48, parTimeSec: 162, bonusGold: 380, hpScale: 6.2, dmgScale: 2.95 },
+  { id: 17, realm: 1, realmStageIndex: 17, name: 'Sovereign Bastion', subtitle: 'Final ascent before the throne', themeFloor: 7, mapLayout: 'ring_arena', killGoal: 52, parTimeSec: 170, bonusGold: 430, hpScale: 6.9, dmgScale: 3.15 },
+  { id: 18, realm: 1, realmStageIndex: 18, name: 'Abyssal Throne', subtitle: 'Supreme Citadel Warden', themeFloor: 8, mapLayout: 'courtyard', killGoal: 56, parTimeSec: 185, bonusGold: 550, hpScale: 7.7, dmgScale: 3.4 },
+
+  // SET II: Shattered Wilds & Depths (Stages 19-36) — ALL NEW MAPS & FOES
+  { id: 19, realm: 2, realmStageIndex: 1, name: 'Mirage Oasis', subtitle: 'Dune Scorpions & Tide Jellies', themeFloor: 9, mapLayout: 'oasis_isle', killGoal: 16, parTimeSec: 60, bonusGold: 75, hpScale: 1.15, dmgScale: 1.05 },
+  { id: 20, realm: 2, realmStageIndex: 2, name: 'Sunbleached Basin', subtitle: 'Lunging scorpions ambush', themeFloor: 9, mapLayout: 'hex_sanctum', killGoal: 19, parTimeSec: 68, bonusGold: 90, hpScale: 1.32, dmgScale: 1.16 },
+  { id: 21, realm: 2, realmStageIndex: 3, name: 'Sandstone Causeway', subtitle: 'Cinder Hounds dash fast', themeFloor: 9, mapLayout: 'spiral_bridge', killGoal: 21, parTimeSec: 75, bonusGold: 105, hpScale: 1.5, dmgScale: 1.26 },
+  { id: 22, realm: 2, realmStageIndex: 4, name: 'Azure Tidepools', subtitle: 'Electric Jellyfish bloom', themeFloor: 10, mapLayout: 'spiral_bridge', killGoal: 23, parTimeSec: 82, bonusGold: 120, hpScale: 1.72, dmgScale: 1.36 },
+  { id: 23, realm: 2, realmStageIndex: 5, name: 'Pearl Atoll', subtitle: 'Coral Juggernauts charge', themeFloor: 10, mapLayout: 'oasis_isle', killGoal: 25, parTimeSec: 88, bonusGold: 140, hpScale: 1.98, dmgScale: 1.48 },
+  { id: 24, realm: 2, realmStageIndex: 6, name: 'Abyssal Reef Wall', subtitle: 'Twin bridge reef ambush', themeFloor: 10, mapLayout: 'twin_bridges', killGoal: 28, parTimeSec: 95, bonusGold: 160, hpScale: 2.25, dmgScale: 1.6 },
+  { id: 25, realm: 2, realmStageIndex: 7, name: 'Mossroot Glade', subtitle: 'Thorn Treants guard the ring', themeFloor: 11, mapLayout: 'hex_sanctum', killGoal: 30, parTimeSec: 102, bonusGold: 185, hpScale: 2.55, dmgScale: 1.72 },
+  { id: 26, realm: 2, realmStageIndex: 8, name: 'Emerald Crossing', subtitle: 'Spore Druids cloud the path', themeFloor: 11, mapLayout: 'twin_bridges', killGoal: 32, parTimeSec: 110, bonusGold: 210, hpScale: 2.88, dmgScale: 1.86 },
+  { id: 27, realm: 2, realmStageIndex: 9, name: 'Elderwood Heart', subtitle: 'Treant & Scorpion grove', themeFloor: 11, mapLayout: 'oasis_isle', killGoal: 34, parTimeSec: 116, bonusGold: 235, hpScale: 3.22, dmgScale: 2.0 },
+  { id: 28, realm: 2, realmStageIndex: 10, name: 'Bioluminescent Rift', subtitle: 'Glacial Sentinels awaken', themeFloor: 12, mapLayout: 'spiral_bridge', killGoal: 36, parTimeSec: 124, bonusGold: 265, hpScale: 3.6, dmgScale: 2.15 },
+  { id: 29, realm: 2, realmStageIndex: 11, name: 'Sporecap Sanctum', subtitle: 'Dense toxic mushroom covens', themeFloor: 12, mapLayout: 'hex_sanctum', killGoal: 38, parTimeSec: 130, bonusGold: 295, hpScale: 4.02, dmgScale: 2.3 },
+  { id: 30, realm: 2, realmStageIndex: 12, name: 'Mycelial Depths', subtitle: 'Juggernauts & Spore Druids', themeFloor: 12, mapLayout: 'twin_bridges', killGoal: 40, parTimeSec: 138, bonusGold: 330, hpScale: 4.48, dmgScale: 2.46 },
+  { id: 31, realm: 2, realmStageIndex: 13, name: 'Magma Shelf', subtitle: 'Cinder Hound packs prowl', themeFloor: 13, mapLayout: 'oasis_isle', killGoal: 42, parTimeSec: 145, bonusGold: 365, hpScale: 4.98, dmgScale: 2.64 },
+  { id: 32, realm: 2, realmStageIndex: 14, name: 'Brimstone Arch', subtitle: 'Lava chasm crossfire', themeFloor: 13, mapLayout: 'spiral_bridge', killGoal: 44, parTimeSec: 152, bonusGold: 405, hpScale: 5.5, dmgScale: 2.82 },
+  { id: 33, realm: 2, realmStageIndex: 15, name: 'Caldera Furnace', subtitle: 'Volcanic titans & frost wisps', themeFloor: 13, mapLayout: 'hex_sanctum', killGoal: 46, parTimeSec: 158, bonusGold: 450, hpScale: 6.1, dmgScale: 3.0 },
+  { id: 34, realm: 2, realmStageIndex: 16, name: 'Starfall Terrace', subtitle: 'Astral Weavers blink in', themeFloor: 14, mapLayout: 'twin_bridges', killGoal: 48, parTimeSec: 166, bonusGold: 500, hpScale: 6.75, dmgScale: 3.2 },
+  { id: 35, realm: 2, realmStageIndex: 17, name: 'Celestial Causeway', subtitle: 'Radiant skyward gauntlet', themeFloor: 14, mapLayout: 'spiral_bridge', killGoal: 52, parTimeSec: 174, bonusGold: 560, hpScale: 7.5, dmgScale: 3.4 },
+  { id: 36, realm: 2, realmStageIndex: 18, name: 'Leviathan Crown', subtitle: 'Supreme Primal Leviathan', themeFloor: 14, mapLayout: 'hex_sanctum', killGoal: 56, parTimeSec: 190, bonusGold: 720, hpScale: 8.4, dmgScale: 3.65 },
 ];
+
+export function isStageUnlocked(meta: MetaProgression, stageId: number): boolean {
+  const def = getStageDef(stageId);
+  if (def.realm === 2) {
+    return stageId <= Math.max(19, meta.realm2UnlockedStage || 19);
+  }
+  return stageId <= Math.max(1, meta.unlockedStage || 1);
+}
 
 export function getStageDef(id: number): StageDef {
   return CAMPAIGN_STAGES.find((s) => s.id === id) ?? CAMPAIGN_STAGES[0];
@@ -696,7 +895,34 @@ export function getTotalStars(stageStars: Record<number, number>): number {
   return Object.values(stageStars).reduce((sum, n) => sum + Math.min(3, Math.max(0, n)), 0);
 }
 
+export function emptyBountyProgress(): BountyProgress {
+  return { kills: 0, runs: 0, bosses: 0, stages: 0, duelWins: 0 };
+}
+
+export function getTodayDateKey(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getYesterdayDateKey(now = new Date()): string {
+  const prev = new Date(now.getTime() - 86400000);
+  return getTodayDateKey(prev);
+}
+
+export function getCurrentWeekKey(now = new Date()): string {
+  const tmp = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  const day = tmp.getUTCDay() || 7;
+  tmp.setUTCDate(tmp.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((tmp.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+  return `${tmp.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
 export function defaultMeta(): MetaProgression {
+  const today = getTodayDateKey();
+  const week = getCurrentWeekKey();
   return {
     gold: 0,
     bestScore: 0,
@@ -720,6 +946,7 @@ export function defaultMeta(): MetaProgression {
     selectedStage: 1,
     selectedMap: 0,
     unlockedStage: 1,
+    realm2UnlockedStage: 19,
     stageStars: {},
     touchMode: 'joystick',
     touchSize: 'compact',
@@ -743,7 +970,67 @@ export function defaultMeta(): MetaProgression {
       pyromancer: 1,
     },
     claimedAchievements: [],
+    relicInventory: [],
+    equippedRelics: { weapon: null, ring: null, amulet: null },
+    dailyStreak: 0,
+    lastDailyClaimDate: '',
+    dailyChallengeBestDate: '',
+    dailyChallengeBestScore: 0,
+    dailyBountyDate: today,
+    dailyBountyProgress: emptyBountyProgress(),
+    claimedDailyBounties: [],
+    weeklyBountyWeek: week,
+    weeklyBountyProgress: emptyBountyProgress(),
+    claimedWeeklyBounties: [],
+    prestigeLevel: 0,
+    classMasteryXp: {
+      vanguard: 0,
+      arcanist: 0,
+      ranger: 0,
+      shadowblade: 0,
+      paladin: 0,
+      pyromancer: 0,
+    },
+    duelElo: 1000,
+    duelWins: 0,
+    duelLosses: 0,
+    duelStreak: 0,
+    bestDuelStreak: 0,
   };
+}
+
+export function normalizeBountyRollovers(meta: MetaProgression): MetaProgression {
+  const today = getTodayDateKey();
+  const week = getCurrentWeekKey();
+  let changed = false;
+  let next = meta;
+  if (meta.dailyBountyDate !== today) {
+    next = {
+      ...next,
+      dailyBountyDate: today,
+      dailyBountyProgress: emptyBountyProgress(),
+      claimedDailyBounties: [],
+    };
+    changed = true;
+  }
+  if (meta.weeklyBountyWeek !== week) {
+    next = {
+      ...next,
+      weeklyBountyWeek: week,
+      weeklyBountyProgress: emptyBountyProgress(),
+      claimedWeeklyBounties: [],
+    };
+    changed = true;
+  }
+  if (meta.dailyChallengeBestDate && meta.dailyChallengeBestDate !== today) {
+    next = {
+      ...next,
+      dailyChallengeBestDate: today,
+      dailyChallengeBestScore: 0,
+    };
+    changed = true;
+  }
+  return changed ? next : meta;
 }
 
 export function loadMeta(): MetaProgression {
@@ -753,7 +1040,7 @@ export function loadMeta(): MetaProgression {
     if (!raw) return defaultMeta();
     const parsed = JSON.parse(raw) as Partial<MetaProgression>;
     const base = defaultMeta();
-    return {
+    const loaded: MetaProgression = {
       ...base,
       ...parsed,
       mutators: { ...base.mutators, ...(parsed.mutators ?? {}) },
@@ -762,7 +1049,17 @@ export function loadMeta(): MetaProgression {
       classBestFloor: { ...base.classBestFloor, ...(parsed.classBestFloor ?? {}) },
       stageStars: { ...(parsed.stageStars ?? {}) },
       claimedAchievements: Array.isArray(parsed.claimedAchievements) ? parsed.claimedAchievements : [],
+      relicInventory: Array.isArray(parsed.relicInventory) ? parsed.relicInventory.slice(0, 36) : [],
+      equippedRelics: { ...base.equippedRelics, ...(parsed.equippedRelics ?? {}) },
+      dailyBountyProgress: { ...base.dailyBountyProgress, ...(parsed.dailyBountyProgress ?? {}) },
+      claimedDailyBounties: Array.isArray(parsed.claimedDailyBounties) ? parsed.claimedDailyBounties : [],
+      weeklyBountyProgress: { ...base.weeklyBountyProgress, ...(parsed.weeklyBountyProgress ?? {}) },
+      claimedWeeklyBounties: Array.isArray(parsed.claimedWeeklyBounties) ? parsed.claimedWeeklyBounties : [],
+      classMasteryXp: { ...base.classMasteryXp, ...(parsed.classMasteryXp ?? {}) },
+      realm2UnlockedStage: Math.max(19, Math.min(36, Math.floor(Number(parsed.realm2UnlockedStage) || 19))),
+      duelElo: Math.max(800, Number(parsed.duelElo) || 1000),
     };
+    return normalizeBountyRollovers(loaded);
   } catch {
     return defaultMeta();
   }
@@ -791,3 +1088,295 @@ export function getCampInvestedGold(ranks: Record<CampUpgradeDef['id'], number>)
   }
   return total;
 }
+
+export function isCampMaxed(ranks: Record<CampUpgradeDef['id'], number>): boolean {
+  return CAMP_UPGRADES.every((def) => (ranks[def.id] ?? 0) >= def.maxRank);
+}
+
+// ---------- Relics & Blacksmith Forge (#1) ----------
+
+export const RELIC_RARITY_META: Record<
+  RelicRarity,
+  { label: string; color: string; bg: string; border: string; salvageGold: number; upgradeBase: number }
+> = {
+  common: { label: 'Common', color: '#cbd5e1', bg: '#182030', border: '#475569', salvageGold: 30, upgradeBase: 45 },
+  rare: { label: 'Rare', color: '#38bdf8', bg: '#122438', border: '#0284c7', salvageGold: 75, upgradeBase: 90 },
+  epic: { label: 'Epic', color: '#c084fc', bg: '#221536', border: '#9333ea', salvageGold: 165, upgradeBase: 160 },
+  mythic: { label: 'Mythic', color: '#fbbf24', bg: '#2b1e0e', border: '#f59e0b', salvageGold: 360, upgradeBase: 280 },
+};
+
+const RELIC_PREFIXES: Record<RelicRarity, string[]> = {
+  common: ['Iron', 'Worn', 'Soldier', 'Slate'],
+  rare: ['Runed', 'Storm', 'Glacier', 'Vanguard'],
+  epic: ['Crimson', 'Astral', 'Soulbound', 'Dread'],
+  mythic: ['Emberfall', 'Sovereign', 'Abyssal', 'Radiant'],
+};
+
+const RELIC_NOUNS: Record<RelicSlot, string[]> = {
+  weapon: ['Edge', 'Fang', 'Cleaver', 'Focus'],
+  ring: ['Signet', 'Loop', 'Band', 'Coil'],
+  amulet: ['Talisman', 'Crest', 'Locket', 'Relic'],
+};
+
+const AFFIX_POOL: RelicAffixStat[] = ['damagePct', 'maxHp', 'critPct', 'speedPct', 'armor', 'goldPct', 'cooldownPct', 'regen'];
+
+function rollAffixValue(stat: RelicAffixStat, rarity: RelicRarity): number {
+  const mult = rarity === 'common' ? 1 : rarity === 'rare' ? 1.55 : rarity === 'epic' ? 2.25 : 3.2;
+  const jitter = 0.85 + Math.random() * 0.35;
+  switch (stat) {
+    case 'damagePct':
+      return Math.max(4, Math.round(6 * mult * jitter));
+    case 'maxHp':
+      return Math.max(10, Math.round(14 * mult * jitter));
+    case 'critPct':
+      return Math.max(2, Math.round(3 * mult * jitter));
+    case 'speedPct':
+      return Math.max(3, Math.round(4 * mult * jitter));
+    case 'armor':
+      return Math.max(1, Math.round(1.2 * mult * jitter));
+    case 'goldPct':
+      return Math.max(6, Math.round(9 * mult * jitter));
+    case 'cooldownPct':
+      return Math.max(3, Math.round(4 * mult * jitter));
+    case 'regen':
+      return Number(Math.max(0.4, 0.5 * mult * jitter).toFixed(1));
+  }
+}
+
+export function rollRelicItem(rarity?: RelicRarity, forcedSlot?: RelicSlot): RelicItem {
+  const chosenRarity: RelicRarity =
+    rarity ??
+    (() => {
+      const r = Math.random();
+      if (r < 0.06) return 'mythic';
+      if (r < 0.24) return 'epic';
+      if (r < 0.58) return 'rare';
+      return 'common';
+    })();
+
+  const slots: RelicSlot[] = ['weapon', 'ring', 'amulet'];
+  const slot = forcedSlot ?? slots[Math.floor(Math.random() * slots.length)];
+  const affixCount = chosenRarity === 'common' ? 1 : chosenRarity === 'rare' ? 2 : chosenRarity === 'epic' ? 3 : 4;
+  const shuffledStats = [...AFFIX_POOL].sort(() => Math.random() - 0.5).slice(0, affixCount);
+  const affixes: RelicAffix[] = shuffledStats.map((stat) => ({
+    stat,
+    value: rollAffixValue(stat, chosenRarity),
+  }));
+
+  const prefixes = RELIC_PREFIXES[chosenRarity];
+  const nouns = RELIC_NOUNS[slot];
+  const name = `${prefixes[Math.floor(Math.random() * prefixes.length)]} ${nouns[Math.floor(Math.random() * nouns.length)]}`;
+
+  return {
+    id: `rel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+    name,
+    slot,
+    rarity: chosenRarity,
+    level: 1,
+    affixes,
+  };
+}
+
+export function formatRelicAffix(affix: RelicAffix, level: number): string {
+  const scale = 1 + (Math.max(1, level) - 1) * 0.25;
+  const raw = affix.value * scale;
+  const val = affix.stat === 'regen' ? Number(raw.toFixed(1)) : Math.round(raw);
+  switch (affix.stat) {
+    case 'damagePct':
+      return `+${val}% Damage`;
+    case 'maxHp':
+      return `+${val} Max HP`;
+    case 'critPct':
+      return `+${val}% Crit Chance`;
+    case 'speedPct':
+      return `+${val}% Move Speed`;
+    case 'armor':
+      return `+${val} Armor`;
+    case 'goldPct':
+      return `+${val}% Gold Gain`;
+    case 'cooldownPct':
+      return `-${val}% Skill Cooldown`;
+    case 'regen':
+      return `+${val} HP/s Regen`;
+  }
+}
+
+export function computeEquippedRelicBonuses(meta: MetaProgression): Record<RelicAffixStat, number> {
+  const totals: Record<RelicAffixStat, number> = {
+    damagePct: 0,
+    maxHp: 0,
+    critPct: 0,
+    speedPct: 0,
+    armor: 0,
+    goldPct: 0,
+    cooldownPct: 0,
+    regen: 0,
+  };
+  const slots: RelicSlot[] = ['weapon', 'ring', 'amulet'];
+  for (const slot of slots) {
+    const id = meta.equippedRelics[slot];
+    if (!id) continue;
+    const item = meta.relicInventory.find((r) => r.id === id);
+    if (!item) continue;
+    const scale = 1 + (Math.max(1, item.level) - 1) * 0.25;
+    for (const af of item.affixes) {
+      totals[af.stat] += af.value * scale;
+    }
+  }
+  return totals;
+}
+
+export function getRelicUpgradeCost(item: RelicItem): number {
+  const meta = RELIC_RARITY_META[item.rarity];
+  return meta.upgradeBase * item.level;
+}
+
+// ---------- Daily Login Streak, Bounties & Seeded Daily Challenge (#2) ----------
+
+function hashStr(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+export const DAILY_STREAK_REWARDS: Array<{ day: number; gold: number; relic?: RelicRarity; label: string }> = [
+  { day: 1, gold: 80, label: '+80g' },
+  { day: 2, gold: 120, label: '+120g' },
+  { day: 3, gold: 150, relic: 'rare', label: '+150g + Rare Relic' },
+  { day: 4, gold: 210, label: '+210g' },
+  { day: 5, gold: 260, relic: 'epic', label: '+260g + Epic Relic' },
+  { day: 6, gold: 340, label: '+340g' },
+  { day: 7, gold: 550, relic: 'mythic', label: '+550g + Mythic Relic' },
+];
+
+export function canClaimDailyStreak(meta: MetaProgression): boolean {
+  return meta.lastDailyClaimDate !== getTodayDateKey();
+}
+
+export function getNextDailyStreakDay(meta: MetaProgression): number {
+  const today = getTodayDateKey();
+  if (meta.lastDailyClaimDate === today) return Math.max(1, meta.dailyStreak);
+  const yesterday = getYesterdayDateKey();
+  if (meta.lastDailyClaimDate === yesterday) {
+    return (meta.dailyStreak % 7) + 1;
+  }
+  return 1;
+}
+
+const DAILY_TITLES = [
+  'Ashen Siege',
+  'Frostbite Surge',
+  'Void Gauntlet',
+  'Crimson Reckoning',
+  'Thunder Spire',
+  'Gilded Trial',
+];
+
+export function getDailyChallengeDef(dateKey = getTodayDateKey()): DailyChallengeDef {
+  const h = hashStr(`daily_${dateKey}`);
+  const diffs: DifficultyId[] = ['veteran', 'nightmare', 'torment'];
+  const mapTheme = (h % FLOOR_THEMES.length) + 1;
+  const difficulty = diffs[Math.floor(h / 7) % diffs.length];
+  const mutIdx = Math.floor(h / 13) % 3;
+  return {
+    dateKey,
+    title: DAILY_TITLES[h % DAILY_TITLES.length],
+    mapTheme,
+    difficulty,
+    mutators: {
+      glassCannon: mutIdx === 0 || mutIdx === 2,
+      swarmFrenzy: mutIdx === 0 || mutIdx === 1,
+      turboArena: mutIdx === 1 || mutIdx === 2,
+    },
+    seed: (h % 900000) + 10000,
+  };
+}
+
+export function getDailyBounties(dateKey = getTodayDateKey()): BountyDef[] {
+  const h = hashStr(`bounties_${dateKey}`);
+  const variants: BountyDef[] = [
+    { id: 'd_slayer', title: 'Citadel Slayer', metric: 'kills', target: 45 + (h % 4) * 15, rewardGold: 135 },
+    { id: 'd_warden', title: 'Warden Hunter', metric: 'bosses', target: 2 + (h % 2), rewardGold: 165, rewardRelicRarity: 'rare' },
+    { id: 'd_stages', title: 'Ascend Floors', metric: 'stages', target: 3, rewardGold: 150 },
+    { id: 'd_duel', title: 'Arena Victor', metric: 'duelWins', target: 1 + (h % 2), rewardGold: 190, rewardRelicRarity: 'rare' },
+    { id: 'd_runs', title: 'Battle Hardened', metric: 'runs', target: 3, rewardGold: 120 },
+  ];
+  const pick1 = variants[h % variants.length];
+  const pick2 = variants[(h + 2) % variants.length];
+  const pick3 = variants[(h + 3) % variants.length];
+  return [pick1, pick2, pick3];
+}
+
+export function getWeeklyBounties(weekKey = getCurrentWeekKey()): BountyDef[] {
+  const h = hashStr(`weekly_${weekKey}`);
+  return [
+    {
+      id: 'w_mass_slayer',
+      title: 'Weekly Reaper',
+      metric: 'kills',
+      target: 350 + (h % 3) * 100,
+      rewardGold: 420,
+      rewardRelicRarity: 'epic',
+    },
+    {
+      id: 'w_duelist',
+      title: 'Weekly Gladiator',
+      metric: 'duelWins',
+      target: 5,
+      rewardGold: 520,
+      rewardRelicRarity: 'mythic',
+    },
+  ];
+}
+
+// ---------- Hero Mastery & Camp Ascension Prestige (#4) ----------
+
+export function getMasteryInfo(xp: number): { level: number; intoLevel: number; neededForNext: number } {
+  let rem = Math.max(0, Math.floor(xp || 0));
+  let level = 1;
+  while (level < 20) {
+    const req = 80 + level * 55;
+    if (rem < req) {
+      return { level, intoLevel: rem, neededForNext: req };
+    }
+    rem -= req;
+    level += 1;
+  }
+  return { level: 20, intoLevel: 1, neededForNext: 1 };
+}
+
+export function getDuelRankInfo(elo: number): {
+  tier: string;
+  color: string;
+  nextTierElo: number;
+} {
+  if (elo >= 1700) return { tier: 'Mythic', color: '#fde047', nextTierElo: 2000 };
+  if (elo >= 1450) return { tier: 'Platinum', color: '#38bdf8', nextTierElo: 1700 };
+  if (elo >= 1250) return { tier: 'Gold', color: '#fbbf24', nextTierElo: 1450 };
+  if (elo >= 1100) return { tier: 'Silver', color: '#e2e8f0', nextTierElo: 1250 };
+  if (elo >= 950) return { tier: 'Bronze', color: '#fb923c', nextTierElo: 1100 };
+  return { tier: 'Iron', color: '#94a3b8', nextTierElo: 950 };
+}
+
+export function checkMilestoneSkinUnlocks(meta: MetaProgression): HeroSkinId[] {
+  const newlyUnlocked: HeroSkinId[] = [];
+  if (
+    !meta.unlockedSkins.includes('abyssal') &&
+    (meta.bestFloor >= 12 || meta.prestigeLevel >= 1)
+  ) {
+    meta.unlockedSkins.push('abyssal');
+    newlyUnlocked.push('abyssal');
+  }
+  if (
+    !meta.unlockedSkins.includes('champion') &&
+    (meta.duelWins >= 5 || meta.duelElo >= 1250 || (meta.stageStars[18] ?? 0) >= 1)
+  ) {
+    meta.unlockedSkins.push('champion');
+    newlyUnlocked.push('champion');
+  }
+  return newlyUnlocked;
+}
+

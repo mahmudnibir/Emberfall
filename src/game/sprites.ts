@@ -236,6 +236,30 @@ function getHeroPalette(hero: HeroClassId, skin: HeroSkinId): HeroPalette {
     p.goldHi = '#fef9c3';
     p.blade = '#fde047';
     p.bladeEdge = '#ffffff';
+  } else if (skin === 'abyssal') {
+    p.capeDark = '#1b0b2e';
+    p.cape = '#581c87';
+    p.capeHi = '#e879f9';
+    p.metalDark = '#0f172a';
+    p.metal = '#312e81';
+    p.metalHi = '#c084fc';
+    p.gold = '#a855f7';
+    p.goldHi = '#fae8ff';
+    p.blade = '#e879f9';
+    p.bladeEdge = '#ffffff';
+    p.eye = '#f0abfc';
+  } else if (skin === 'champion') {
+    p.capeDark = '#7f1d1d';
+    p.cape = '#dc2626';
+    p.capeHi = '#fef08a';
+    p.metalDark = '#78350f';
+    p.metal = '#f59e0b';
+    p.metalHi = '#fef9c3';
+    p.gold = '#fde047';
+    p.goldHi = '#ffffff';
+    p.blade = '#fef08a';
+    p.bladeEdge = '#ffffff';
+    p.eye = '#38bdf8';
   }
   return p;
 }
@@ -296,22 +320,42 @@ function buildHeroFrame(
     bobY = 1;
     capeWave = -1;
   } else if (anim === 'death') {
-    deathCollapse = frame % 3;
+    deathCollapse = frame % 4;
   }
 
-  if (deathCollapse >= 2) {
-    px(ctx, 4, 15, 7, 4, p.capeDark);
-    px(ctx, 6, 14, 7, 4, p.cape);
-    px(ctx, 11, 14, 5, 4, p.metal);
-    px(ctx, 15, 13, 4, 4, p.skin);
-    px(ctx, 16, 12, 3, 2, p.capeHi);
-    px(ctx, 2, 16, 3, 2, p.boot);
+  if (deathCollapse === 3) {
+    // Frame 3: fully fallen hero lying flat with dropped blade & cape fanned out
+    px(ctx, 2, 16, 8, 3, p.capeDark);
+    px(ctx, 4, 15, 7, 3, p.cape);
+    px(ctx, 5, 14, 3, 1, p.capeHi);
+    px(ctx, 10, 14, 5, 4, p.metalDark);
+    px(ctx, 11, 14, 4, 3, p.metal);
+    px(ctx, 15, 14, 4, 4, p.skin);
+    px(ctx, 16, 13, 3, 2, p.capeHi);
+    px(ctx, 17, 15, 1, 1, p.eye);
+    px(ctx, 1, 17, 3, 2, p.boot);
+    px(ctx, 8, 18, 8, 1, p.blade);
+    px(ctx, 15, 17, 1, 3, p.gold);
     const out = addOutline(c);
     return { normal: out, flash: bakeFlashCanvas(out) };
   }
 
-  const collapseY = deathCollapse === 1 ? 3 : 0;
-  const cx = leanX;
+  if (deathCollapse === 2) {
+    // Frame 2: falling forward/kneeling low
+    px(ctx, 3, 12, 7, 5, p.capeDark);
+    px(ctx, 5, 11, 7, 5, p.cape);
+    px(ctx, 10, 11, 6, 5, p.metal);
+    px(ctx, 14, 9, 5, 5, p.skin);
+    px(ctx, 14, 8, 4, 2, p.capeHi);
+    px(ctx, 4, 15, 4, 3, p.boot);
+    px(ctx, 12, 15, 4, 3, p.boot);
+    px(ctx, 15, 14, 6, 2, p.blade);
+    const out = addOutline(c);
+    return { normal: out, flash: bakeFlashCanvas(out) };
+  }
+
+  const collapseY = deathCollapse === 1 ? 2 : 0;
+  const cx = deathCollapse === 1 ? -1 : leanX;
   const cy = bobY + collapseY;
 
   // Back cape / mantle
@@ -673,6 +717,254 @@ function buildEnemyFrame(kind: EnemyKind, frame: number): SpritePack {
     return { normal: out, flash: bakeFlashCanvas(out) };
   }
 
+  if (kind === 'scorpion') {
+    // Dune Scorpion: golden-amber chitin carapace, pincers, arched venom stinger
+    const f = frame % 4;
+    const leg = [-1, 0, 1, 0][f];
+    const tailWag = [0, -1, 0, 1][f];
+    const [c, ctx] = createCanvas(20, 16);
+    // Arched tail & stinger
+    px(ctx, 2, 5 + tailWag, 3, 4, '#92400e');
+    px(ctx, 3, 2 + tailWag, 3, 4, '#d97706');
+    px(ctx, 6, 1 + tailWag, 3, 2, '#facc15');
+    px(ctx, 8, 2 + tailWag, 2, 2, '#4ade80'); // venom tip
+    // Armored body
+    px(ctx, 4, 7, 9, 5, '#78350f');
+    px(ctx, 5, 6, 8, 4, '#d97706');
+    px(ctx, 7, 7, 4, 2, '#fbbf24');
+    // Glowing eyes
+    px(ctx, 12, 7, 1, 1, '#fef08a');
+    px(ctx, 12, 9, 1, 1, '#fef08a');
+    // Snapping pincers
+    px(ctx, 13, 5 + (f % 2), 5, 2, '#b45309');
+    px(ctx, 16, 4 + (f % 2), 2, 2, '#fbbf24');
+    px(ctx, 13, 9 - (f % 2), 5, 2, '#b45309');
+    px(ctx, 16, 10 - (f % 2), 2, 2, '#fbbf24');
+    // Scuttling legs
+    px(ctx, 5, 12 + leg, 2, 2, '#451a03');
+    px(ctx, 9, 12 - leg, 2, 2, '#451a03');
+    const out = addOutline(c);
+    return { normal: out, flash: bakeFlashCanvas(out) };
+  }
+
+  if (kind === 'jelly') {
+    // Tide Jellyfish: glowing cyan-rose dome bell with trailing electric tentacles
+    const f = frame % 4;
+    const pulse = [0, -1, 0, 1][f];
+    const sway = [-1, 0, 1, 0][f];
+    const [c, ctx] = createCanvas(18, 20);
+    px(ctx, 4 - pulse, 3, 10 + pulse * 2, 6, '#0891b2');
+    px(ctx, 5 - pulse, 2, 8 + pulse * 2, 5, '#22d3ee');
+    px(ctx, 6, 3, 4, 2, '#cffafe');
+    px(ctx, 5, 8, 8, 2, '#fb7185'); // bioluminescent rim
+    px(ctx, 6, 5, 2, 1, '#082f49');
+    px(ctx, 11, 5, 2, 1, '#082f49');
+    // Tentacles
+    px(ctx, 5 + sway, 10, 2, 6, '#67e8f9');
+    px(ctx, 8 - sway, 10, 2, 8, '#f472b6');
+    px(ctx, 11 + sway, 10, 2, 6, '#67e8f9');
+    px(ctx, 7 + sway, 16, 1, 2, '#fef08a');
+    px(ctx, 11 - sway, 15, 1, 2, '#fef08a');
+    const out = addOutline(c);
+    return { normal: out, flash: bakeFlashCanvas(out) };
+  }
+
+  if (kind === 'treant') {
+    // Thorn Treant: hulking mossy bark guardian with leafy crown & amber core
+    const f = frame % 4;
+    const bob = [0, 1, 0, -1][f];
+    const leg = [-1, 0, 1, 0][f];
+    const [c, ctx] = createCanvas(22, 24);
+    // Leafy canopy crown
+    px(ctx, 4, 1 + bob, 14, 5, '#15803d');
+    px(ctx, 6, 0 + bob, 10, 4, '#22c55e');
+    px(ctx, 8, 1 + bob, 5, 2, '#86efac');
+    // Bark head & torso
+    px(ctx, 6, 6 + bob, 10, 12, '#422006');
+    px(ctx, 7, 7 + bob, 8, 10, '#713f12');
+    px(ctx, 8, 8 + bob, 2, 2, '#facc15');
+    px(ctx, 12, 8 + bob, 2, 2, '#facc15');
+    px(ctx, 9, 12 + bob, 4, 3, '#4ade80'); // heartwood rune
+    // Thorned branch arms
+    px(ctx, 2, 8 + bob + leg, 4, 8, '#422006');
+    px(ctx, 16, 8 + bob - leg, 4, 8, '#422006');
+    px(ctx, 1, 9 + bob + leg, 2, 2, '#22c55e');
+    px(ctx, 19, 9 + bob - leg, 2, 2, '#22c55e');
+    // Root legs
+    px(ctx, 6 + leg, 18, 4, 5, '#422006');
+    px(ctx, 12 - leg, 18, 4, 5, '#572f0e');
+    const out = addOutline(c);
+    return { normal: out, flash: bakeFlashCanvas(out) };
+  }
+
+  if (kind === 'sporemage') {
+    // Spore Druid: giant glowing purple/teal mushroom cap caster
+    const f = frame % 4;
+    const bob = [0, -1, 0, 1][f];
+    const [c, ctx] = createCanvas(20, 22);
+    // Mushroom cap hood
+    px(ctx, 3, 2 + bob, 14, 5, '#a21caf');
+    px(ctx, 5, 1 + bob, 10, 4, '#e879f9');
+    px(ctx, 6, 2 + bob, 2, 2, '#fae8ff');
+    px(ctx, 12, 3 + bob, 2, 2, '#fae8ff');
+    // Face shadow + glowing eyes
+    px(ctx, 6, 7 + bob, 8, 4, '#1e1b4b');
+    px(ctx, 8, 8 + bob, 1, 2, '#2dd4bf');
+    px(ctx, 11, 8 + bob, 1, 2, '#2dd4bf');
+    // Fungal robe
+    px(ctx, 6, 11 + bob, 8, 8, '#312e81');
+    px(ctx, 7, 12 + bob, 6, 6, '#14b8a6');
+    px(ctx, 9, 13 + bob, 2, 4, '#e879f9');
+    // Spore lantern staff
+    px(ctx, 16, 6 + bob, 2, 13, '#78350f');
+    px(ctx, 15, 4 + bob, 4, 3, '#2dd4bf');
+    px(ctx, 16, 5 + bob, 2, 1, '#fef08a');
+    const out = addOutline(c);
+    return { normal: out, flash: bakeFlashCanvas(out) };
+  }
+
+  if (kind === 'magma_hound') {
+    // Cinder Hound: fast volcanic predator with flaming mane & ember tail
+    const f = frame % 4;
+    const run = [-1, 0, 1, 0][f];
+    const bob = [0, -1, 0, 1][f];
+    const [c, ctx] = createCanvas(22, 16);
+    // Flame tail
+    px(ctx, 1, 5 + bob, 4, 3, '#ea580c');
+    px(ctx, 0, 3 + bob, 3, 2, '#facc15');
+    // Sleek charred body
+    px(ctx, 4, 6 + bob, 11, 6, '#1f2937');
+    px(ctx, 5, 7 + bob, 9, 4, '#374151');
+    px(ctx, 7, 8 + bob, 5, 2, '#f97316'); // magma ribs
+    // Flaming mane + snout
+    px(ctx, 12, 2 + bob, 5, 4, '#f97316');
+    px(ctx, 13, 1 + bob, 3, 2, '#fef08a');
+    px(ctx, 14, 5 + bob, 6, 5, '#111827');
+    px(ctx, 16, 6 + bob, 2, 1, '#fde047');
+    px(ctx, 19, 8 + bob, 2, 1, '#fb7185');
+    // Running paws
+    px(ctx, 5 + run, 12, 3, 3, '#111827');
+    px(ctx, 12 - run, 12, 3, 3, '#111827');
+    px(ctx, 6 + run, 14, 2, 1, '#f97316');
+    px(ctx, 13 - run, 14, 2, 1, '#f97316');
+    const out = addOutline(c);
+    return { normal: out, flash: bakeFlashCanvas(out) };
+  }
+
+  if (kind === 'frost_wisp') {
+    // Glacial Sentinel: floating geometric ice prism with orbiting crystals
+    const f = frame % 4;
+    const floatY = [-1, 0, 1, 0][f];
+    const orb = [0, 2, 0, -2][f];
+    const [c, ctx] = createCanvas(20, 22);
+    // Floating outer ice shards
+    px(ctx, 2, 8 + floatY + orb, 3, 5, '#38bdf8');
+    px(ctx, 15, 8 + floatY - orb, 3, 5, '#38bdf8');
+    // Diamond prism core
+    px(ctx, 8, 2 + floatY, 4, 3, '#e0f2fe');
+    px(ctx, 6, 5 + floatY, 8, 8, '#0284c7');
+    px(ctx, 7, 6 + floatY, 6, 6, '#38bdf8');
+    px(ctx, 8, 8 + floatY, 4, 2, '#0f172a');
+    px(ctx, 9, 8 + floatY, 2, 2, '#fef08a');
+    px(ctx, 8, 13 + floatY, 4, 4, '#0369a1');
+    px(ctx, 9, 17 + floatY, 2, 2, '#7dd3fc');
+    const out = addOutline(c);
+    return { normal: out, flash: bakeFlashCanvas(out) };
+  }
+
+  if (kind === 'beetle_tank') {
+    // Coral Juggernaut: massive horned reef-shell brute with glowing pearl core
+    const f = frame % 4;
+    const bob = [0, 1, 0, 1][f];
+    const leg = [-1, 0, 1, 0][f];
+    const [c, ctx] = createCanvas(24, 22);
+    // Thick armored coral carapace
+    px(ctx, 3, 6 + bob, 18, 11, '#0f766e');
+    px(ctx, 5, 4 + bob, 14, 10, '#14b8a6');
+    px(ctx, 6, 5 + bob, 8, 4, '#5eead4');
+    // Glowing pearl core & crest spikes
+    px(ctx, 10, 8 + bob, 4, 4, '#fda4af');
+    px(ctx, 11, 9 + bob, 2, 2, '#fff1f2');
+    px(ctx, 6, 2 + bob, 2, 3, '#fb7185');
+    px(ctx, 14, 2 + bob, 2, 3, '#fb7185');
+    // Head + charging horn
+    px(ctx, 17, 10 + bob, 4, 5, '#115e59');
+    px(ctx, 20, 7 + bob, 3, 5, '#fde68a');
+    px(ctx, 19, 11 + bob, 1, 1, '#fef08a');
+    // Heavy legs
+    px(ctx, 4 + leg, 17, 4, 4, '#042f2e');
+    px(ctx, 10 - leg, 17, 4, 4, '#042f2e');
+    px(ctx, 16 + leg, 17, 4, 4, '#042f2e');
+    const out = addOutline(c);
+    return { normal: out, flash: bakeFlashCanvas(out) };
+  }
+
+  if (kind === 'seraph') {
+    // Astral Weaver: radiant winged sky guardian casting starbolts
+    const f = frame % 4;
+    const wingY = [-2, 0, 2, 0][f];
+    const floatY = [-1, 0, 1, 0][f];
+    const [c, ctx] = createCanvas(24, 24);
+    // Radiant golden wings
+    px(ctx, 1, 5 + wingY, 6, 4, '#fde047');
+    px(ctx, 2, 9 + wingY, 4, 3, '#f59e0b');
+    px(ctx, 17, 5 + wingY, 6, 4, '#fde047');
+    px(ctx, 18, 9 + wingY, 4, 3, '#f59e0b');
+    // Halo ring
+    px(ctx, 8, 1 + floatY, 8, 2, '#fef08a');
+    // Armored celestial body
+    px(ctx, 8, 4 + floatY, 8, 6, '#e2e8f0');
+    px(ctx, 9, 6 + floatY, 6, 2, '#1e1b4b');
+    px(ctx, 10, 6 + floatY, 1, 1, '#38bdf8');
+    px(ctx, 13, 6 + floatY, 1, 1, '#38bdf8');
+    px(ctx, 7, 10 + floatY, 10, 9, '#4338ca');
+    px(ctx, 9, 11 + floatY, 6, 7, '#6366f1');
+    px(ctx, 11, 10 + floatY, 2, 9, '#fde047');
+    const out = addOutline(c);
+    return { normal: out, flash: bakeFlashCanvas(out) };
+  }
+
+  if (kind === 'dreadlord') {
+    // Boss: Primal Leviathan Titan (Set II Sovereign Boss)
+    const f = frame % 4;
+    const bob = [0, 1, 0, -1][f];
+    const wingY = [-2, 0, 2, 0][f];
+    const leg = [-1, 0, 1, 0][f];
+    const [c, ctx] = createCanvas(32, 34);
+    // Sweeping bioluminescent abyssal fins/wings
+    px(ctx, 0, 8 + wingY, 6, 12, '#0f766e');
+    px(ctx, 1, 10 + wingY, 4, 8, '#2dd4bf');
+    px(ctx, 26, 8 + wingY, 6, 12, '#0f766e');
+    px(ctx, 27, 10 + wingY, 4, 8, '#2dd4bf');
+    // Great horned crown
+    px(ctx, 7, 1 + bob, 4, 5, '#fde047');
+    px(ctx, 21, 1 + bob, 4, 5, '#fde047');
+    px(ctx, 12, 0 + bob, 8, 4, '#2dd4bf');
+    px(ctx, 15, 1 + bob, 2, 3, '#f43f5e');
+    // Leviathan armored helm
+    px(ctx, 8, 4 + bob, 16, 9, '#0e3a4a');
+    px(ctx, 10, 5 + bob, 12, 7, '#164e63');
+    px(ctx, 10, 9 + bob, 12, 2, '#020617');
+    px(ctx, 11, 9 + bob, 3, 2, '#67e8f9');
+    px(ctx, 18, 9 + bob, 3, 2, '#67e8f9');
+    // Titan torso + glowing astral heart
+    px(ctx, 5, 13 + bob, 22, 11, '#0c2d3c');
+    px(ctx, 7, 14 + bob, 18, 9, '#155e75');
+    px(ctx, 5, 12 + bob, 6, 4, '#fbbf24');
+    px(ctx, 21, 12 + bob, 6, 4, '#fbbf24');
+    px(ctx, 13, 16 + bob, 6, 5, '#e879f9');
+    px(ctx, 14, 17 + bob, 4, 3, '#fef08a');
+    // Legs
+    px(ctx, 8 + leg, 24, 6, 7, '#082f49');
+    px(ctx, 18 - leg, 24, 6, 7, '#0c4a6e');
+    // Dual trident blade
+    px(ctx, 26, 2 + bob, 3, 20, '#67e8f9');
+    px(ctx, 24, 3 + bob, 7, 3, '#fde047');
+    px(ctx, 27, 4 + bob, 1, 16, '#ffffff');
+    const out = addOutline(c, '#061219');
+    return { normal: out, flash: bakeFlashCanvas(out, '#ecfeff') };
+  }
+
   // Boss: Citadel Warden
   const f = frame % 4;
   const bob = [0, 1, 0, -1][f];
@@ -720,7 +1012,7 @@ class SpriteAtlas {
     attack: 4,
     dash: 2,
     hurt: 2,
-    death: 3,
+    death: 4,
   };
 
   ensureInit() {
@@ -738,6 +1030,15 @@ class SpriteAtlas {
       'necro',
       'bomber',
       'warden',
+      'scorpion',
+      'jelly',
+      'treant',
+      'sporemage',
+      'magma_hound',
+      'frost_wisp',
+      'beetle_tank',
+      'seraph',
+      'dreadlord',
     ];
     for (const e of enemies) {
       const frames: SpritePack[] = [];

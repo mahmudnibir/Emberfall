@@ -40,7 +40,7 @@ const VALID_HEROES = new Set<HeroClassId>([
   'pyromancer',
 ]);
 
-const VALID_SKINS = new Set<HeroSkinId>(['classic', 'ember', 'frost', 'royal']);
+const VALID_SKINS = new Set<HeroSkinId>(['classic', 'ember', 'frost', 'royal', 'abyssal', 'champion']);
 
 interface ClientConn {
   id: string;
@@ -59,6 +59,7 @@ interface ServerPlayer extends RoomPlayerInfo {
   animTime: number;
   lastHitSentAt: number;
   lastHealAt: number;
+  lastStormAt: number;
   invulnUntil: number;
 }
 
@@ -277,6 +278,7 @@ function handleClientMessage(conn: ClientConn, msg: Record<string, unknown>) {
       animTime: 0,
       lastHitSentAt: 0,
       lastHealAt: 0,
+      lastStormAt: 0,
       invulnUntil: 0,
     };
 
@@ -348,6 +350,7 @@ function handleClientMessage(conn: ClientConn, msg: Record<string, unknown>) {
       animTime: 0,
       lastHitSentAt: 0,
       lastHealAt: 0,
+      lastStormAt: 0,
       invulnUntil: 0,
     };
 
@@ -522,6 +525,38 @@ function handleClientMessage(conn: ClientConn, msg: Record<string, unknown>) {
         kills: p.kills,
       })),
     });
+    return;
+  }
+
+  if (type === 'storm_dmg' && room.status === 'playing' && room.mode === 'duel_1v1') {
+    const now = Date.now();
+    if (!player.alive || now - player.lastStormAt < 750) return;
+    player.lastStormAt = now;
+    const dmg = Math.max(1, Math.min(18, Math.round(Number(msg.amount) || 10)));
+    player.hp = Math.max(0, player.hp - dmg);
+    broadcastRoom(room, {
+      type: 'hp_sync',
+      matchTime: Math.round(room.matchTime),
+      players: room.players.map((p) => ({
+        id: p.id,
+        hp: p.hp,
+        maxHp: p.maxHp,
+        alive: p.alive,
+        score: p.score,
+        kills: p.kills,
+      })),
+    });
+    if (player.hp <= 0) {
+      player.alive = false;
+      const other = room.players.find((p) => p.id !== player.id);
+      if (other) {
+        other.kills += 1;
+        other.score += 500;
+        finishMatch(room, other.id, other.name, `${player.name} succumbed to the Sudden Death storm!`);
+      } else {
+        finishMatch(room, null, 'Draw', 'Eliminated by Sudden Death storm!');
+      }
+    }
     return;
   }
 

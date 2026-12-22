@@ -11,15 +11,30 @@ export type GameState =
 export type SkillSlotId = 'dash' | 'skill1' | 'skill2' | 'skill3' | 'skill4';
 export type SkillRanks = Record<SkillSlotId, number>;
 
-export type GameMode = 'campaign' | 'endless' | 'duel_1v1' | 'coop';
+export type GameMode = 'campaign' | 'endless' | 'daily' | 'duel_1v1' | 'coop';
 export type MultiplayerMode = 'duel_1v1' | 'coop';
 export type TouchControlMode = 'joystick' | 'dpad';
 export type TouchControlSize = 'compact' | 'large';
 
-export type MapLayoutId = 'courtyard' | 'crossroads' | 'twin_halls' | 'ring_arena' | 'gauntlet';
+export type MapLayoutId =
+  | 'courtyard'
+  | 'crossroads'
+  | 'twin_halls'
+  | 'ring_arena'
+  | 'gauntlet'
+  | 'oasis_isle'
+  | 'hex_sanctum'
+  | 'spiral_bridge'
+  | 'twin_bridges';
+
+export type BiomeTileStyle = 'stone' | 'sand' | 'reef' | 'forest' | 'fungal' | 'lava' | 'sky';
+
+export type CampaignRealmId = 1 | 2;
 
 export interface StageDef {
   id: number;
+  realm: CampaignRealmId;
+  realmStageIndex: number; // 1..18 within its realm
   name: string;
   subtitle: string;
   themeFloor: number;
@@ -39,7 +54,7 @@ export type HeroClassId =
   | 'paladin'
   | 'pyromancer';
 
-export type HeroSkinId = 'classic' | 'ember' | 'frost' | 'royal';
+export type HeroSkinId = 'classic' | 'ember' | 'frost' | 'royal' | 'abyssal' | 'champion';
 
 export interface HeroSkinDef {
   id: HeroSkinId;
@@ -47,6 +62,61 @@ export interface HeroSkinDef {
   cost: number;
   accent: string;
   tagline: string;
+  unlockNote?: string;
+}
+
+export type RelicRarity = 'common' | 'rare' | 'epic' | 'mythic';
+export type RelicSlot = 'weapon' | 'ring' | 'amulet';
+export type RelicAffixStat =
+  | 'damagePct'
+  | 'maxHp'
+  | 'critPct'
+  | 'speedPct'
+  | 'armor'
+  | 'goldPct'
+  | 'cooldownPct'
+  | 'regen';
+
+export interface RelicAffix {
+  stat: RelicAffixStat;
+  value: number;
+}
+
+export interface RelicItem {
+  id: string;
+  name: string;
+  slot: RelicSlot;
+  rarity: RelicRarity;
+  level: number;
+  affixes: RelicAffix[];
+}
+
+export type BountyMetric = 'kills' | 'runs' | 'bosses' | 'stages' | 'duelWins';
+
+export interface BountyDef {
+  id: string;
+  title: string;
+  metric: BountyMetric;
+  target: number;
+  rewardGold: number;
+  rewardRelicRarity?: RelicRarity;
+}
+
+export interface BountyProgress {
+  kills: number;
+  runs: number;
+  bosses: number;
+  stages: number;
+  duelWins: number;
+}
+
+export interface DailyChallengeDef {
+  dateKey: string;
+  title: string;
+  mapTheme: number;
+  difficulty: DifficultyId;
+  mutators: MutatorFlags;
+  seed: number;
 }
 
 export type AnimState = 'idle' | 'run' | 'attack' | 'dash' | 'hurt' | 'death';
@@ -61,7 +131,17 @@ export type EnemyKind =
   | 'golem'
   | 'necro'
   | 'bomber'
-  | 'warden';
+  | 'warden'
+  // Realm II: Shattered Wilds & Depths Roster
+  | 'scorpion'
+  | 'jelly'
+  | 'treant'
+  | 'sporemage'
+  | 'magma_hound'
+  | 'frost_wisp'
+  | 'beetle_tank'
+  | 'seraph'
+  | 'dreadlord';
 
 export interface HeroClassDef {
   id: HeroClassId;
@@ -168,7 +248,8 @@ export interface MetaProgression {
   selectedMode: GameMode;
   selectedStage: number;
   selectedMap: number; // 0 = auto cycle per floor, 1..N = fixed starting map theme
-  unlockedStage: number;
+  unlockedStage: number; // Realm 1 progress (1..18)
+  realm2UnlockedStage: number; // Realm 2 progress (19..36)
   stageStars: Record<number, number>;
   touchMode: TouchControlMode;
   touchSize: TouchControlSize;
@@ -178,10 +259,35 @@ export interface MetaProgression {
   campRanks: Record<CampUpgradeDef['id'], number>;
   classBestFloor: Record<HeroClassId, number>;
   claimedAchievements: string[];
+  // Endless Loot & Relics (#1)
+  relicInventory: RelicItem[];
+  equippedRelics: Record<RelicSlot, string | null>;
+  // Daily Loops & Seeded Challenge (#2)
+  dailyStreak: number;
+  lastDailyClaimDate: string;
+  dailyChallengeBestDate: string;
+  dailyChallengeBestScore: number;
+  dailyBountyDate: string;
+  dailyBountyProgress: BountyProgress;
+  claimedDailyBounties: string[];
+  weeklyBountyWeek: string;
+  weeklyBountyProgress: BountyProgress;
+  claimedWeeklyBounties: string[];
+  // Hero Mastery & Ascension Prestige (#4)
+  prestigeLevel: number;
+  classMasteryXp: Record<HeroClassId, number>;
+  // Competitive 1v1 Ranked Ladder (#5)
+  duelElo: number;
+  duelWins: number;
+  duelLosses: number;
+  duelStreak: number;
+  bestDuelStreak: number;
 }
 
 export interface FloorTheme {
   floorName: string;
+  realm: CampaignRealmId;
+  tileStyle: BiomeTileStyle;
   floorBase: string;
   floorAlt: string;
   floorCrack: string;
@@ -192,6 +298,7 @@ export interface FloorTheme {
   torchColor: string;
   ambientTint: string;
   mossColor: string;
+  waterOrHazardColor?: string;
   defaultLayout: MapLayoutId;
   enemyHpScale: number;
   enemyDmgScale: number;
@@ -269,11 +376,14 @@ export interface HudSnapshot {
   muted: boolean;
   showMinimap: boolean;
   lastRunCause: string;
+  lastDropRelic: RelicItem | null;
   mpMatchResult: MultiplayerMatchResult | null;
   oppName: string | null;
   oppHp: number;
   oppMaxHp: number;
   mpCountdown: number;
+  duelRingRadius: number;
+  duelSuddenDeath: boolean;
 }
 
 export interface RoomPlayerInfo {
@@ -344,6 +454,8 @@ export interface MultiplayerMatchResult {
   goldEarned: number;
   timeSeconds: number;
   reason: string;
+  eloDelta?: number;
+  newElo?: number;
 }
 
 export type CombatSyncEvent =
@@ -595,4 +707,32 @@ export interface FloatingText {
   life: number;
   maxLife: number;
   scale: number;
+}
+
+export interface EnemyDeathFx {
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  radius: number;
+  scale: number;
+  life: number;
+  maxLife: number;
+  rot: number;
+  rotVel: number;
+  color: string;
+  isBoss: boolean;
+  flashInterval: number;
+}
+
+export interface FloorDecal {
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  kind: 'scorch' | 'splat' | 'bone' | 'soul';
 }

@@ -86,6 +86,7 @@ function formatRoomErr(err: unknown): string {
 interface HostAuthPlayer extends RoomPlayerInfo {
   lastHitSentAt: number;
   lastHealAt: number;
+  lastStormAt: number;
   invulnUntil: number;
 }
 
@@ -618,6 +619,7 @@ export class MultiplayerClient {
         score: 0,
         lastHitSentAt: 0,
         lastHealAt: 0,
+        lastStormAt: 0,
         invulnUntil: 0,
       };
     });
@@ -812,6 +814,31 @@ export class MultiplayerClient {
       const healAmt = Math.max(1, Math.min(95, Math.round(Number(msg.amount) || 0)));
       sender.hp = Math.min(sender.maxHp, sender.hp + healAmt);
       this.broadcastHostHpSync();
+      return;
+    }
+
+    if (type === 'storm_dmg' && this.p2pDoc.mode === 'duel_1v1') {
+      const now = Date.now();
+      if (!sender.alive || now - sender.lastStormAt < 750) return;
+      sender.lastStormAt = now;
+      const dmg = Math.max(1, Math.min(18, Math.round(Number(msg.amount) || 10)));
+      sender.hp = Math.max(0, sender.hp - dmg);
+      this.broadcastHostHpSync();
+      if (sender.hp <= 0) {
+        sender.alive = false;
+        const other = this.hostPlayers.find((p) => p.id !== sender.id);
+        if (other) {
+          other.kills += 1;
+          other.score += 500;
+          void this.finishHostMatch(
+            other.id,
+            other.name,
+            `${sender.name} succumbed to the Sudden Death storm!`
+          );
+        } else {
+          void this.finishHostMatch(null, 'Draw', 'Eliminated by Sudden Death storm!');
+        }
+      }
       return;
     }
 
@@ -1262,6 +1289,10 @@ export class MultiplayerClient {
 
   sendSelfHeal(amount: number) {
     this.send({ type: 'self_heal', amount });
+  }
+
+  sendStormDamage(amount: number) {
+    this.send({ type: 'storm_dmg', amount });
   }
 
   sendCoopWorld(world: CoopWorldSync) {

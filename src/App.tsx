@@ -28,15 +28,21 @@ import {
   TouchControlMode,
   TouchControlSize,
 } from './game/types';
-import { loadMeta } from './game/upgrades';
+import { loadMeta, getMasteryInfo, getTodayDateKey } from './game/upgrades';
 import {
+  DailyLeaderboardEntry,
+  DuelLeaderboardEntry,
   EndlessLeaderboardEntry,
+  fetchDailyLeaderboard,
+  fetchDuelLeaderboard,
   fetchEndlessLeaderboard,
   loadCloudSave,
   mergeMetaProgress,
   saveCloudMeta,
   signInWithGoogle,
   signOutAccount,
+  submitDailyScore,
+  submitDuelRecord,
   submitEndlessScore,
   subscribeAuth,
 } from './firebase';
@@ -110,6 +116,25 @@ function buildMetaSyncSig(m: MetaProgression): string {
     m.stageStars,
     m.campRanks,
     m.claimedAchievements,
+    m.relicInventory,
+    m.equippedRelics,
+    m.dailyStreak,
+    m.lastDailyClaimDate,
+    m.dailyChallengeBestDate,
+    m.dailyChallengeBestScore,
+    m.dailyBountyDate,
+    m.dailyBountyProgress,
+    m.claimedDailyBounties,
+    m.weeklyBountyWeek,
+    m.weeklyBountyProgress,
+    m.claimedWeeklyBounties,
+    m.prestigeLevel,
+    m.classMasteryXp,
+    m.duelElo,
+    m.duelWins,
+    m.duelLosses,
+    m.duelStreak,
+    m.bestDuelStreak,
   ]);
 }
 
@@ -135,6 +160,8 @@ export default function App() {
   const [guestName, setGuestName] = useState<string>(() => loadGuestName());
 
   const [leaderboard, setLeaderboard] = useState<EndlessLeaderboardEntry[]>([]);
+  const [dailyLeaderboard, setDailyLeaderboard] = useState<DailyLeaderboardEntry[]>([]);
+  const [duelLeaderboard, setDuelLeaderboard] = useState<DuelLeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
 
@@ -150,10 +177,25 @@ export default function App() {
     setLeaderboardLoading(true);
     setLeaderboardError(null);
     try {
-      const rows = await fetchEndlessLeaderboard(25);
-      setLeaderboard(rows);
-    } catch (err) {
-      setLeaderboardError(formatCloudError(err));
+      const todayKey = getTodayDateKey();
+      const [endlessRes, dailyRes, duelRes] = await Promise.allSettled([
+        fetchEndlessLeaderboard(25),
+        fetchDailyLeaderboard(todayKey, 25),
+        fetchDuelLeaderboard(25),
+      ]);
+      const errs: string[] = [];
+      if (endlessRes.status === 'fulfilled') setLeaderboard(endlessRes.value);
+      else errs.push(formatCloudError(endlessRes.reason));
+
+      if (dailyRes.status === 'fulfilled') setDailyLeaderboard(dailyRes.value);
+      else errs.push(formatCloudError(dailyRes.reason));
+
+      if (duelRes.status === 'fulfilled') setDuelLeaderboard(duelRes.value);
+      else errs.push(formatCloudError(duelRes.reason));
+
+      if (errs.length > 0) {
+        setLeaderboardError(errs[0]);
+      }
     } finally {
       setLeaderboardLoading(false);
     }
@@ -197,6 +239,13 @@ export default function App() {
           classBestFloor: { ...m.classBestFloor },
           stageStars: { ...m.stageStars },
           claimedAchievements: [...m.claimedAchievements],
+          relicInventory: [...m.relicInventory],
+          equippedRelics: { ...m.equippedRelics },
+          dailyBountyProgress: { ...m.dailyBountyProgress },
+          claimedDailyBounties: [...m.claimedDailyBounties],
+          weeklyBountyProgress: { ...m.weeklyBountyProgress },
+          claimedWeeklyBounties: [...m.claimedWeeklyBounties],
+          classMasteryXp: { ...m.classMasteryXp },
         });
       }
     });
@@ -213,6 +262,13 @@ export default function App() {
       classBestFloor: { ...initialMeta.classBestFloor },
       stageStars: { ...initialMeta.stageStars },
       claimedAchievements: [...initialMeta.claimedAchievements],
+      relicInventory: [...initialMeta.relicInventory],
+      equippedRelics: { ...initialMeta.equippedRelics },
+      dailyBountyProgress: { ...initialMeta.dailyBountyProgress },
+      claimedDailyBounties: [...initialMeta.claimedDailyBounties],
+      weeklyBountyProgress: { ...initialMeta.weeklyBountyProgress },
+      claimedWeeklyBounties: [...initialMeta.claimedWeeklyBounties],
+      classMasteryXp: { ...initialMeta.classMasteryXp },
     });
     engine.start();
 
@@ -414,36 +470,70 @@ export default function App() {
     });
   }, [mpRoom?.code, mpRoom?.status, authUser?.displayName, guestName, meta.selectedClass, meta.selectedSkin]);
 
-  // Auto-submit Endless Tower run to global Firestore leaderboard on GAME_OVER
+  // Auto-submit Endless, Daily Challenge & 1v1 Ranked stats to Firestore leaderboards
   useEffect(() => {
     const curState = hud?.state ?? '';
     const prevState = prevStateRef.current;
     prevStateRef.current = curState;
 
+    const user = authUserRef.current;
+    if (!hud || !user) return;
+
+    if (curState === 'GAME_OVER' && prevState !== 'GAME_OVER' && hud.score > 0) {
+      if (hud.gameMode === 'endless') {
+        void submitEndlessScore(user.uid, user.displayName, {
+          heroClass: hud.heroClass,
+          heroSkin: hud.heroSkin,
+          difficulty: hud.difficulty,
+          floor: hud.floor,
+          score: hud.score,
+          kills: hud.kills,
+          timeSeconds: hud.timeSeconds,
+        })
+          .then(() => refreshLeaderboard())
+          .catch((err) => {
+            setLeaderboardError(formatCloudError(err));
+          });
+      } else if (hud.gameMode === 'daily') {
+        void submitDailyScore(user.uid, user.displayName, {
+          dateKey: getTodayDateKey(),
+          heroClass: hud.heroClass,
+          heroSkin: hud.heroSkin,
+          floor: hud.floor,
+          score: hud.score,
+          kills: hud.kills,
+          timeSeconds: hud.timeSeconds,
+        })
+          .then(() => refreshLeaderboard())
+          .catch((err) => {
+            setLeaderboardError(formatCloudError(err));
+          });
+      }
+    }
+
     if (
-      curState === 'GAME_OVER' &&
-      prevState !== 'GAME_OVER' &&
-      hud &&
-      hud.gameMode === 'endless' &&
-      hud.score > 0 &&
-      authUserRef.current
+      curState === 'MP_MATCH_OVER' &&
+      prevState !== 'MP_MATCH_OVER' &&
+      hud.mpMatchResult?.mode === 'duel_1v1'
     ) {
-      const user = authUserRef.current;
-      void submitEndlessScore(user.uid, user.displayName, {
+      const latest = engineRef.current?.getMeta() ?? meta;
+      const masteryLv = getMasteryInfo(latest.classMasteryXp[hud.heroClass] ?? 0).level;
+      void submitDuelRecord(user.uid, user.displayName, {
+        elo: latest.duelElo,
+        wins: latest.duelWins,
+        losses: latest.duelLosses,
+        streak: latest.duelStreak,
+        bestStreak: latest.bestDuelStreak,
         heroClass: hud.heroClass,
         heroSkin: hud.heroSkin,
-        difficulty: hud.difficulty,
-        floor: hud.floor,
-        score: hud.score,
-        kills: hud.kills,
-        timeSeconds: hud.timeSeconds,
+        masteryLevel: masteryLv,
       })
         .then(() => refreshLeaderboard())
         .catch((err) => {
           setLeaderboardError(formatCloudError(err));
         });
     }
-  }, [hud, refreshLeaderboard]);
+  }, [hud, meta, refreshLeaderboard]);
 
   const handleRequestLandscapeFullscreen = () => {
     try {
@@ -485,6 +575,16 @@ export default function App() {
   const handleBuyCamp = (id: CampUpgradeDef['id']) => engineRef.current?.buyCampUpgrade(id);
   const handleRefundCamp = () => engineRef.current?.refundCampUpgrades();
   const handleClaimAchievement = (id: string) => engineRef.current?.claimAchievement(id);
+  const handlePlayDailyChallenge = () => engineRef.current?.playDailyChallenge();
+  const handleForgeRelic = (tier: 'standard' | 'epic') => engineRef.current?.forgeRelic(tier) ?? null;
+  const handleEquipRelic = (id: string) => engineRef.current?.equipRelic(id);
+  const handleUpgradeRelic = (id: string) => engineRef.current?.upgradeRelic(id);
+  const handleSalvageRelic = (id: string) => engineRef.current?.salvageRelic(id);
+  const handleFuseRelics = (rarity: 'common' | 'rare' | 'epic') => engineRef.current?.fuseRelics(rarity) ?? null;
+  const handleClaimDailyStreak = () => engineRef.current?.claimDailyStreak();
+  const handleClaimDailyBounty = (id: string) => engineRef.current?.claimDailyBounty(id);
+  const handleClaimWeeklyBounty = (id: string) => engineRef.current?.claimWeeklyBounty(id);
+  const handleAscendCamp = () => engineRef.current?.ascendCamp();
   const handleReturnTitle = () => engineRef.current?.returnToTitle();
   const handleTogglePause = () => engineRef.current?.togglePause();
   const handleToggleMute = () => engineRef.current?.toggleMute();
@@ -668,13 +768,15 @@ export default function App() {
             {/* Center: Stage / Floor / Multiplayer Info */}
             <div className="flex flex-col items-center gap-0.5 sm:gap-1 bg-[#0e131e]/86 border border-[#2b3449] px-2.5 sm:px-4 py-1.5 sm:py-2 min-w-[130px] sm:min-w-[230px]">
               <div className="flex items-center gap-1.5 text-[10px] sm:text-xs font-pixel whitespace-nowrap">
-                <span className={hud.gameMode === 'duel_1v1' ? 'text-[#f43f5e]' : 'text-[#fbbf24]'}>
+                <span className={hud.gameMode === 'duel_1v1' ? 'text-[#f43f5e]' : hud.gameMode === 'daily' ? 'text-[#c084fc]' : hud.gameMode === 'campaign' && hud.stageNumber > 18 ? 'text-[#2dd4bf]' : 'text-[#fbbf24]'}>
                   {hud.gameMode === 'duel_1v1'
                     ? `1v1 Duel · ${formatTime(Math.max(0, 180 - hud.timeSeconds))}`
                     : hud.gameMode === 'coop'
                     ? `2P Co-op · F${hud.floor}`
+                    : hud.gameMode === 'daily'
+                    ? `Daily Trial · F${hud.floor}`
                     : hud.gameMode === 'campaign'
-                    ? `Stage ${hud.stageNumber}`
+                    ? hud.stageNumber > 18 ? `Wilds ${hud.stageNumber - 18}` : `Stage ${hud.stageNumber}`
                     : `Floor ${hud.floor}`}
                 </span>
                 {hud.gameMode !== 'duel_1v1' && (
@@ -790,6 +892,13 @@ export default function App() {
             </div>
           )}
 
+          {/* 1v1 Sudden Death Ring Warning */}
+          {hud.gameMode === 'duel_1v1' && hud.duelSuddenDeath && (
+            <div className="mx-auto bg-[#36101b]/92 border border-[#f43f5e] px-3 py-0.5 text-[10px] font-pixel text-[#fecdd3] animate-pulse whitespace-nowrap">
+              SUDDEN DEATH · RING {Math.round(hud.duelRingRadius)}px · STAY INSIDE
+            </div>
+          )}
+
           {/* Boss Health Bar when Warden is active */}
           {hud.bossName && hud.bossMaxHp > 0 && (
             <div className="mx-auto w-full max-w-sm bg-[#0e131e]/92 border-2 border-[#e11d48]/85 px-3 py-1">
@@ -814,8 +923,10 @@ export default function App() {
           className="pointer-events-none fixed inset-x-0 top-20 sm:top-24 z-10 flex flex-col items-center justify-center transition-opacity duration-300"
           style={{ opacity: hud.floorBanner.alpha }}
         >
-          <div className="font-pixel text-lg sm:text-3xl text-[#fbbf24] drop-shadow-[0_3px_0_#090b10]">
-            {hud.gameMode === 'campaign' ? `Stage ${hud.floorBanner.floor}` : `Floor ${hud.floorBanner.floor}`}
+          <div className={`font-pixel text-lg sm:text-3xl drop-shadow-[0_3px_0_#090b10] ${hud.gameMode === 'campaign' && hud.floorBanner.floor > 18 ? 'text-[#2dd4bf]' : 'text-[#fbbf24]'}`}>
+            {hud.gameMode === 'campaign'
+              ? hud.floorBanner.floor > 18 ? `Wilds ${hud.floorBanner.floor - 18}` : `Stage ${hud.floorBanner.floor}`
+              : `Floor ${hud.floorBanner.floor}`}
           </div>
           <div className="text-xs sm:text-sm font-semibold text-[#e2e8f0] drop-shadow-[0_2px_0_#090b10]">
             {hud.floorBanner.name}
@@ -1055,6 +1166,8 @@ export default function App() {
           onGoogleSignIn={handleGoogleSignIn}
           onSignOut={handleSignOut}
           leaderboard={leaderboard}
+          dailyLeaderboard={dailyLeaderboard}
+          duelLeaderboard={duelLeaderboard}
           leaderboardLoading={leaderboardLoading}
           leaderboardError={leaderboardError}
           onRefreshLeaderboard={refreshLeaderboard}
@@ -1085,7 +1198,17 @@ export default function App() {
           onRequestLandscapeFullscreen={handleRequestLandscapeFullscreen}
           onBuyCamp={handleBuyCamp}
           onRefundCamp={handleRefundCamp}
+          onAscendCamp={handleAscendCamp}
           onClaimAchievement={handleClaimAchievement}
+          onPlayDailyChallenge={handlePlayDailyChallenge}
+          onForgeRelic={handleForgeRelic}
+          onEquipRelic={handleEquipRelic}
+          onUpgradeRelic={handleUpgradeRelic}
+          onSalvageRelic={handleSalvageRelic}
+          onFuseRelics={handleFuseRelics}
+          onClaimDailyStreak={handleClaimDailyStreak}
+          onClaimDailyBounty={handleClaimDailyBounty}
+          onClaimWeeklyBounty={handleClaimWeeklyBounty}
           onStart={handleStart}
         />
       )}

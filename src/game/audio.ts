@@ -190,6 +190,22 @@ class SoundEngine {
     });
   }
 
+  playHeroCollapse() {
+    this.noiseBurst(0.28, 0.09, 550);
+    this.tone(240, 62, 0.36, 'sawtooth', 0.075);
+    this.tone(180, 48, 0.42, 'triangle', 0.06, 0.08);
+  }
+
+  playGateOpen() {
+    // Low stone grinding rumble + rising radiant chime
+    this.noiseBurst(0.65, 0.085, 360);
+    this.tone(92, 58, 0.62, 'sawtooth', 0.065);
+    const notes = [392, 523, 659, 784, 1046];
+    notes.forEach((n, i) => {
+      this.tone(n, n * 1.03, 0.32, 'triangle', 0.06, 0.24 + i * 0.075);
+    });
+  }
+
   playClick() {
     this.tone(620, 480, 0.05, 'triangle', 0.035);
   }

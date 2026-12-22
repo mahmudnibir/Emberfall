@@ -7,8 +7,10 @@ import {
   CoopWorldSync,
   DifficultyId,
   EnemyEntity,
+  EnemyDeathFx,
   EnemyKind,
   FloatingText,
+  FloorDecal,
   GameMode,
   GameState,
   HeroClassId,
@@ -26,6 +28,8 @@ import {
   PlayerEntity,
   ProjectileEntity,
   PropEntity,
+  RelicItem,
+  RelicRarity,
   RemotePlayerSync,
   RingEffect,
   RoomLobbyState,
@@ -40,15 +44,30 @@ import {
   ACHIEVEMENTS,
   CAMP_UPGRADES,
   CAMPAIGN_STAGES,
+  checkMilestoneSkinUnlocks,
+  computeEquippedRelicBonuses,
+  DAILY_STREAK_REWARDS,
   DIFFICULTIES,
   FLOOR_THEMES,
   getCampCost,
   getCampInvestedGold,
+  getDailyBounties,
+  getDailyChallengeDef,
   getFloorTheme,
+  getMasteryInfo,
+  getNextDailyStreakDay,
+  getRelicUpgradeCost,
   getStageDef,
+  getTodayDateKey,
+  getWeeklyBounties,
   HERO_CLASSES,
   HERO_SKINS,
+  isCampMaxed,
+  isStageUnlocked,
   loadMeta,
+  normalizeBountyRollovers,
+  RELIC_RARITY_META,
+  rollRelicItem,
   saveMeta,
   UPGRADE_CATALOG,
 } from './upgrades';
@@ -100,6 +119,8 @@ export class GameEngine {
   private props: PropEntity[] = [];
   private particles: ParticleEntity[] = [];
   private texts: FloatingText[] = [];
+  private enemyDeathFx: EnemyDeathFx[] = [];
+  private floorDecals: FloorDecal[] = [];
 
   private floor = 1;
   private themeFloor = 1;
@@ -109,10 +130,18 @@ export class GameEngine {
   private altarPhase: 'charging' | 'boss' | 'portal' = 'charging';
   private altarX = ARENA_W / 2;
   private altarY = 126;
+  private portalOpeningTimer = -1; // -1 = closed, 0..1.35 = animating open, >=1.35 = fully open
+  private portalOpenComplete = false;
   private floorBannerTimer = 0;
   private floorFadeAlpha = 0;
   private ascending = false;
   private ascendTimer = 0;
+  private playerDying = false;
+  private playerDeathSeq = 0;
+  private deathFlashAlpha = 0;
+  private bossDeathTimer = 0;
+  private bossDeathPos: { x: number; y: number; color: string } | null = null;
+  private bossDeathPulseTick = 0;
 
   private runGold = 0;
   private score = 0;
@@ -185,6 +214,10 @@ export class GameEngine {
   private coopWorldTimer = 0;
   private mpCountdown = 0;
   private mpMatchResult: MultiplayerMatchResult | null = null;
+  private lastDropRelic: RelicItem | null = null;
+  private duelRingRadius = 680;
+  private duelStormTimer = 0;
+  private duelRuneTimer = 18;
 
   constructor(canvas: HTMLCanvasElement, onHudUpdate: (snapshot: HudSnapshot) => void) {
     this.canvas = canvas;
@@ -285,11 +318,14 @@ export class GameEngine {
   }
 
   selectStage(stageId: number) {
-    if (stageId > this.meta.unlockedStage && stageId !== 1) return;
+    if (!isStageUnlocked(this.meta, stageId)) return;
     sound.playClick();
     this.meta.selectedStage = Math.max(1, Math.min(CAMPAIGN_STAGES.length, stageId));
     this.meta.selectedMode = 'campaign';
     saveMeta(this.meta);
+    if (this.state === 'TITLE_MENU' || this.state === 'CAMP_SHRINE') {
+      this.resetWorld(this.meta.selectedClass, true);
+    }
     this.pushHud();
   }
 
@@ -389,6 +425,233 @@ export class GameEngine {
     this.pushHud();
   }
 
+  private getActiveDifficulty(): DifficultyId {
+    return this.meta.selectedMode === 'daily' ? getDailyChallengeDef().difficulty : this.meta.difficulty;
+  }
+
+  private getActiveMutators(): MutatorFlags {
+    return this.meta.selectedMode === 'daily' ? getDailyChallengeDef().mutators : this.meta.mutators;
+  }
+
+  private getTotalGoldMultiplier(): number {
+    const relicBonus = computeEquippedRelicBonuses(this.meta);
+    return 1 + this.meta.campRanks.greed * 0.2 + this.meta.prestigeLevel * 0.2 + relicBonus.goldPct / 100;
+  }
+
+  private insertRelicIntoBag(relic: RelicItem): boolean {
+    if (this.meta.relicInventory.length < 36) {
+      this.meta.relicInventory = [relic, ...this.meta.relicInventory];
+      return true;
+    }
+    const equippedSet = new Set(Object.values(this.meta.equippedRelics).filter(Boolean));
+    const order: RelicRarity[] = ['common', 'rare', 'epic', 'mythic'];
+    let victimIdx = -1;
+    for (const rar of order) {
+      const idx = this.meta.relicInventory.findIndex((r) => r.rarity === rar && !equippedSet.has(r.id));
+      if (idx !== -1) {
+        victimIdx = idx;
+        break;
+      }
+    }
+    if (victimIdx !== -1) {
+      const [victim] = this.meta.relicInventory.splice(victimIdx, 1);
+      this.meta.gold += RELIC_RARITY_META[victim.rarity].salvageGold;
+      this.meta.relicInventory = [relic, ...this.meta.relicInventory];
+      return true;
+    }
+    this.meta.gold += RELIC_RARITY_META[relic.rarity].salvageGold;
+    return false;
+  }
+
+  private grantRelicDrop(forcedRarity?: RelicRarity, sourceLabel = 'Relic Dropped!') {
+    const relic = rollRelicItem(forcedRarity);
+    this.insertRelicIntoBag(relic);
+    this.lastDropRelic = relic;
+    saveMeta(this.meta);
+    sound.playChest();
+    const metaInfo = RELIC_RARITY_META[relic.rarity];
+    this.showToast(sourceLabel, `${metaInfo.label} ${relic.name}`, metaInfo.color);
+  }
+
+  private recordBountyProgress(delta: Partial<MetaProgression['dailyBountyProgress']>) {
+    this.meta = normalizeBountyRollovers(this.meta);
+    for (const key of ['kills', 'runs', 'bosses', 'stages', 'duelWins'] as const) {
+      const amt = delta[key] ?? 0;
+      if (amt <= 0) continue;
+      this.meta.dailyBountyProgress[key] = (this.meta.dailyBountyProgress[key] ?? 0) + amt;
+      this.meta.weeklyBountyProgress[key] = (this.meta.weeklyBountyProgress[key] ?? 0) + amt;
+    }
+  }
+
+  private addClassMasteryXp(amount: number) {
+    const hero = this.meta.selectedClass;
+    const prevLv = getMasteryInfo(this.meta.classMasteryXp[hero] ?? 0).level;
+    this.meta.classMasteryXp[hero] = (this.meta.classMasteryXp[hero] ?? 0) + Math.max(0, Math.round(amount));
+    const nextLv = getMasteryInfo(this.meta.classMasteryXp[hero]).level;
+    if (nextLv > prevLv) {
+      this.showToast(`${HERO_CLASSES[hero].name} Mastery!`, `Reached Mastery Lv ${nextLv} (+DMG & +HP)`, '#fde047');
+    }
+  }
+
+  private syncMilestoneSkins() {
+    const unlocked = checkMilestoneSkinUnlocks(this.meta);
+    if (unlocked.length > 0) {
+      const skinName = HERO_SKINS[unlocked[0]]?.name ?? unlocked[0];
+      this.showToast('Milestone Skin Unlocked!', `${skinName} is ready in Heroes`, '#fde047');
+    }
+  }
+
+  playDailyChallenge() {
+    sound.unlock();
+    sound.playClick();
+    this.meta.selectedMode = 'daily';
+    saveMeta(this.meta);
+    this.startGame();
+  }
+
+  forgeRelic(tier: 'standard' | 'epic'): RelicItem | null {
+    const cost = tier === 'epic' ? 380 : 120;
+    if (this.meta.gold < cost) return null;
+    this.meta.gold -= cost;
+    const rarity: RelicRarity | undefined =
+      tier === 'epic' ? (Math.random() < 0.22 ? 'mythic' : 'epic') : undefined;
+    const relic = rollRelicItem(rarity);
+    this.insertRelicIntoBag(relic);
+    saveMeta(this.meta);
+    sound.playChest();
+    if (this.state === 'TITLE_MENU') {
+      this.resetWorld(this.meta.selectedClass, true);
+    }
+    this.pushHud();
+    return relic;
+  }
+
+  equipRelic(id: string) {
+    const relic = this.meta.relicInventory.find((r) => r.id === id);
+    if (!relic) return;
+    sound.playClick();
+    this.meta.equippedRelics[relic.slot] = this.meta.equippedRelics[relic.slot] === id ? null : id;
+    saveMeta(this.meta);
+    if (this.state === 'TITLE_MENU' || this.state === 'CAMP_SHRINE') {
+      this.resetWorld(this.meta.selectedClass, true);
+    }
+    this.pushHud();
+  }
+
+  upgradeRelic(id: string) {
+    const relic = this.meta.relicInventory.find((r) => r.id === id);
+    if (!relic || relic.level >= 5) return;
+    const cost = getRelicUpgradeCost(relic);
+    if (this.meta.gold < cost) return;
+    this.meta.gold -= cost;
+    relic.level += 1;
+    saveMeta(this.meta);
+    sound.playLevelUp();
+    if (this.state === 'TITLE_MENU' || this.state === 'CAMP_SHRINE') {
+      this.resetWorld(this.meta.selectedClass, true);
+    }
+    this.pushHud();
+  }
+
+  salvageRelic(id: string) {
+    const idx = this.meta.relicInventory.findIndex((r) => r.id === id);
+    if (idx === -1) return;
+    const [relic] = this.meta.relicInventory.splice(idx, 1);
+    if (this.meta.equippedRelics[relic.slot] === id) {
+      this.meta.equippedRelics[relic.slot] = null;
+    }
+    const gain = RELIC_RARITY_META[relic.rarity].salvageGold + (relic.level - 1) * 18;
+    this.meta.gold += gain;
+    saveMeta(this.meta);
+    sound.playPickup('gold');
+    if (this.state === 'TITLE_MENU' || this.state === 'CAMP_SHRINE') {
+      this.resetWorld(this.meta.selectedClass, true);
+    }
+    this.pushHud();
+  }
+
+  fuseRelics(rarity: 'common' | 'rare' | 'epic'): RelicItem | null {
+    const equippedSet = new Set(Object.values(this.meta.equippedRelics).filter(Boolean));
+    const candidates = this.meta.relicInventory.filter((r) => r.rarity === rarity && !equippedSet.has(r.id));
+    if (candidates.length < 3) return null;
+    const consumeIds = new Set(candidates.slice(0, 3).map((r) => r.id));
+    this.meta.relicInventory = this.meta.relicInventory.filter((r) => !consumeIds.has(r.id));
+    const nextRarity: RelicRarity = rarity === 'common' ? 'rare' : rarity === 'rare' ? 'epic' : 'mythic';
+    const forged = rollRelicItem(nextRarity);
+    this.meta.relicInventory = [forged, ...this.meta.relicInventory];
+    saveMeta(this.meta);
+    sound.playAscend();
+    this.pushHud();
+    return forged;
+  }
+
+  claimDailyStreak() {
+    const today = getTodayDateKey();
+    if (this.meta.lastDailyClaimDate === today) return;
+    const day = getNextDailyStreakDay(this.meta);
+    const reward = DAILY_STREAK_REWARDS[day - 1] ?? DAILY_STREAK_REWARDS[0];
+    this.meta.dailyStreak = day;
+    this.meta.lastDailyClaimDate = today;
+    this.meta.gold += reward.gold;
+    if (reward.relic) {
+      this.insertRelicIntoBag(rollRelicItem(reward.relic));
+    }
+    saveMeta(this.meta);
+    sound.playChest();
+    this.pushHud();
+  }
+
+  claimDailyBounty(id: string) {
+    this.meta = normalizeBountyRollovers(this.meta);
+    if (this.meta.claimedDailyBounties.includes(id)) return;
+    const def = getDailyBounties().find((b) => b.id === id);
+    if (!def || (this.meta.dailyBountyProgress[def.metric] ?? 0) < def.target) return;
+    this.meta.claimedDailyBounties.push(id);
+    this.meta.gold += def.rewardGold;
+    if (def.rewardRelicRarity) {
+      this.insertRelicIntoBag(rollRelicItem(def.rewardRelicRarity));
+    }
+    saveMeta(this.meta);
+    sound.playChest();
+    this.pushHud();
+  }
+
+  claimWeeklyBounty(id: string) {
+    this.meta = normalizeBountyRollovers(this.meta);
+    if (this.meta.claimedWeeklyBounties.includes(id)) return;
+    const def = getWeeklyBounties().find((b) => b.id === id);
+    if (!def || (this.meta.weeklyBountyProgress[def.metric] ?? 0) < def.target) return;
+    this.meta.claimedWeeklyBounties.push(id);
+    this.meta.gold += def.rewardGold;
+    if (def.rewardRelicRarity) {
+      this.insertRelicIntoBag(rollRelicItem(def.rewardRelicRarity));
+    }
+    saveMeta(this.meta);
+    sound.playChest();
+    this.pushHud();
+  }
+
+  ascendCamp() {
+    if (!isCampMaxed(this.meta.campRanks)) return;
+    this.meta.prestigeLevel += 1;
+    this.meta.campRanks = {
+      vitality: 0,
+      might: 0,
+      haste: 0,
+      ward: 0,
+      greed: 0,
+      mending: 0,
+    };
+    this.meta.gold += 300;
+    this.syncMilestoneSkins();
+    saveMeta(this.meta);
+    sound.playAscend();
+    if (this.state === 'TITLE_MENU' || this.state === 'CAMP_SHRINE') {
+      this.resetWorld(this.meta.selectedClass, true);
+    }
+    this.pushHud();
+  }
+
   startGame() {
     sound.unlock();
     sound.playClick();
@@ -416,6 +679,9 @@ export class GameEngine {
     this.mpDown = false;
     this.mpMatchResult = null;
     this.mpCountdown = 0;
+    this.duelRingRadius = 680;
+    this.duelStormTimer = 0;
+    this.duelRuneTimer = 18;
     this.meta.selectedClass = me.heroClass;
     this.meta.selectedSkin = me.heroSkin;
     this.meta.selectedMode = room.mode;
@@ -436,11 +702,11 @@ export class GameEngine {
 
     if (room.mode === 'duel_1v1') {
       this.enemies = [];
-      // Spawn a central mystery box in 1v1 arena for tactical contesting
+      // Spawn a central power shrine in 1v1 arena for tactical contesting
       this.props.push({
         x: ARENA_W / 2,
         y: ARENA_H / 2 + 20,
-        kind: 'mystery_box',
+        kind: 'shrine_frenzy',
         radius: 17,
         hp: 1,
         maxHp: 1,
@@ -592,21 +858,26 @@ export class GameEngine {
       this.setupFloorProps();
     }
     this.floor = world.floor;
-    this.altarPhase = world.altarPhase;
-    this.floorKills = Math.round(world.floorProgress * this.floorKillsTarget);
-    this.kills = world.kills;
-    this.score = world.score;
+      this.altarPhase = world.altarPhase;
+      if (world.altarPhase === 'portal' && this.portalOpeningTimer < 0) {
+        this.portalOpeningTimer = 0;
+        this.portalOpenComplete = false;
+        sound.playGateOpen();
+      }
+      this.floorKills = Math.round(world.floorProgress * this.floorKillsTarget);
+      this.kills = world.kills;
+      this.score = world.score;
 
-    const syncedEnemies: EnemyEntity[] = [];
-    for (const se of world.enemies) {
-      syncedEnemies.push({
-        id: se.id,
-        kind: se.kind,
-        x: se.x,
-        y: se.y,
-        vx: 0,
-        vy: 0,
-        radius: se.kind === 'warden' ? 28 : se.kind === 'golem' ? 18 : 13,
+      const syncedEnemies: EnemyEntity[] = [];
+      for (const se of world.enemies) {
+        syncedEnemies.push({
+          id: se.id,
+          kind: se.kind,
+          x: se.x,
+          y: se.y,
+          vx: 0,
+          vy: 0,
+          radius: se.kind === 'warden' || se.kind === 'dreadlord' ? 28 : se.kind === 'golem' || se.kind === 'beetle_tank' ? 19 : se.kind === 'treant' ? 17 : 13,
         facing: se.facing,
         hp: se.hp,
         maxHp: se.maxHp,
@@ -671,6 +942,39 @@ export class GameEngine {
     this.meta.gold += goldEarned + this.runGold;
     this.meta.totalRuns += 1;
     this.meta.totalKills += this.kills;
+    this.recordBountyProgress({
+      runs: 1,
+      kills: this.kills,
+      duelWins: this.mpMode === 'duel_1v1' && won ? 1 : 0,
+    });
+    this.addClassMasteryXp((won ? 45 : 22) + this.kills * 3);
+
+    let eloDelta: number | undefined;
+    let newElo: number | undefined;
+    if (this.mpMode === 'duel_1v1') {
+      if (payload.winnerId === null) {
+        eloDelta = 0;
+      } else if (won) {
+        this.meta.duelWins += 1;
+        this.meta.duelStreak += 1;
+        if (this.meta.duelStreak > this.meta.bestDuelStreak) {
+          this.meta.bestDuelStreak = this.meta.duelStreak;
+        }
+        eloDelta = 26 + Math.min(14, (this.meta.duelStreak - 1) * 4);
+        this.meta.duelElo = Math.min(5000, this.meta.duelElo + eloDelta);
+        if (!this.lastDropRelic && Math.random() < 0.45) {
+          this.grantRelicDrop(undefined, 'Arena Victory Relic!');
+        }
+      } else {
+        this.meta.duelLosses += 1;
+        this.meta.duelStreak = 0;
+        eloDelta = -16;
+        this.meta.duelElo = Math.max(800, this.meta.duelElo + eloDelta);
+      }
+      newElo = this.meta.duelElo;
+    }
+
+    this.syncMilestoneSkins();
     saveMeta(this.meta);
 
     this.mpMatchResult = {
@@ -685,6 +989,8 @@ export class GameEngine {
       goldEarned: goldEarned + this.runGold,
       timeSeconds: payload.matchTime,
       reason: payload.reason,
+      eloDelta,
+      newElo,
     };
 
     if (won) sound.playAscend();
@@ -710,7 +1016,9 @@ export class GameEngine {
   }
 
   startNextStage() {
-    const next = Math.min(CAMPAIGN_STAGES.length, this.meta.selectedStage + 1);
+    const cur = getStageDef(this.meta.selectedStage);
+    const maxInRealm = cur.realm === 2 ? 36 : 18;
+    const next = Math.min(maxInRealm, this.meta.selectedStage + 1);
     this.meta.selectedStage = next;
     this.meta.selectedMode = 'campaign';
     saveMeta(this.meta);
@@ -993,13 +1301,19 @@ export class GameEngine {
   private resetWorld(heroId: HeroClassId, isPreview: boolean) {
     const cls = HERO_CLASSES[heroId];
     const ranks = this.meta.campRanks;
-    const mut = this.meta.mutators;
+    const mut = isPreview ? this.meta.mutators : this.getActiveMutators();
+    const relics = computeEquippedRelicBonuses(this.meta);
+    const masteryLv = getMasteryInfo(this.meta.classMasteryXp[heroId] ?? 0).level;
+    const masteryHpMult = 1 + (masteryLv - 1) * 0.015;
+    const masteryDmgMult = 1 + (masteryLv - 1) * 0.02;
+    const prestigeMult = 1 + this.meta.prestigeLevel * 0.1;
+    const cdMult = 1 - Math.min(0.35, relics.cooldownPct / 100);
 
     const glassHpMult = !isPreview && mut.glassCannon ? 0.65 : 1;
     const glassDmgMult = !isPreview && mut.glassCannon ? 1.45 : 1;
     const turboSpdMult = !isPreview && mut.turboArena ? 1.22 : 1;
 
-    const baseHp = Math.round((cls.maxHp + ranks.vitality * 16) * glassHpMult);
+    const baseHp = Math.round((cls.maxHp + ranks.vitality * 16 + relics.maxHp) * masteryHpMult * prestigeMult * glassHpMult);
 
     this.player = {
       x: ARENA_W / 2,
@@ -1014,28 +1328,28 @@ export class GameEngine {
       xp: 0,
       xpToNext: 55,
       level: 1,
-      moveSpeed: cls.moveSpeed * (1 + ranks.haste * 0.06) * turboSpdMult,
-      damage: cls.damage * (1 + ranks.might * 0.09) * glassDmgMult,
+      moveSpeed: cls.moveSpeed * (1 + ranks.haste * 0.06 + relics.speedPct / 100) * turboSpdMult,
+      damage: cls.damage * (1 + ranks.might * 0.09 + relics.damagePct / 100) * masteryDmgMult * prestigeMult * glassDmgMult,
       attackCooldown: cls.attackCooldown,
       attackTimer: 0.15,
       attackRange: cls.attackRange,
-      critChance: cls.critChance,
-      armor: cls.armor + ranks.ward,
+      critChance: Math.min(0.75, cls.critChance + relics.critPct / 100),
+      armor: cls.armor + ranks.ward + Math.round(relics.armor),
       magnetRadius: 96,
       lifeLeech: 0,
-      regenPerSec: ranks.mending * 0.6,
-      dashCooldown: Math.max(0.95, 1.85 - ranks.haste * 0.1),
+      regenPerSec: ranks.mending * 0.6 + relics.regen,
+      dashCooldown: Math.max(0.8, (1.85 - ranks.haste * 0.1) * cdMult),
       dashTimer: 0,
       dashActiveTimer: 0,
       dashDirX: 1,
       dashDirY: 0,
-      skillCooldown: cls.skillCooldown,
+      skillCooldown: Math.max(2.0, cls.skillCooldown * cdMult),
       skillTimer: 0,
-      skill2Cooldown: 8.5,
+      skill2Cooldown: Math.max(3.0, 8.5 * cdMult),
       skill2Timer: 0,
-      skill3Cooldown: 11.0,
+      skill3Cooldown: Math.max(4.0, 11.0 * cdMult),
       skill3Timer: 0,
-      skill4Cooldown: 9.5,
+      skill4Cooldown: Math.max(3.4, 9.5 * cdMult),
       skill4Timer: 0,
       invulnTimer: 0,
       hurtTimer: 0,
@@ -1053,10 +1367,17 @@ export class GameEngine {
       this.themeFloor = stage.themeFloor;
       this.mapLayout = stage.mapLayout;
       this.floorKillsTarget = stage.killGoal;
+    } else if (this.meta.selectedMode === 'daily' && !isPreview) {
+      const daily = getDailyChallengeDef();
+      this.floor = 1;
+      this.themeFloor = daily.mapTheme;
+      this.mapLayout = getFloorTheme(this.themeFloor).defaultLayout;
+      this.floorKillsTarget = 16;
     } else {
       this.floor = 1;
-      this.themeFloor = this.meta.selectedMap > 0 ? this.meta.selectedMap : 1;
-      this.mapLayout = getFloorTheme(this.themeFloor).defaultLayout;
+      const previewStage = isPreview && this.meta.selectedMode === 'campaign' ? getStageDef(this.meta.selectedStage) : null;
+      this.themeFloor = previewStage ? previewStage.themeFloor : this.meta.selectedMap > 0 ? this.meta.selectedMap : 1;
+      this.mapLayout = previewStage ? previewStage.mapLayout : getFloorTheme(this.themeFloor).defaultLayout;
       this.floorKillsTarget = 16;
     }
     this.floorKills = 0;
@@ -1064,9 +1385,17 @@ export class GameEngine {
     this.stageBonusGold = 0;
     this.nextStageUnlocked = false;
     this.altarPhase = 'charging';
+    this.portalOpeningTimer = -1;
+    this.portalOpenComplete = false;
     this.ascending = false;
     this.ascendTimer = 0;
     this.floorFadeAlpha = 0;
+    this.playerDying = false;
+    this.playerDeathSeq = 0;
+    this.deathFlashAlpha = 0;
+    this.bossDeathTimer = 0;
+    this.bossDeathPos = null;
+    this.bossDeathPulseTick = 0;
 
     this.runGold = 0;
     this.score = 0;
@@ -1089,6 +1418,10 @@ export class GameEngine {
     this.skillPoints = 0;
     this.skillRanks = { dash: 1, skill1: 1, skill2: 1, skill3: 1, skill4: 1 };
     this.mysteryChoices = [];
+    this.lastDropRelic = null;
+    this.duelRingRadius = 680;
+    this.duelStormTimer = 0;
+    this.duelRuneTimer = 18;
     this.toast = null;
     this.firedToasts.clear();
 
@@ -1100,6 +1433,8 @@ export class GameEngine {
     this.pickups = [];
     this.particles = [];
     this.texts = [];
+    this.enemyDeathFx = [];
+    this.floorDecals = [];
     this.upgradeLevels.clear();
     this.orbitHitCooldown.clear();
     this.lightningTimer = 2.0;
@@ -1112,9 +1447,15 @@ export class GameEngine {
     this.cameraY = this.player.y;
 
     if (isPreview) {
-      this.spawnEnemy('slime', ARENA_W / 2 - 220, ARENA_H / 2 + 120);
-      this.spawnEnemy('skeleton', ARENA_W / 2 + 230, ARENA_H / 2 - 60);
-      this.spawnEnemy('wraith', ARENA_W / 2 - 190, ARENA_H / 2 - 140);
+      if (getFloorTheme(this.themeFloor).realm === 2) {
+        this.spawnEnemy('scorpion', ARENA_W / 2 - 220, ARENA_H / 2 + 120);
+        this.spawnEnemy('jelly', ARENA_W / 2 + 230, ARENA_H / 2 - 60);
+        this.spawnEnemy('treant', ARENA_W / 2 - 190, ARENA_H / 2 - 140);
+      } else {
+        this.spawnEnemy('slime', ARENA_W / 2 - 220, ARENA_H / 2 + 120);
+        this.spawnEnemy('skeleton', ARENA_W / 2 + 230, ARENA_H / 2 - 60);
+        this.spawnEnemy('wraith', ARENA_W / 2 - 190, ARENA_H / 2 - 140);
+      }
     } else {
       for (let i = 0; i < 4; i++) {
         this.spawnWaveEnemy();
@@ -1183,6 +1524,34 @@ export class GameEngine {
         const a = (i / 6) * Math.PI * 2;
         pillarSpots.push([cx + Math.cos(a) * 290, cy + Math.sin(a) * 210]);
       }
+    } else if (this.mapLayout === 'oasis_isle') {
+      pillarSpots = [
+        [cx - 245, cy - 165],
+        [cx + 245, cy - 165],
+        [cx - 245, cy + 165],
+        [cx + 245, cy + 165],
+      ];
+    } else if (this.mapLayout === 'hex_sanctum') {
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+        pillarSpots.push([cx + Math.cos(a) * 265, cy + Math.sin(a) * 195]);
+      }
+    } else if (this.mapLayout === 'spiral_bridge') {
+      pillarSpots = [
+        [cx - 335, cy - 110],
+        [cx + 335, cy + 110],
+        [cx - 115, cy - 150],
+        [cx + 115, cy + 150],
+      ];
+    } else if (this.mapLayout === 'twin_bridges') {
+      pillarSpots = [
+        [cx - 350, cy - 160],
+        [cx - 350, cy + 160],
+        [cx + 350, cy - 160],
+        [cx + 350, cy + 160],
+        [cx, cy - 155],
+        [cx, cy + 155],
+      ];
     } else {
       // gauntlet
       pillarSpots = [
@@ -1274,6 +1643,8 @@ export class GameEngine {
 
     if (this.state === 'GAME_OVER' || this.state === 'MP_MATCH_OVER') {
       this.player.deathTimer += dt;
+      this.deathFlashAlpha = Math.max(0, this.deathFlashAlpha - dt * 1.4);
+      this.updateDeathFx(dt);
       this.updateParticles(dt);
       this.updateFloatingText(dt);
       this.shakeMag = Math.max(0, this.shakeMag - dt * 18);
@@ -1281,6 +1652,40 @@ export class GameEngine {
     }
 
     // Active PLAYING update
+    if (this.playerDying) {
+      // Dramatic slow-motion hero collapse + soul rise before showing Game Over
+      this.playerDeathSeq += dt;
+      this.player.deathTimer += dt;
+      this.player.animState = 'death';
+      this.deathFlashAlpha = Math.max(0, this.deathFlashAlpha - dt * 1.25);
+      this.shakeMag = Math.max(0, this.shakeMag - dt * 12);
+      if (this.playerDeathSeq > 0.14 && Math.random() < 0.55) {
+        this.particles.push({
+          x: this.player.x + (Math.random() - 0.5) * 26,
+          y: this.player.y - 4 + (Math.random() - 0.5) * 12,
+          z: 4 + Math.random() * 14,
+          vx: (Math.random() - 0.5) * 26,
+          vy: -24 - Math.random() * 34,
+          vz: 24 + Math.random() * 36,
+          size: Math.random() > 0.5 ? 4 : 3,
+          color: Math.random() > 0.4 ? '#c084fc' : '#f8fafc',
+          life: 0.75 + Math.random() * 0.45,
+          maxLife: 1.2,
+          gravity: -28,
+          fade: true,
+        });
+      }
+      this.updateDeathFx(dt * 0.4);
+      this.updateEffects(dt * 0.45);
+      this.updateParticles(dt * 0.5);
+      this.updateFloatingText(dt * 0.45);
+      if (this.playerDeathSeq >= 1.35) {
+        this.playerDying = false;
+        this.finishRun();
+      }
+      return;
+    }
+
     if (this.hitStop > 0) {
       this.hitStop -= dt;
       this.shakeMag = Math.max(0, this.shakeMag - dt * 20);
@@ -1301,11 +1706,55 @@ export class GameEngine {
       if (this.comboTimer <= 0) this.combo = 0;
     }
 
+    // Dramatic boss death multi-stage shockwave & gate unlock delay
+    if (this.bossDeathTimer > 0) {
+      this.bossDeathTimer -= dt;
+      this.bossDeathPulseTick -= dt;
+      if (this.bossDeathPos && this.bossDeathPulseTick <= 0) {
+        this.bossDeathPulseTick = 0.22;
+        this.shakeMag = Math.max(this.shakeMag, 10);
+        this.spawnRing(
+          this.bossDeathPos.x + (Math.random() - 0.5) * 28,
+          this.bossDeathPos.y + (Math.random() - 0.5) * 20,
+          10,
+          90 + Math.random() * 65,
+          0.52,
+          Math.random() > 0.4 ? '#fde047' : this.bossDeathPos.color,
+          4,
+          true
+        );
+        this.spawnBurst(this.bossDeathPos.x, this.bossDeathPos.y, 14, '#fef08a', 200);
+      }
+      if (this.bossDeathTimer <= 0) {
+        this.bossDeathPos = null;
+        this.triggerPortalGateOpen();
+      }
+    }
+
+    // Animate heavy Level Gate / Door swinging open
+    if (this.altarPhase === 'portal' && this.portalOpeningTimer >= 0 && !this.portalOpenComplete) {
+      this.portalOpeningTimer += dt;
+      if (this.portalOpeningTimer < 0.95 && Math.random() < 0.48) {
+        this.spawnDustBurst(this.altarX - 28 + (Math.random() - 0.5) * 24, this.altarY + 24, 1, '#d6d3d1');
+        this.spawnDustBurst(this.altarX + 28 + (Math.random() - 0.5) * 24, this.altarY + 24, 1, '#d6d3d1');
+      }
+      if (this.portalOpeningTimer >= 1.35) {
+        this.portalOpeningTimer = 1.35;
+        this.portalOpenComplete = true;
+      }
+    }
+
+    // Update enemy death dissolve animations & floor decals
+    this.updateDeathFx(dt);
+
     // Floor ascent transition fade
     if (this.ascending) {
       this.ascendTimer += dt;
-      this.floorFadeAlpha = Math.min(1, this.ascendTimer / 0.42);
-      if (this.ascendTimer >= 0.46) {
+      this.floorFadeAlpha = Math.min(1, this.ascendTimer / 0.52);
+      // Pull hero smoothly into open portal vortex
+      this.player.x += (this.altarX - this.player.x) * Math.min(1, dt * 8);
+      this.player.y += (this.altarY - this.player.y) * Math.min(1, dt * 8);
+      if (this.ascendTimer >= 0.56) {
         this.completeAscend();
       }
       this.updateParticles(dt);
@@ -1318,6 +1767,62 @@ export class GameEngine {
     this.updatePlayer(dt);
 
     if (this.mpMode === 'duel_1v1') {
+      // Sudden Death Storm Ring after 90s
+      if (this.timeSeconds >= 90) {
+        if (!this.firedToasts.has('sudden_death')) {
+          this.firedToasts.add('sudden_death');
+          this.showToast('SUDDEN DEATH!', 'Arena storm closing in — fight inside the ring!', '#f43f5e');
+        }
+        const shrinkT = Math.min(1, (this.timeSeconds - 90) / 85);
+        this.duelRingRadius = Math.round(620 - shrinkT * 485);
+        const cx = ARENA_W / 2;
+        const cy = ARENA_H / 2 + 20;
+        const distFromCenter = Math.hypot(this.player.x - cx, this.player.y - cy);
+        if (distFromCenter > this.duelRingRadius) {
+          this.duelStormTimer += dt;
+          if (this.duelStormTimer >= 0.9) {
+            this.duelStormTimer = 0;
+            const stormDmg = Math.min(16, 8 + Math.floor(shrinkT * 8));
+            this.netClient?.sendStormDamage(stormDmg);
+            sound.playHurt();
+            this.texts.push({
+              x: this.player.x,
+              y: this.player.y - 26,
+              vy: -44,
+              text: `STORM -${stormDmg}`,
+              color: '#f43f5e',
+              life: 0.6,
+              maxLife: 0.6,
+              scale: 1,
+            });
+          }
+        }
+      } else {
+        this.duelRingRadius = 680;
+      }
+
+      // Periodic center Arena Power Rune spawn every 22s
+      this.duelRuneTimer -= dt;
+      if (this.duelRuneTimer <= 0) {
+        this.duelRuneTimer = 22;
+        const hasOpenRune = this.props.some(
+          (pr) => (pr.kind === 'shrine_frenzy' || pr.kind === 'shrine_magnet') && !pr.opened
+        );
+        if (!hasOpenRune) {
+          this.props.push({
+            x: ARENA_W / 2 + (Math.random() - 0.5) * 180,
+            y: ARENA_H / 2 + 20 + (Math.random() - 0.5) * 120,
+            kind: Math.random() < 0.5 ? 'shrine_magnet' : 'shrine_frenzy',
+            radius: 17,
+            hp: 1,
+            maxHp: 1,
+            hurtTimer: 0,
+            opened: false,
+            seed: Math.random() * 10,
+          });
+        }
+      }
+
       this.updateProjectiles(dt);
       this.updateEffects(dt);
       this.updatePickups(dt);
@@ -1380,13 +1885,14 @@ export class GameEngine {
         this.coopWorldTimer += dt;
         if (this.coopWorldTimer >= 0.085) {
           this.coopWorldTimer = 0;
-          const boss = this.enemies.find((e) => e.kind === 'warden');
+          const boss = this.enemies.find((e) => e.kind === 'warden' || e.kind === 'dreadlord');
+          const bossLabel = boss?.kind === 'dreadlord' ? 'Primal Leviathan' : 'Citadel Warden';
           this.netClient.sendCoopWorld({
             floor: this.floor,
             themeFloor: this.themeFloor,
             floorProgress: Math.min(1, this.floorKills / Math.max(1, this.floorKillsTarget)),
             altarPhase: this.altarPhase,
-            bossName: boss ? `Citadel Warden · Floor ${this.floor}` : null,
+            bossName: boss ? `${bossLabel} · Floor ${this.floor}` : null,
             bossHp: boss ? Math.max(0, Math.ceil(boss.hp)) : 0,
             bossMaxHp: boss ? boss.maxHp : 0,
             kills: this.kills,
@@ -2422,7 +2928,7 @@ export class GameEngine {
   }
 
   private getMutatorRewardMult(): number {
-    const mut = this.meta.mutators;
+    const mut = this.getActiveMutators();
     let mult = 1;
     if (mut.glassCannon) mult += 0.25;
     if (mut.swarmFrenzy) mult += 0.25;
@@ -2446,8 +2952,8 @@ export class GameEngine {
       return;
     }
 
-    const diff = DIFFICULTIES[this.meta.difficulty];
-    const swarmMult = this.meta.mutators.swarmFrenzy ? 1.45 : 1;
+    const diff = DIFFICULTIES[this.getActiveDifficulty()];
+    const swarmMult = this.getActiveMutators().swarmFrenzy ? 1.45 : 1;
     const maxEnemies = Math.min(68, Math.round((18 + this.floor * 3 + Math.floor(this.timeSeconds / 22)) * diff.spawnMult * swarmMult));
     this.spawnTimer -= dt * diff.spawnMult * swarmMult;
     if (this.spawnTimer <= 0 && this.enemies.length < maxEnemies) {
@@ -2462,9 +2968,47 @@ export class GameEngine {
 
   private spawnWaveEnemy() {
     const roll = Math.random();
+    const theme = getFloorTheme(this.themeFloor);
     const tier = Math.max(this.floor, this.themeFloor);
     let kind: EnemyKind = 'slime';
-    if (tier <= 1) {
+
+    if (theme.realm === 2) {
+      // Realm II: Shattered Wilds & Depths — ALL NEW ENEMIES
+      const style = theme.tileStyle;
+      if (style === 'sand') {
+        if (roll > 0.82) kind = 'magma_hound';
+        else if (roll > 0.64) kind = 'beetle_tank';
+        else if (roll > 0.36) kind = 'scorpion';
+        else kind = 'jelly';
+      } else if (style === 'reef') {
+        if (roll > 0.8) kind = 'beetle_tank';
+        else if (roll > 0.56) kind = 'frost_wisp';
+        else if (roll > 0.28) kind = 'jelly';
+        else kind = 'scorpion';
+      } else if (style === 'forest') {
+        if (roll > 0.78) kind = 'sporemage';
+        else if (roll > 0.52) kind = 'treant';
+        else if (roll > 0.26) kind = 'scorpion';
+        else kind = 'jelly';
+      } else if (style === 'fungal') {
+        if (roll > 0.82) kind = 'beetle_tank';
+        else if (roll > 0.6) kind = 'frost_wisp';
+        else if (roll > 0.34) kind = 'sporemage';
+        else kind = 'treant';
+      } else if (style === 'lava') {
+        if (roll > 0.82) kind = 'seraph';
+        else if (roll > 0.6) kind = 'beetle_tank';
+        else if (roll > 0.32) kind = 'magma_hound';
+        else kind = 'frost_wisp';
+      } else {
+        // sky
+        if (roll > 0.72) kind = 'seraph';
+        else if (roll > 0.5) kind = 'frost_wisp';
+        else if (roll > 0.3) kind = 'sporemage';
+        else if (roll > 0.14) kind = 'magma_hound';
+        else kind = 'beetle_tank';
+      }
+    } else if (tier <= 1) {
       if (roll > 0.72) kind = 'bat';
       else if (roll > 0.38) kind = 'skeleton';
     } else if (tier === 2) {
@@ -2507,14 +3051,16 @@ export class GameEngine {
   private spawnBoss() {
     sound.playBossSpawn();
     this.shakeMag = Math.max(this.shakeMag, 10);
-    const boss = this.spawnEnemy('warden', this.altarX, this.altarY + 54);
-    this.spawnRing(boss.x, boss.y, 16, 130, 0.65, '#f43f5e', 6, true);
+    const isRealm2 = getFloorTheme(this.themeFloor).realm === 2;
+    const bossKind: EnemyKind = isRealm2 ? 'dreadlord' : 'warden';
+    const boss = this.spawnEnemy(bossKind, this.altarX, this.altarY + 54);
+    this.spawnRing(boss.x, boss.y, 16, 136, 0.65, isRealm2 ? '#2dd4bf' : '#f43f5e', 6, true);
     this.texts.push({
       x: boss.x,
       y: boss.y - 48,
       vy: -24,
-      text: 'WARDEN RISES!',
-      color: '#fde047',
+      text: isRealm2 ? 'LEVIATHAN AWAKENS!' : 'WARDEN RISES!',
+      color: isRealm2 ? '#5eead4' : '#fde047',
       life: 1.5,
       maxLife: 1.5,
       scale: 1.25,
@@ -2535,14 +3081,24 @@ export class GameEngine {
       necro: { hp: 82, dmg: 17, spd: 70, r: 14, xp: 30, gold: 0.48, score: 95 },
       bomber: { hp: 46, dmg: 24, spd: 104, r: 13, xp: 20, gold: 0.32, score: 70 },
       warden: { hp: 560, dmg: 28, spd: 78, r: 26, xp: 120, gold: 1.0, score: 650 },
+      // Realm II Roster
+      scorpion: { hp: 54, dmg: 15, spd: 104, r: 13, xp: 18, gold: 0.32, score: 52 },
+      jelly: { hp: 52, dmg: 14, spd: 76, r: 13, xp: 20, gold: 0.34, score: 58 },
+      treant: { hp: 185, dmg: 24, spd: 54, r: 18, xp: 42, gold: 0.62, score: 135 },
+      sporemage: { hp: 84, dmg: 18, spd: 68, r: 14, xp: 32, gold: 0.5, score: 105 },
+      magma_hound: { hp: 68, dmg: 19, spd: 122, r: 14, xp: 26, gold: 0.4, score: 86 },
+      frost_wisp: { hp: 76, dmg: 17, spd: 90, r: 14, xp: 28, gold: 0.45, score: 92 },
+      beetle_tank: { hp: 215, dmg: 25, spd: 58, r: 19, xp: 48, gold: 0.7, score: 155 },
+      seraph: { hp: 98, dmg: 20, spd: 96, r: 15, xp: 36, gold: 0.56, score: 125 },
+      dreadlord: { hp: 640, dmg: 30, spd: 84, r: 27, xp: 150, gold: 1.0, score: 800 },
     };
     const cfg = configs[kind];
-    const diff = DIFFICULTIES[this.meta.difficulty];
+    const diff = DIFFICULTIES[this.getActiveDifficulty()];
     const stage = this.meta.selectedMode === 'campaign' ? getStageDef(this.meta.selectedStage) : null;
     const hpBaseScale = stage ? stage.hpScale : theme.enemyHpScale;
     const dmgBaseScale = stage ? stage.dmgScale : theme.enemyDmgScale;
     const mutReward = this.getMutatorRewardMult();
-    const turboMult = this.meta.mutators.turboArena ? 1.18 : 1;
+    const turboMult = this.getActiveMutators().turboArena ? 1.18 : 1;
 
     const hp = Math.round(cfg.hp * hpBaseScale * diff.enemyHpMult);
     const dmg = Math.round(cfg.dmg * dmgBaseScale * diff.enemyDmgMult);
@@ -2559,14 +3115,14 @@ export class GameEngine {
       maxHp: hp,
       damage: dmg,
       speed: cfg.spd * turboMult,
-      xpValue: Math.round(cfg.xp * (1 + (this.floor - 1) * 0.12)),
+      xpValue: Math.round(cfg.xp * (1 + (this.floor - 1) * 0.08)),
       goldChance: cfg.gold,
-      scoreValue: Math.round(cfg.score * Math.max(1, this.floor * 0.75) * diff.rewardMult * mutReward),
+      scoreValue: Math.round(cfg.score * Math.max(1, this.floor * 0.6) * diff.rewardMult * mutReward),
       animTime: Math.random() * 5,
       hurtTimer: 0,
       knockX: 0,
       knockY: 0,
-      attackTimer: kind === 'warden' ? 2.1 : 1.5 + Math.random() * 1.4,
+      attackTimer: kind === 'warden' || kind === 'dreadlord' ? 2.0 : 1.5 + Math.random() * 1.4,
       telegraphTimer: 0,
       telegraphType: 'none',
       chargeDirX: 0,
@@ -2609,52 +3165,65 @@ export class GameEngine {
 
       const slowFactor = e.slowTimer > 0 ? 0.52 : 1;
 
-      if (e.kind === 'imp' || e.kind === 'necro') {
-        const isNecro = e.kind === 'necro';
+      if (e.kind === 'imp' || e.kind === 'necro' || e.kind === 'jelly' || e.kind === 'sporemage' || e.kind === 'frost_wisp' || e.kind === 'seraph') {
+        const isNecro = e.kind === 'necro' || e.kind === 'sporemage';
+        const isJelly = e.kind === 'jelly';
+        const isSeraph = e.kind === 'seraph';
+        const isFrost = e.kind === 'frost_wisp';
         if (e.telegraphTimer > 0) {
           e.telegraphTimer -= dt;
           if (e.telegraphTimer <= 0) {
             const baseAng = Math.atan2(dy, dx);
-            const count = isNecro ? 3 : 1;
+            const count = isSeraph ? 4 : isNecro ? 3 : isJelly ? 2 : 1;
+            const projColor = isSeraph ? '#fde047' : e.kind === 'sporemage' ? '#e879f9' : isFrost ? '#38bdf8' : isJelly ? '#22d3ee' : e.kind === 'necro' ? '#a855f7' : '#f43f5e';
+            const coreColor = isSeraph ? '#ffffff' : isJelly || isFrost ? '#ecfeff' : e.kind === 'sporemage' ? '#2dd4bf' : '#fde047';
             for (let k = 0; k < count; k++) {
-              const ang = baseAng + (k - (count - 1) / 2) * 0.24;
+              const ang = isSeraph ? baseAng + (k * Math.PI) / 2 : baseAng + (k - (count - 1) / 2) * (isJelly ? 0.34 : 0.24);
               this.projectiles.push({
                 x: e.x,
                 y: e.y,
-                vx: Math.cos(ang) * (isNecro ? 175 : 185),
-                vy: Math.sin(ang) * (isNecro ? 175 : 185),
-                radius: 7,
+                vx: Math.cos(ang) * (isFrost ? 215 : isSeraph ? 195 : 178),
+                vy: Math.sin(ang) * (isFrost ? 215 : isSeraph ? 195 : 178),
+                radius: isSeraph ? 8 : 7,
                 damage: e.damage,
-                life: 2.6,
-                maxLife: 2.6,
+                life: 2.7,
+                maxLife: 2.7,
                 fromPlayer: false,
-                color: isNecro ? '#a855f7' : '#f43f5e',
-                coreColor: isNecro ? '#f3e8ff' : '#fde047',
-                pierce: 0,
+                color: projColor,
+                coreColor,
+                pierce: isFrost ? 1 : 0,
                 hitIds: new Set(),
-                kind: 'enemyOrb',
+                kind: isFrost ? 'shard' : 'enemyOrb',
                 isCrit: false,
                 angle: ang,
               });
             }
-            e.attackTimer = isNecro ? 3.2 : 2.8 + Math.random() * 1.1;
+            e.attackTimer = isSeraph ? 2.7 : isNecro ? 3.0 : isJelly ? 2.6 : 2.8 + Math.random() * 0.9;
           }
         } else {
-          const desired = isNecro ? 225 : 195;
+          const desired = isNecro || isSeraph ? 220 : 190;
           const moveScale = dist > desired + 25 ? 1 : dist < desired - 40 ? -0.6 : 0;
           e.vx = (dx / dist) * e.speed * slowFactor * moveScale;
           e.vy = (dy / dist) * e.speed * slowFactor * moveScale;
           e.attackTimer -= dt;
-          if (e.attackTimer <= 0 && dist < 350) {
-            e.telegraphTimer = 0.52;
+          if (e.attackTimer <= 0 && dist < 360) {
+            e.telegraphTimer = 0.5;
             e.telegraphType = 'orb';
           }
         }
-      } else if (e.kind === 'wraith') {
+      } else if (e.kind === 'wraith' || e.kind === 'magma_hound' || e.kind === 'scorpion') {
+        const isHound = e.kind === 'magma_hound';
+        const isScorp = e.kind === 'scorpion';
         if (e.chargeActiveTimer > 0) {
           e.chargeActiveTimer -= dt;
-          e.vx = e.chargeDirX * 320;
-          e.vy = e.chargeDirY * 320;
+          e.vx = e.chargeDirX * (isHound ? 345 : isScorp ? 275 : 320);
+          e.vy = e.chargeDirY * (isHound ? 345 : isScorp ? 275 : 320);
+          if (isHound && Math.random() < 0.65) {
+            this.particles.push({
+              x: e.x, y: e.y + 4, z: 3, vx: 0, vy: -8, vz: 10, size: 4,
+              color: Math.random() > 0.4 ? '#f97316' : '#fef08a', life: 0.25, maxLife: 0.25, gravity: 0, fade: true,
+            });
+          }
         } else if (e.telegraphTimer > 0) {
           e.telegraphTimer -= dt;
           e.vx = 0;
@@ -2662,39 +3231,53 @@ export class GameEngine {
           if (e.telegraphTimer <= 0) {
             e.chargeDirX = dx / dist;
             e.chargeDirY = dy / dist;
-            e.chargeActiveTimer = 0.28;
+            e.chargeActiveTimer = isHound ? 0.34 : 0.26;
             e.telegraphType = 'none';
-            e.attackTimer = 2.6 + Math.random();
+            e.attackTimer = 2.4 + Math.random() * 0.9;
           }
         } else {
           e.vx = (dx / dist) * e.speed * slowFactor;
           e.vy = (dy / dist) * e.speed * slowFactor;
           e.attackTimer -= dt;
-          if (e.attackTimer <= 0 && dist < 240 && dist > 65) {
-            e.telegraphTimer = 0.4;
+          if (e.attackTimer <= 0 && dist < 245 && dist > 60) {
+            e.telegraphTimer = isScorp ? 0.36 : 0.42;
             e.telegraphType = 'blink';
           }
         }
-      } else if (e.kind === 'golem') {
-        if (e.telegraphTimer > 0) {
+      } else if (e.kind === 'golem' || e.kind === 'treant' || e.kind === 'beetle_tank') {
+        const isTreant = e.kind === 'treant';
+        const isBeetle = e.kind === 'beetle_tank';
+        if (e.chargeActiveTimer > 0) {
+          e.chargeActiveTimer -= dt;
+          e.vx = e.chargeDirX * 265;
+          e.vy = e.chargeDirY * 265;
+        } else if (e.telegraphTimer > 0) {
           e.telegraphTimer -= dt;
           e.vx = 0;
           e.vy = 0;
           if (e.telegraphTimer <= 0) {
-            this.spawnRing(e.x, e.y, 14, 92, 0.34, '#f97316', 4, true);
-            if (dist <= 92 + p.radius) {
-              this.damagePlayer(Math.round(e.damage * 1.15), 'Crushed by an Obsidian Golem');
+            if (isBeetle) {
+              e.chargeDirX = dx / dist;
+              e.chargeDirY = dy / dist;
+              e.chargeActiveTimer = 0.42;
+              sound.playDash();
+            } else {
+              const slamColor = isTreant ? '#4ade80' : '#f97316';
+              this.spawnRing(e.x, e.y, 14, 96, 0.36, slamColor, 4, true);
+              if (dist <= 96 + p.radius) {
+                this.damagePlayer(Math.round(e.damage * 1.15), isTreant ? 'Struck by a Thorn Treant' : 'Crushed by an Obsidian Golem');
+              }
             }
             e.telegraphType = 'none';
-            e.attackTimer = 3.2;
+            e.attackTimer = 3.0;
           }
         } else {
           e.vx = (dx / dist) * e.speed * slowFactor;
           e.vy = (dy / dist) * e.speed * slowFactor;
           e.attackTimer -= dt;
-          if (e.attackTimer <= 0 && dist <= 105) {
-            e.telegraphTimer = 0.65;
-            e.telegraphType = 'slam';
+          if (e.attackTimer <= 0 && dist <= (isBeetle ? 200 : 108)) {
+            e.telegraphTimer = isBeetle ? 0.55 : 0.65;
+            e.telegraphType = isBeetle ? 'charge' : 'slam';
           }
         }
       } else if (e.kind === 'bomber') {
@@ -2719,25 +3302,16 @@ export class GameEngine {
             e.telegraphType = 'detonate';
           }
         }
-      } else if (e.kind === 'warden') {
+      } else if (e.kind === 'warden' || e.kind === 'dreadlord') {
+        const isLeviathan = e.kind === 'dreadlord';
         if (e.chargeActiveTimer > 0) {
           e.chargeActiveTimer -= dt;
-          e.vx = e.chargeDirX * 335;
-          e.vy = e.chargeDirY * 335;
-          if (Math.random() < 0.65) {
+          e.vx = e.chargeDirX * (isLeviathan ? 355 : 335);
+          e.vy = e.chargeDirY * (isLeviathan ? 355 : 335);
+          if (Math.random() < 0.68) {
             this.particles.push({
-              x: e.x,
-              y: e.y + 8,
-              z: 2,
-              vx: 0,
-              vy: -10,
-              vz: 0,
-              size: 4,
-              color: '#f43f5e',
-              life: 0.25,
-              maxLife: 0.25,
-              gravity: 0,
-              fade: true,
+              x: e.x, y: e.y + 8, z: 2, vx: 0, vy: -10, vz: 0, size: 4,
+              color: isLeviathan ? '#2dd4bf' : '#f43f5e', life: 0.25, maxLife: 0.25, gravity: 0, fade: true,
             });
           }
         } else if (e.telegraphTimer > 0) {
@@ -2747,41 +3321,32 @@ export class GameEngine {
           if (e.telegraphTimer <= 0) {
             if (e.telegraphType === 'slam') {
               this.shakeMag = Math.max(this.shakeMag, 9);
-              this.spawnRing(e.x, e.y, 18, 128, 0.36, '#f43f5e', 5, true);
-              if (dist <= 128 + p.radius) {
-                this.damagePlayer(Math.round(e.damage * 1.15), 'Crushed by the Citadel Warden');
+              this.spawnRing(e.x, e.y, 18, 134, 0.38, isLeviathan ? '#2dd4bf' : '#f43f5e', 5, true);
+              if (dist <= 134 + p.radius) {
+                this.damagePlayer(
+                  Math.round(e.damage * 1.15),
+                  isLeviathan ? 'Crushed by the Primal Leviathan' : 'Crushed by the Citadel Warden'
+                );
               }
-              const orbCount = 8 + Math.min(8, this.floor);
+              const orbCount = (isLeviathan ? 10 : 8) + Math.min(8, Math.floor(this.floor * 0.5));
               for (let k = 0; k < orbCount; k++) {
-                const ang = (k / orbCount) * Math.PI * 2 + e.bossPhase * 0.25;
+                const ang = (k / orbCount) * Math.PI * 2 + e.bossPhase * 0.28;
                 this.projectiles.push({
-                  x: e.x,
-                  y: e.y,
-                  vx: Math.cos(ang) * 185,
-                  vy: Math.sin(ang) * 185,
-                  radius: 8,
-                  damage: Math.round(e.damage * 0.85),
-                  life: 2.8,
-                  maxLife: 2.8,
-                  fromPlayer: false,
-                  color: '#fb7185',
-                  coreColor: '#fef08a',
-                  pierce: 0,
-                  hitIds: new Set(),
-                  kind: 'enemyOrb',
-                  isCrit: false,
-                  angle: ang,
+                  x: e.x, y: e.y, vx: Math.cos(ang) * (isLeviathan ? 200 : 185), vy: Math.sin(ang) * (isLeviathan ? 200 : 185),
+                  radius: 8, damage: Math.round(e.damage * 0.85), life: 2.9, maxLife: 2.9, fromPlayer: false,
+                  color: isLeviathan ? '#2dd4bf' : '#fb7185', coreColor: isLeviathan ? '#fef08a' : '#fef08a',
+                  pierce: 0, hitIds: new Set(), kind: 'enemyOrb', isCrit: false, angle: ang,
                 });
               }
             } else if (e.telegraphType === 'charge') {
               e.chargeDirX = dx / dist;
               e.chargeDirY = dy / dist;
-              e.chargeActiveTimer = 0.42;
+              e.chargeActiveTimer = 0.44;
               sound.playDash();
             }
             e.telegraphType = 'none';
             e.bossPhase = (e.bossPhase + 1) % 2;
-            e.attackTimer = 2.65;
+            e.attackTimer = isLeviathan ? 2.4 : 2.65;
           }
         } else {
           e.vx = (dx / dist) * e.speed * slowFactor;
@@ -2789,7 +3354,7 @@ export class GameEngine {
           e.attackTimer -= dt;
           if (e.attackTimer <= 0) {
             e.telegraphType = e.bossPhase === 0 ? 'slam' : 'charge';
-            e.telegraphTimer = 0.72;
+            e.telegraphTimer = 0.7;
           }
         }
       } else {
@@ -2821,7 +3386,12 @@ export class GameEngine {
       e.y = Math.max(WALL_PAD + e.radius + 10, Math.min(ARENA_H - WALL_PAD - e.radius, e.y));
 
       if (Math.hypot(p.x - e.x, p.y - e.y) < p.radius + e.radius - 3) {
-        const label = e.kind === 'warden' ? 'Slain by the Citadel Warden' : `Fallen on ${this.meta.selectedMode === 'campaign' ? `Stage ${this.floor}` : `Floor ${this.floor}`}`;
+        const label =
+          e.kind === 'dreadlord'
+            ? 'Slain by the Primal Leviathan'
+            : e.kind === 'warden'
+            ? 'Slain by the Citadel Warden'
+            : `Fallen on ${this.meta.selectedMode === 'campaign' ? `Stage ${this.floor}` : `Floor ${this.floor}`}`;
         this.damagePlayer(e.damage, label);
       }
     }
@@ -2860,7 +3430,14 @@ export class GameEngine {
     e.hp -= dmg;
     e.hurtTimer = 0.12;
 
-    const kbResist = e.kind === 'warden' ? 0.12 : e.kind === 'golem' ? 0.25 : e.kind === 'knight' ? 0.45 : 1;
+    const kbResist =
+      e.kind === 'warden' || e.kind === 'dreadlord'
+        ? 0.12
+        : e.kind === 'golem' || e.kind === 'beetle_tank'
+        ? 0.25
+        : e.kind === 'knight' || e.kind === 'treant'
+        ? 0.45
+        : 1;
     if (knockback > 0) {
       e.knockX += Math.cos(angle) * knockback * kbResist;
       e.knockY += Math.sin(angle) * knockback * kbResist;
@@ -2915,30 +3492,73 @@ export class GameEngine {
       }
     }
 
+    const isBoss = e.kind === 'warden' || e.kind === 'dreadlord';
     const burstColor =
-      e.kind === 'slime' ? '#34d399' : e.kind === 'bat' ? '#a78bfa' : e.kind === 'imp' ? '#fb7185' : '#cbd5e1';
-    this.spawnBurst(e.x, e.y, e.kind === 'warden' ? 28 : 9, burstColor, e.kind === 'warden' ? 220 : 125);
+      e.kind === 'slime' ? '#34d399'
+      : e.kind === 'bat' ? '#a78bfa'
+      : e.kind === 'imp' ? '#fb7185'
+      : e.kind === 'scorpion' ? '#fbbf24'
+      : e.kind === 'jelly' ? '#22d3ee'
+      : e.kind === 'treant' ? '#4ade80'
+      : e.kind === 'sporemage' ? '#e879f9'
+      : e.kind === 'magma_hound' ? '#f97316'
+      : e.kind === 'frost_wisp' ? '#7dd3fc'
+      : e.kind === 'beetle_tank' ? '#2dd4bf'
+      : e.kind === 'seraph' ? '#fde047'
+      : e.kind === 'dreadlord' ? '#2dd4bf'
+      : '#cbd5e1';
+
+    // Queue juicy tumble/dissolve death animation & lingering ground decal
+    const kbLen = Math.hypot(e.knockX, e.knockY);
+    const dirX = kbLen > 10 ? e.knockX / kbLen : (Math.random() - 0.5) * 1.4;
+    const dirY = kbLen > 10 ? e.knockY / kbLen : -0.6;
+    const baseScale = isBoss ? 2.6 : e.kind === 'golem' || e.kind === 'beetle_tank' ? 2.3 : e.kind === 'knight' || e.kind === 'treant' ? 2.15 : 2.05;
+    this.enemyDeathFx.push({
+      kind: e.kind,
+      x: e.x,
+      y: e.y,
+      vx: dirX * (isBoss ? 55 : 135),
+      vy: dirY * (isBoss ? 40 : 110) - (isBoss ? 18 : 35),
+      facing: e.facing,
+      radius: e.radius,
+      scale: baseScale,
+      life: isBoss ? 1.05 : 0.48,
+      maxLife: isBoss ? 1.05 : 0.48,
+      rot: 0,
+      rotVel: (dirX >= 0 ? 1 : -1) * (isBoss ? 0.55 : 4.2 + Math.random() * 2.5),
+      color: burstColor,
+      isBoss,
+      flashInterval: 0.1,
+    });
+    if (this.floorDecals.length > 36) this.floorDecals.shift();
+    this.floorDecals.push({
+      x: e.x,
+      y: e.y + 8,
+      radius: isBoss ? 34 : e.radius * 0.95,
+      color: isBoss ? '#fde047' : burstColor,
+      life: isBoss ? 12 : 5.5,
+      maxLife: isBoss ? 12 : 5.5,
+      kind: e.kind === 'slime' || e.kind === 'jelly' ? 'splat' : e.kind === 'magma_hound' || e.kind === 'bomber' || e.kind === 'golem' ? 'scorch' : isBoss ? 'soul' : 'bone',
+    });
+
+    this.spawnBurst(e.x, e.y, isBoss ? 36 : 12, burstColor, isBoss ? 250 : 155);
+    this.spawnRing(e.x, e.y, 6, isBoss ? 145 : 34, isBoss ? 0.58 : 0.24, burstColor, isBoss ? 5 : 2, true);
 
     // Drop XP gem(s)
-    if (e.kind === 'warden') {
-      this.hitStop = 0.08;
-      this.shakeMag = Math.max(this.shakeMag, 12);
-      this.altarPhase = 'portal';
-      this.spawnRing(this.altarX, this.altarY, 12, 110, 0.7, '#fde047', 5, true);
-      sound.playAscend();
-      this.showToast('Warden Defeated!', 'Follow the golden arrow to ascend', '#fde047');
-      this.texts.push({
-        x: this.altarX,
-        y: this.altarY - 26,
-        vy: -26,
-        text: 'STAIRS UNLOCKED!',
-        color: '#fde047',
-        life: 2.0,
-        maxLife: 2.0,
-        scale: 1.25,
-      });
+    if (isBoss) {
+      this.hitStop = 0.12;
+      this.shakeMag = Math.max(this.shakeMag, 14);
+      this.bossDeathTimer = 0.95;
+      this.bossDeathPulseTick = 0.16;
+      this.bossDeathPos = { x: e.x, y: e.y, color: burstColor };
+      this.recordBountyProgress({ bosses: 1 });
+      if (this.mpMode === 'solo' && Math.random() < 0.72) {
+        const dropTier: RelicRarity | undefined =
+          this.floor >= 12 ? (Math.random() < 0.35 ? 'mythic' : 'epic') : this.floor >= 5 ? 'rare' : undefined;
+        this.grantRelicDrop(dropTier, e.kind === 'dreadlord' ? 'Leviathan Relic Drop!' : 'Warden Relic Drop!');
+      }
       // Boss shower of loot
-      const rewardMult = DIFFICULTIES[this.meta.difficulty].rewardMult;
+      const rewardMult = DIFFICULTIES[this.getActiveDifficulty()].rewardMult * this.getTotalGoldMultiplier();
       for (let i = 0; i < 6; i++) {
         this.spawnPickup(e.x + (Math.random() - 0.5) * 44, e.y + (Math.random() - 0.5) * 44, 'xp_lg', Math.round(e.xpValue / 6));
         this.spawnPickup(e.x + (Math.random() - 0.5) * 44, e.y + (Math.random() - 0.5) * 44, 'gold', Math.round(10 * rewardMult));
@@ -2952,8 +3572,8 @@ export class GameEngine {
     this.spawnPickup(e.x, e.y, gemKind, e.xpValue);
 
     if (Math.random() < e.goldChance) {
-      const greedMult = 1 + this.meta.campRanks.greed * 0.2;
-      const diffMult = DIFFICULTIES[this.meta.difficulty].rewardMult;
+      const greedMult = this.getTotalGoldMultiplier();
+      const diffMult = DIFFICULTIES[this.getActiveDifficulty()].rewardMult;
       const mutMult = this.getMutatorRewardMult();
       this.spawnPickup(e.x + 8, e.y + 4, 'gold', Math.max(1, Math.round((2 + this.floor * 0.6) * greedMult * diffMult * mutMult)));
     }
@@ -3036,6 +3656,11 @@ export class GameEngine {
       this.frenzyTimer = 8.5;
       this.spawnRing(prop.x, prop.y, 10, 88, 0.45, '#f97316', 5, true);
       this.showToast('Frenzy Shrine', '+55% Attack Speed for 8.5s', '#fb923c');
+    } else if (this.mpMode === 'duel_1v1') {
+      this.healPlayer(32);
+      this.netClient?.sendSelfHeal(32);
+      this.spawnRing(prop.x, prop.y, 10, 96, 0.45, '#38bdf8', 5, true);
+      this.showToast('Mend Rune!', '+32 HP Restored', '#38bdf8');
     } else {
       for (const pk of this.pickups) {
         pk.magnetized = true;
@@ -3084,8 +3709,18 @@ export class GameEngine {
         this.netClient?.sendCoopDown();
         this.showToast('Downed!', 'Teammate can revive you by walking close!', '#f43f5e');
         this.pushHud();
-      } else {
-        this.finishRun();
+      } else if (!this.playerDying) {
+        // Launch dramatic slow-motion hero death animation before Game Over screen
+        this.playerDying = true;
+        this.playerDeathSeq = 0;
+        this.deathFlashAlpha = 0.72;
+        this.shakeMag = 16;
+        sound.playHeroCollapse();
+        this.spawnRing(p.x, p.y, 8, 155, 0.85, '#f43f5e', 6, true);
+        this.spawnRing(p.x, p.y, 4, 96, 1.05, '#fde047', 3, false);
+        this.spawnBurst(p.x, p.y, 26, '#f43f5e', 210);
+        this.spawnBurst(p.x, p.y, 16, '#c084fc', 145);
+        this.pushHud();
       }
     }
   }
@@ -3121,7 +3756,7 @@ export class GameEngine {
           if (Math.random() < 0.45) {
             this.spawnPickup(prop.x, prop.y, 'potion', 30);
           } else {
-            this.spawnPickup(prop.x, prop.y, 'gold', Math.round(8 * (1 + this.meta.campRanks.greed * 0.2)));
+            this.spawnPickup(prop.x, prop.y, 'gold', Math.round(8 * this.getTotalGoldMultiplier()));
             this.spawnPickup(prop.x + 10, prop.y, 'xp_md', 20);
           }
         }
@@ -3134,7 +3769,7 @@ export class GameEngine {
     sound.playChest();
     this.spawnRing(prop.x, prop.y, 10, 62, 0.35, '#fde047', 3);
     this.spawnBurst(prop.x, prop.y, 14, '#fde047', 150);
-    const greedMult = 1 + this.meta.campRanks.greed * 0.2;
+    const greedMult = this.getTotalGoldMultiplier();
     for (let i = 0; i < 3; i++) {
       this.spawnPickup(prop.x + (Math.random() - 0.5) * 32, prop.y + (Math.random() - 0.5) * 28, 'gold', Math.round((8 + this.floor * 3) * greedMult));
     }
@@ -3352,7 +3987,8 @@ export class GameEngine {
 
   private checkAltarInteraction() {
     if (this.state !== 'PLAYING' || this.altarPhase !== 'portal' || this.ascending) return;
-    if (Math.hypot(this.player.x - this.altarX, this.player.y - this.altarY) < 46) {
+    if (this.portalOpeningTimer >= 0 && this.portalOpeningTimer < 0.35) return;
+    if (Math.hypot(this.player.x - this.altarX, this.player.y - this.altarY) < 48) {
       this.ascending = true;
       this.ascendTimer = 0;
       sound.playAscend();
@@ -3371,9 +4007,9 @@ export class GameEngine {
       let stars = 1;
       if (this.player.hp / Math.max(1, this.player.maxHp) >= 0.5) stars += 1;
       if (this.timeSeconds <= stage.parTimeSec || this.bestRunCombo >= 15) stars += 1;
-      const diffMult = DIFFICULTIES[this.meta.difficulty].rewardMult;
+      const diffMult = DIFFICULTIES[this.getActiveDifficulty()].rewardMult;
       const mutMult = this.getMutatorRewardMult();
-      const bonusGold = Math.round(stage.bonusGold * diffMult * mutMult * (0.75 + stars * 0.25));
+      const bonusGold = Math.round(stage.bonusGold * diffMult * mutMult * (0.75 + stars * 0.25) * (1 + this.meta.prestigeLevel * 0.2));
 
       this.stageStarsEarned = stars;
       this.stageBonusGold = bonusGold;
@@ -3383,7 +4019,12 @@ export class GameEngine {
       if (stars > prevStars) this.meta.stageStars[stage.id] = stars;
 
       this.nextStageUnlocked = false;
-      if (stage.id >= this.meta.unlockedStage && stage.id < CAMPAIGN_STAGES.length) {
+      if (stage.realm === 2) {
+        if (stage.id >= this.meta.realm2UnlockedStage && stage.id < 36) {
+          this.meta.realm2UnlockedStage = stage.id + 1;
+          this.nextStageUnlocked = true;
+        }
+      } else if (stage.id >= this.meta.unlockedStage && stage.id < 18) {
         this.meta.unlockedStage = stage.id + 1;
         this.nextStageUnlocked = true;
       }
@@ -3391,6 +4032,12 @@ export class GameEngine {
       this.meta.gold += this.runGold + bonusGold;
       this.meta.totalRuns += 1;
       this.meta.totalKills += this.kills;
+      this.recordBountyProgress({ runs: 1, kills: this.kills, stages: 1 });
+      this.addClassMasteryXp(24 + this.kills * 2 + stage.id * 16);
+      if (!this.lastDropRelic && (Math.random() < 0.55 || stage.id % 3 === 0)) {
+        this.grantRelicDrop(stage.id >= 12 ? (Math.random() < 0.35 ? 'epic' : 'rare') : undefined, 'Stage Clear Relic!');
+      }
+
       this.isNewBestScore = this.score > this.meta.bestScore;
       this.isNewBestFloor = stage.id > this.meta.bestFloor;
       if (this.isNewBestScore) this.meta.bestScore = this.score;
@@ -3404,6 +4051,7 @@ export class GameEngine {
       if (stage.id > (this.meta.classBestFloor[this.meta.selectedClass] ?? 1)) {
         this.meta.classBestFloor[this.meta.selectedClass] = stage.id;
       }
+      this.syncMilestoneSkins();
       saveMeta(this.meta);
       sound.playAscend();
       this.state = 'STAGE_CLEAR';
@@ -3411,14 +4059,20 @@ export class GameEngine {
       return;
     }
 
-    // Endless Tower Mode: climb to next floor
+    // Endless Tower & Daily Challenge Mode: climb to next floor
     this.floor += 1;
-    this.themeFloor = this.meta.selectedMap > 0 ? this.meta.selectedMap + (this.floor - 1) : this.floor;
+    const dailyBaseTheme = this.meta.selectedMode === 'daily' ? getDailyChallengeDef().mapTheme : this.meta.selectedMap;
+    this.themeFloor = dailyBaseTheme > 0 ? dailyBaseTheme + (this.floor - 1) : this.floor;
     this.mapLayout = getFloorTheme(this.themeFloor).defaultLayout;
     this.floorKills = 0;
     this.floorKillsTarget = 16 + this.floor * 5;
     this.altarPhase = 'charging';
     this.score += Math.round(250 * this.floor * this.getMutatorRewardMult());
+    this.recordBountyProgress({ stages: 1 });
+    this.addClassMasteryXp(18 + this.floor * 8);
+    if (this.floor % 3 === 0) {
+      this.grantRelicDrop(this.floor >= 9 ? 'epic' : 'rare', 'Floor Ascent Relic!');
+    }
 
     this.player.x = ARENA_W / 2;
     this.player.y = ARENA_H - WALL_PAD - 115;
@@ -3444,6 +4098,17 @@ export class GameEngine {
     this.meta.gold += this.runGold;
     this.meta.totalRuns += 1;
     this.meta.totalKills += this.kills;
+    this.recordBountyProgress({ runs: 1, kills: this.kills });
+    this.addClassMasteryXp(12 + this.kills * 2 + this.floor * 12);
+
+    if (this.meta.selectedMode === 'daily') {
+      const today = getTodayDateKey();
+      if (this.meta.dailyChallengeBestDate !== today || this.score > this.meta.dailyChallengeBestScore) {
+        this.meta.dailyChallengeBestDate = today;
+        this.meta.dailyChallengeBestScore = this.score;
+      }
+    }
+
     this.isNewBestScore = this.score > this.meta.bestScore;
     this.isNewBestFloor = this.floor > this.meta.bestFloor;
     if (this.isNewBestScore) this.meta.bestScore = this.score;
@@ -3451,12 +4116,13 @@ export class GameEngine {
     if (this.kills > this.meta.bestKills) this.meta.bestKills = this.kills;
     if (this.bestRunCombo > this.meta.bestCombo) this.meta.bestCombo = this.bestRunCombo;
     if (this.timeSeconds > this.meta.bestTime) this.meta.bestTime = this.timeSeconds;
-    if (this.meta.difficulty !== 'normal' && this.floor > this.meta.veteranBestFloor) {
+    if (this.getActiveDifficulty() !== 'normal' && this.floor > this.meta.veteranBestFloor) {
       this.meta.veteranBestFloor = this.floor;
     }
     if (this.floor > (this.meta.classBestFloor[this.meta.selectedClass] ?? 1)) {
       this.meta.classBestFloor[this.meta.selectedClass] = this.floor;
     }
+    this.syncMilestoneSkins();
     saveMeta(this.meta);
     this.pushHud();
   }
@@ -3588,6 +4254,63 @@ export class GameEngine {
     }
   }
 
+  private triggerPortalGateOpen() {
+    this.altarPhase = 'portal';
+    this.portalOpeningTimer = 0;
+    this.portalOpenComplete = false;
+    sound.playGateOpen();
+    this.shakeMag = Math.max(this.shakeMag, 9);
+    const theme = getFloorTheme(this.themeFloor);
+    const gateColor = theme.realm === 2 ? '#2dd4bf' : '#fde047';
+    this.spawnRing(this.altarX, this.altarY, 16, 118, 0.72, gateColor, 5, true);
+    this.spawnRing(this.altarX, this.altarY, 8, 72, 0.5, '#fef08a', 3, false);
+    this.spawnBurst(this.altarX, this.altarY, 26, gateColor, 175);
+    this.showToast(
+      'Gate Opening!',
+      theme.realm === 2 ? 'Enter the Shattered Gate to clear' : 'Ascend through the open stairs',
+      gateColor
+    );
+  }
+
+  private updateDeathFx(dt: number) {
+    for (let i = this.enemyDeathFx.length - 1; i >= 0; i--) {
+      const fx = this.enemyDeathFx[i];
+      fx.life -= dt;
+      fx.x += fx.vx * dt;
+      fx.y += fx.vy * dt;
+      fx.vx *= Math.exp(-5.2 * dt);
+      fx.vy *= Math.exp(-4.2 * dt);
+      fx.rot += fx.rotVel * dt;
+      fx.rotVel *= Math.exp(-3.5 * dt);
+      if (fx.life < fx.maxLife * 0.6 && Math.random() < (fx.isBoss ? 0.85 : 0.38)) {
+        this.particles.push({
+          x: fx.x + (Math.random() - 0.5) * fx.radius * 1.4,
+          y: fx.y + (Math.random() - 0.5) * fx.radius * 0.9,
+          z: 4 + Math.random() * 10,
+          vx: (Math.random() - 0.5) * 32,
+          vy: -22 - Math.random() * 30,
+          vz: 28 + Math.random() * 40,
+          size: fx.isBoss ? 4 : 3,
+          color: Math.random() > 0.35 ? fx.color : '#f8fafc',
+          life: 0.32 + Math.random() * 0.28,
+          maxLife: 0.6,
+          gravity: -18,
+          fade: true,
+        });
+      }
+      if (fx.life <= 0) {
+        this.enemyDeathFx.splice(i, 1);
+      }
+    }
+
+    for (let i = this.floorDecals.length - 1; i >= 0; i--) {
+      this.floorDecals[i].life -= dt;
+      if (this.floorDecals[i].life <= 0) {
+        this.floorDecals.splice(i, 1);
+      }
+    }
+  }
+
   private findNearestEnemy(x: number, y: number, maxDist: number): EnemyEntity | null {
     let best: EnemyEntity | null = null;
     let bestD = maxDist;
@@ -3621,6 +4344,7 @@ export class GameEngine {
     if (this.cachedThemeKey === key && this.tilePatternCanvas) return;
     this.cachedThemeKey = key;
     const theme = getFloorTheme(this.themeFloor);
+    const style = theme.tileStyle ?? 'stone';
     const c = document.createElement('canvas');
     c.width = ARENA_W;
     c.height = ARENA_H;
@@ -3646,33 +4370,135 @@ export class GameEngine {
         g.fillStyle = checker ? theme.floorBase : theme.floorAlt;
         g.fillRect(tx, ty, TILE, TILE);
 
-        g.fillStyle = theme.floorCrack;
-        g.fillRect(tx, ty, TILE, 2);
-        g.fillRect(tx, ty, 2, TILE);
-        g.fillStyle = 'rgba(255,255,255,0.035)';
-        g.fillRect(tx + 2, ty + 2, TILE - 4, 2);
-
         const r = rand();
-        if (r > 0.78) {
-          g.fillStyle = theme.mossColor;
-          g.fillRect(tx + 4, ty + 4, 8, 4);
-          g.fillRect(tx + 6, ty + 8, 4, 3);
-        } else if (r > 0.62) {
+        if (style === 'sand') {
+          // Wind-swept dunes & sandstone ripples
+          if ((ry + Math.floor(rx / 2)) % 2 === 0) {
+            g.fillStyle = 'rgba(255, 224, 150, 0.08)';
+            g.fillRect(tx, ty + 8, TILE, 4);
+          }
+          g.fillStyle = 'rgba(110, 74, 36, 0.35)';
+          g.fillRect(tx, ty + TILE - 2, TILE, 2);
+          if (r > 0.72) {
+            g.fillStyle = theme.mossColor;
+            g.fillRect(tx + 6, ty + 14, 16, 4);
+            g.fillStyle = '#fde68a';
+            g.fillRect(tx + 10, ty + 10, 4, 2);
+          } else if (r < 0.14) {
+            g.fillStyle = theme.floorCrack;
+            g.fillRect(tx + 8, ty + 20, 6, 4);
+            g.fillRect(tx + 20, ty + 8, 4, 3);
+          }
+        } else if (style === 'reef') {
+          // Sunken coral flagstones & seafoam bubbles
           g.fillStyle = theme.floorCrack;
-          g.fillRect(tx + 12, ty + 10, 8, 2);
-          g.fillRect(tx + 16, ty + 12, 2, 6);
-        } else if (r < 0.08) {
-          g.fillStyle = 'rgba(255,255,255,0.05)';
-          g.fillRect(tx + 8, ty + 18, 6, 4);
+          g.fillRect(tx, ty, TILE, 2);
+          g.fillRect(tx, ty, 2, TILE);
+          if (r > 0.74) {
+            g.fillStyle = theme.mossColor;
+            g.fillRect(tx + 6, ty + 6, 10, 6);
+            g.fillStyle = 'rgba(103, 232, 249, 0.25)';
+            g.fillRect(tx + 18, ty + 18, 6, 6);
+          } else if (r < 0.18) {
+            g.fillStyle = 'rgba(165, 243, 252, 0.18)';
+            g.fillRect(tx + 10, ty + 10, 4, 4);
+            g.fillRect(tx + 18, ty + 22, 3, 3);
+          }
+        } else if (style === 'forest') {
+          // Woodland turf, clover patches & mossy flagstones
+          g.fillStyle = 'rgba(0, 0, 0, 0.12)';
+          g.fillRect(tx, ty, TILE, 2);
+          if (r > 0.62) {
+            g.fillStyle = theme.mossColor;
+            g.fillRect(tx + 4, ty + 6, 10, 6);
+            g.fillRect(tx + 14, ty + 18, 8, 5);
+          } else if (r < 0.16) {
+            g.fillStyle = '#a3e635';
+            g.fillRect(tx + 8, ty + 14, 3, 3);
+            g.fillRect(tx + 18, ty + 10, 3, 3);
+          } else if (r > 0.44 && r < 0.5) {
+            g.fillStyle = '#5c4033';
+            g.fillRect(tx + 4, ty + 20, 22, 3);
+          }
+        } else if (style === 'fungal') {
+          // Bioluminescent mycelium & spore caps
+          g.fillStyle = theme.floorCrack;
+          g.fillRect(tx, ty, TILE, 2);
+          g.fillRect(tx, ty, 2, TILE);
+          if (r > 0.7) {
+            g.fillStyle = theme.mossColor;
+            g.fillRect(tx + 6, ty + 12, 18, 3);
+            g.fillRect(tx + 12, ty + 6, 3, 18);
+          }
+          if (r > 0.84) {
+            g.fillStyle = '#e879f9';
+            g.fillRect(tx + 14, ty + 14, 5, 5);
+            g.fillStyle = '#fae8ff';
+            g.fillRect(tx + 15, ty + 15, 2, 2);
+          } else if (r < 0.1) {
+            g.fillStyle = '#2dd4bf';
+            g.fillRect(tx + 8, ty + 20, 4, 4);
+          }
+        } else if (style === 'lava') {
+          // Cracked obsidian basalt with glowing magma seams
+          g.fillStyle = theme.floorCrack;
+          g.fillRect(tx, ty, TILE, 2);
+          g.fillRect(tx, ty, 2, TILE);
+          if (r > 0.8) {
+            g.fillStyle = '#ea580c';
+            g.fillRect(tx + 6, ty + 14, 16, 3);
+            g.fillRect(tx + 12, ty + 10, 3, 12);
+            g.fillStyle = '#fde047';
+            g.fillRect(tx + 12, ty + 14, 4, 2);
+          } else if (r < 0.22) {
+            g.fillStyle = theme.mossColor;
+            g.fillRect(tx + 8, ty + 8, 8, 6);
+          }
+        } else if (style === 'sky') {
+          // Gilded astral marble slabs & star inlays
+          g.fillStyle = 'rgba(253, 230, 138, 0.12)';
+          g.fillRect(tx, ty, TILE, 2);
+          g.fillRect(tx, ty, 2, TILE);
+          if (checker && r > 0.72) {
+            g.fillStyle = '#fde68a';
+            g.fillRect(tx + 14, ty + 14, 4, 4);
+            g.fillStyle = 'rgba(165, 243, 252, 0.35)';
+            g.fillRect(tx + 10, ty + 15, 12, 2);
+            g.fillRect(tx + 15, ty + 10, 2, 12);
+          } else if (r < 0.18) {
+            g.fillStyle = 'rgba(255, 255, 255, 0.08)';
+            g.fillRect(tx + 4, ty + 4, TILE - 8, 4);
+          }
+        } else {
+          // Classic Citadel stone
+          g.fillStyle = theme.floorCrack;
+          g.fillRect(tx, ty, TILE, 2);
+          g.fillRect(tx, ty, 2, TILE);
+          g.fillStyle = 'rgba(255,255,255,0.035)';
+          g.fillRect(tx + 2, ty + 2, TILE - 4, 2);
+          if (r > 0.78) {
+            g.fillStyle = theme.mossColor;
+            g.fillRect(tx + 4, ty + 4, 8, 4);
+            g.fillRect(tx + 6, ty + 8, 4, 3);
+          } else if (r > 0.62) {
+            g.fillStyle = theme.floorCrack;
+            g.fillRect(tx + 12, ty + 10, 8, 2);
+            g.fillRect(tx + 16, ty + 12, 2, 6);
+          } else if (r < 0.08) {
+            g.fillStyle = 'rgba(255,255,255,0.05)';
+            g.fillRect(tx + 8, ty + 18, 6, 4);
+          }
         }
       }
     }
 
-    // Distinct architectural floor inlay per map layout
+    // Distinct architectural floor inlay & biome basins per map layout
     const cx = ARENA_W / 2;
     const cy = ARENA_H / 2 + 24;
-    g.strokeStyle = 'rgba(255,255,255,0.075)';
+    const basinColor = theme.waterOrHazardColor ?? '#0284c7';
+    g.strokeStyle = theme.realm === 2 ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.075)';
     g.lineWidth = 4;
+
     if (this.mapLayout === 'crossroads') {
       g.strokeRect(cx - 210, cy - 26, 420, 52);
       g.strokeRect(cx - 26, cy - 190, 52, 380);
@@ -3682,6 +4508,115 @@ export class GameEngine {
     } else if (this.mapLayout === 'gauntlet') {
       g.strokeRect(cx - 330, cy - 160, 660, 320);
       g.strokeRect(cx - 120, cy - 80, 240, 160);
+    } else if (this.mapLayout === 'oasis_isle') {
+      // Corner oasis / magma basins framing a raised central sanctum
+      const pools: Array<[number, number]> = [
+        [WALL_PAD + 44, WALL_PAD + 56],
+        [ARENA_W - WALL_PAD - 196, WALL_PAD + 56],
+        [WALL_PAD + 44, ARENA_H - WALL_PAD - 148],
+        [ARENA_W - WALL_PAD - 196, ARENA_H - WALL_PAD - 148],
+      ];
+      for (const [px, py] of pools) {
+        g.fillStyle = theme.wallTop;
+        g.fillRect(px - 6, py - 6, 164, 104);
+        g.fillStyle = basinColor;
+        g.globalAlpha = 0.62;
+        g.fillRect(px, py, 152, 92);
+        g.fillStyle = 'rgba(255,255,255,0.22)';
+        g.fillRect(px + 12, py + 14, 48, 6);
+        g.fillRect(px + 86, py + 58, 36, 5);
+        g.globalAlpha = 1;
+        g.strokeStyle = theme.wallTrim;
+        g.lineWidth = 3;
+        g.strokeRect(px - 2, py - 2, 156, 96);
+      }
+      // Central island dais
+      g.strokeStyle = theme.accent;
+      g.globalAlpha = 0.45;
+      g.beginPath();
+      g.arc(cx, cy, 152, 0, Math.PI * 2);
+      g.stroke();
+      g.beginPath();
+      g.arc(cx, cy, 96, 0, Math.PI * 2);
+      g.stroke();
+      g.globalAlpha = 1;
+    } else if (this.mapLayout === 'hex_sanctum') {
+      // Hexagonal monolith ring with 6 radial ley-lines
+      g.strokeStyle = theme.accent;
+      g.globalAlpha = 0.34;
+      g.lineWidth = 5;
+      g.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 - Math.PI / 6;
+        const hx = cx + Math.cos(a) * 235;
+        const hy = cy + Math.sin(a) * 185;
+        if (i === 0) g.moveTo(hx, hy);
+        else g.lineTo(hx, hy);
+      }
+      g.closePath();
+      g.stroke();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 - Math.PI / 6;
+        g.beginPath();
+        g.moveTo(cx + Math.cos(a) * 58, cy + Math.sin(a) * 48);
+        g.lineTo(cx + Math.cos(a) * 235, cy + Math.sin(a) * 185);
+        g.stroke();
+      }
+      g.fillStyle = basinColor;
+      g.globalAlpha = 0.22;
+      g.beginPath();
+      g.arc(cx, cy, 58, 0, Math.PI * 2);
+      g.fill();
+      g.globalAlpha = 1;
+    } else if (this.mapLayout === 'spiral_bridge') {
+      // Winding tide / chasm border + concentric spiral causeway
+      g.fillStyle = basinColor;
+      g.globalAlpha = 0.42;
+      g.fillRect(WALL_PAD + 14, WALL_PAD + 26, ARENA_W - WALL_PAD * 2 - 28, ARENA_H - WALL_PAD * 2 - 42);
+      g.globalAlpha = 1;
+      g.fillStyle = theme.floorBase;
+      g.fillRect(WALL_PAD + 64, WALL_PAD + 74, ARENA_W - WALL_PAD * 2 - 128, ARENA_H - WALL_PAD * 2 - 140);
+      // Four wide wooden/stone bridge causeways across the moat
+      g.fillStyle = theme.wallFace;
+      g.fillRect(cx - 48, WALL_PAD + 10, 96, ARENA_H - WALL_PAD * 2 - 20);
+      g.fillRect(WALL_PAD + 10, cy - 44, ARENA_W - WALL_PAD * 2 - 20, 88);
+      g.fillStyle = theme.floorAlt;
+      g.fillRect(WALL_PAD + 76, WALL_PAD + 84, ARENA_W - WALL_PAD * 2 - 152, ARENA_H - WALL_PAD * 2 - 160);
+      g.strokeStyle = theme.wallTrim;
+      g.lineWidth = 4;
+      g.strokeRect(WALL_PAD + 64, WALL_PAD + 74, ARENA_W - WALL_PAD * 2 - 128, ARENA_H - WALL_PAD * 2 - 140);
+      g.strokeStyle = theme.accent;
+      g.globalAlpha = 0.42;
+      g.beginPath();
+      g.arc(cx, cy, 118, 0, Math.PI * 2);
+      g.stroke();
+      g.globalAlpha = 1;
+    } else if (this.mapLayout === 'twin_bridges') {
+      // Central abyss/tide channel spanned by 3 grand bridges
+      g.fillStyle = basinColor;
+      g.globalAlpha = 0.48;
+      g.fillRect(cx - 56, WALL_PAD + 8, 112, ARENA_H - WALL_PAD * 2 - 16);
+      g.globalAlpha = 1;
+      g.strokeStyle = theme.wallTrim;
+      g.lineWidth = 4;
+      g.strokeRect(cx - 56, WALL_PAD + 8, 112, ARENA_H - WALL_PAD * 2 - 16);
+      // 3 wide cross-bridges
+      const bridgeYs = [WALL_PAD + 115, cy, ARENA_H - WALL_PAD - 125];
+      for (const by of bridgeYs) {
+        g.fillStyle = theme.wallFace;
+        g.fillRect(cx - 72, by - 36, 144, 72);
+        g.fillStyle = theme.floorAlt;
+        g.fillRect(cx - 66, by - 30, 132, 60);
+        g.fillStyle = theme.wallTrim;
+        g.fillRect(cx - 72, by - 36, 144, 6);
+        g.fillRect(cx - 72, by + 30, 144, 6);
+      }
+      // Flanking lane lines
+      g.strokeStyle = theme.accent;
+      g.globalAlpha = 0.25;
+      g.strokeRect(cx - 320, WALL_PAD + 56, 200, ARENA_H - WALL_PAD * 2 - 112);
+      g.strokeRect(cx + 120, WALL_PAD + 56, 200, ARENA_H - WALL_PAD * 2 - 112);
+      g.globalAlpha = 1;
     } else {
       g.beginPath();
       g.arc(cx, cy, 124, 0, Math.PI * 2);
@@ -3691,16 +4626,28 @@ export class GameEngine {
       g.stroke();
     }
 
+    // Perimeter walls — distinct trim silhouettes for Realm II biomes
     g.fillStyle = theme.wallFace;
     g.fillRect(WALL_PAD - 14, WALL_PAD - 26, ARENA_W - (WALL_PAD - 14) * 2, 34);
     g.fillStyle = theme.wallTrim;
     g.fillRect(WALL_PAD - 14, WALL_PAD - 26, ARENA_W - (WALL_PAD - 14) * 2, 6);
-    g.fillStyle = theme.wallTrim;
-    for (let wx = WALL_PAD; wx < ARENA_W - WALL_PAD; wx += 48) {
-      g.fillRect(wx, WALL_PAD - 18, 36, 18);
-      g.fillStyle = theme.wallTop;
-      g.fillRect(wx + 36, WALL_PAD - 20, 4, 22);
+    if (theme.realm === 2) {
+      for (let wx = WALL_PAD; wx < ARENA_W - WALL_PAD; wx += 40) {
+        g.fillStyle = theme.accent;
+        g.globalAlpha = 0.45;
+        g.fillRect(wx + 6, WALL_PAD - 18, 22, 10);
+        g.globalAlpha = 1;
+        g.fillStyle = theme.wallTrim;
+        g.fillRect(wx, WALL_PAD - 22, 30, 4);
+      }
+    } else {
       g.fillStyle = theme.wallTrim;
+      for (let wx = WALL_PAD; wx < ARENA_W - WALL_PAD; wx += 48) {
+        g.fillRect(wx, WALL_PAD - 18, 36, 18);
+        g.fillStyle = theme.wallTop;
+        g.fillRect(wx + 36, WALL_PAD - 20, 4, 22);
+        g.fillStyle = theme.wallTrim;
+      }
     }
     g.fillStyle = 'rgba(0,0,0,0.34)';
     g.fillRect(WALL_PAD, WALL_PAD + 8, ARENA_W - WALL_PAD * 2, 16);
@@ -3733,14 +4680,32 @@ export class GameEngine {
     ctx.scale(this.cameraZoom, this.cameraZoom);
     ctx.translate(Math.round(-this.cameraX), Math.round(-this.cameraY));
 
-    // 1. Pre-baked cobblestone arena
+    // 1. Pre-baked arena floor & lingering death decals
     if (this.tilePatternCanvas) {
       ctx.drawImage(this.tilePatternCanvas, 0, 0);
     }
+    this.drawFloorDecals(ctx);
 
     // 2. Ascend Stairway Altar at top of courtyard (hidden in 1v1 PvP)
     if (this.mpMode !== 'duel_1v1') {
       this.drawAltar(ctx, theme.accent);
+    } else if (this.timeSeconds >= 90) {
+      // Sudden Death shrinking storm ring
+      const cx = ARENA_W / 2;
+      const cy = ARENA_H / 2 + 20;
+      ctx.save();
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.18)';
+      ctx.beginPath();
+      ctx.rect(0, 0, ARENA_W, ARENA_H);
+      ctx.arc(cx, cy, this.duelRingRadius, 0, Math.PI * 2, true);
+      ctx.fill('evenodd');
+      ctx.strokeStyle = '#fb7185';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, this.duelRingRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // 3. Expanding ring effects & enemy attack telegraphs (ground plane)
@@ -3769,6 +4734,9 @@ export class GameEngine {
     drawList.push({ y: this.player.y, draw: () => this.drawPlayer(ctx) });
     drawList.sort((a, b) => a.y - b.y);
     for (const item of drawList) item.draw();
+
+    // 6b. Enemy tumble/dissolve death animations
+    this.drawEnemyDeathFx(ctx);
 
     // 7. Orbiting Runes visual
     this.drawOrbitRunes(ctx);
@@ -3805,8 +4773,32 @@ export class GameEngine {
       this.drawWaypoints(ctx);
     }
 
-    // Floor climb fade transition
-    if (this.floorFadeAlpha > 0) {
+    // Crimson shock flash vignette during hero collapse
+    if (this.deathFlashAlpha > 0) {
+      ctx.fillStyle = `rgba(190, 18, 60, ${this.deathFlashAlpha * 0.55})`;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
+    }
+
+    // Floor climb vortex / iris fade transition
+    if (this.ascending && this.ascendTimer > 0) {
+      const p = Math.min(1, this.ascendTimer / 0.56);
+      const ax = (this.altarX - this.cameraX) * this.cameraZoom + this.viewW / 2;
+      const ay = (this.altarY - this.cameraY) * this.cameraZoom + this.viewH / 2;
+      const maxR = Math.hypot(this.viewW, this.viewH);
+      const openR = Math.max(0, maxR * (1 - p * p));
+      ctx.save();
+      ctx.fillStyle = `rgba(8, 12, 22, ${0.25 + p * 0.75})`;
+      ctx.beginPath();
+      ctx.rect(0, 0, this.viewW, this.viewH);
+      ctx.arc(ax, ay, openR, 0, Math.PI * 2, true);
+      ctx.fill('evenodd');
+      ctx.strokeStyle = theme.realm === 2 ? '#2dd4bf' : '#fde047';
+      ctx.lineWidth = 6 * (1 - p * 0.4);
+      ctx.beginPath();
+      ctx.arc(ax, ay, openR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    } else if (this.floorFadeAlpha > 0) {
       ctx.fillStyle = `rgba(10, 12, 18, ${this.floorFadeAlpha})`;
       ctx.fillRect(0, 0, this.viewW, this.viewH);
     }
@@ -3815,11 +4807,16 @@ export class GameEngine {
   private drawWaypoints(ctx: CanvasRenderingContext2D) {
     const targets: Array<{ x: number; y: number; color: string; label: string }> = [];
     if (this.altarPhase === 'portal') {
-      targets.push({ x: this.altarX, y: this.altarY, color: '#fde047', label: 'STAIRS' });
+      targets.push({ x: this.altarX, y: this.altarY, color: '#fde047', label: 'GATE' });
     }
-    const boss = this.enemies.find((e) => e.kind === 'warden');
+    const boss = this.enemies.find((e) => e.kind === 'warden' || e.kind === 'dreadlord');
     if (boss) {
-      targets.push({ x: boss.x, y: boss.y, color: '#fb7185', label: 'WARDEN' });
+      targets.push({
+        x: boss.x,
+        y: boss.y,
+        color: boss.kind === 'dreadlord' ? '#2dd4bf' : '#fb7185',
+        label: boss.kind === 'dreadlord' ? 'LEVIATHAN' : 'WARDEN',
+      });
     }
     for (const pr of this.props) {
       if ((pr.kind === 'chest' || pr.kind === 'shrine_frenzy' || pr.kind === 'shrine_magnet' || pr.kind === 'mystery_box') && !pr.opened) {
@@ -3875,83 +4872,211 @@ export class GameEngine {
   private drawAltar(ctx: CanvasRenderingContext2D, accent: string) {
     const ax = this.altarX;
     const ay = this.altarY;
-    const pulse = 0.5 + 0.5 * Math.sin(this.worldTime * 4.5);
+    const theme = getFloorTheme(this.themeFloor);
+    const pulse = 0.5 + 0.5 * Math.sin(this.worldTime * 4.8);
+    const isPortal = this.altarPhase === 'portal';
+    const isBoss = this.altarPhase === 'boss';
+    const rawOpen = isPortal ? (this.portalOpeningTimer < 0 ? 1 : Math.min(1, this.portalOpeningTimer / 1.15)) : 0;
+    // Ease-out-back feeling for heavy stone/iron sliding doors
+    const c1 = 1.45;
+    const c3 = c1 + 1;
+    const openEase = rawOpen <= 0 ? 0 : Math.min(1.06, 1 + c3 * Math.pow(rawOpen - 1, 3) + c1 * Math.pow(rawOpen - 1, 2));
+    const doorOffset = Math.max(0, Math.min(34, openEase * 31));
+    const portalColor = theme.realm === 2 ? '#2dd4bf' : '#fde047';
+    const portalGlow = theme.realm === 2 ? '45, 212, 191' : '253, 224, 71';
 
-    // Stone stairwell base
-    ctx.fillStyle = '#0e1118';
-    ctx.fillRect(ax - 38, ay - 26, 76, 52);
-    ctx.strokeStyle = this.altarPhase === 'portal' ? '#fde047' : this.altarPhase === 'boss' ? '#f43f5e' : accent;
+    // Outer raised archway platform
+    ctx.fillStyle = '#0b0f18';
+    ctx.fillRect(ax - 48, ay - 38, 96, 68);
+    ctx.fillStyle = theme.wallFace;
+    ctx.fillRect(ax - 44, ay - 34, 88, 60);
+    ctx.strokeStyle = isPortal ? portalColor : isBoss ? '#f43f5e' : accent;
     ctx.lineWidth = 3;
-    ctx.strokeRect(ax - 38, ay - 26, 76, 52);
+    ctx.strokeRect(ax - 44, ay - 34, 88, 60);
 
-    // Steps inside stairwell
+    // Interior stairwell & swirling vortex revealed behind sliding gate doors
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ax - 32, ay - 22, 64, 44);
+    ctx.clip();
+
+    ctx.fillStyle = isPortal ? '#0c1624' : '#0b0e16';
+    ctx.fillRect(ax - 32, ay - 22, 64, 44);
     for (let s = 0; s < 4; s++) {
-      ctx.fillStyle = s % 2 === 0 ? '#272f42' : '#1b2130';
-      ctx.fillRect(ax - 30, ay - 20 + s * 10, 60, 8);
+      ctx.fillStyle = isPortal
+        ? s % 2 === 0
+          ? theme.realm === 2 ? '#115e59' : '#78350f'
+          : '#0f172a'
+        : s % 2 === 0 ? '#272f42' : '#1b2130';
+      ctx.fillRect(ax - 30, ay - 18 + s * 10, 60, 8);
     }
 
-    // Active rune ring & ascent beacon when boss is defeated
-    if (this.altarPhase === 'portal') {
-      const grad = ctx.createRadialGradient(ax, ay, 8, ax, ay, 68 + pulse * 16);
-      grad.addColorStop(0, 'rgba(253, 224, 71, 0.65)');
-      grad.addColorStop(0.55, 'rgba(245, 158, 11, 0.22)');
-      grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    if (isPortal) {
+      // Swirling arcane portal rings inside doorway
+      const vGrad = ctx.createRadialGradient(ax, ay, 4, ax, ay, 42);
+      vGrad.addColorStop(0, `rgba(255, 255, 255, ${0.75 * rawOpen})`);
+      vGrad.addColorStop(0.45, `rgba(${portalGlow}, ${0.55 * rawOpen})`);
+      vGrad.addColorStop(1, 'rgba(12, 22, 36, 0)');
+      ctx.fillStyle = vGrad;
+      ctx.fillRect(ax - 32, ay - 22, 64, 44);
+
+      ctx.strokeStyle = `rgba(255,255,255,${0.6 * rawOpen})`;
+      ctx.lineWidth = 2;
+      const rot = this.worldTime * 3.8;
+      for (let k = 0; k < 2; k++) {
+        ctx.beginPath();
+        ctx.arc(ax, ay, 10 + k * 8 + Math.sin(this.worldTime * 6 + k) * 2, rot + k * Math.PI, rot + k * Math.PI + Math.PI * 1.15);
+        ctx.stroke();
+      }
+    }
+
+    // Left & right sliding double-leaf gate doors
+    const drawDoorLeaf = (side: -1 | 1) => {
+      const lx = side < 0 ? ax - 32 - doorOffset : ax + doorOffset;
+      ctx.fillStyle = theme.wallTop;
+      ctx.fillRect(Math.round(lx), ay - 22, 32, 44);
+      ctx.fillStyle = theme.realm === 2 ? '#1e3a4c' : '#2f374a';
+      ctx.fillRect(Math.round(lx + 2), ay - 20, 28, 40);
+      // Rivets & iron crossbar
+      ctx.fillStyle = theme.wallTrim;
+      ctx.fillRect(Math.round(lx + 2), ay - 4, 28, 6);
+      ctx.fillStyle = isBoss ? '#fb7185' : isPortal ? portalColor : accent;
+      ctx.fillRect(Math.round(side < 0 ? lx + 26 : lx + 3), ay - 14, 3, 28);
+    };
+    drawDoorLeaf(-1);
+    drawDoorLeaf(1);
+
+    // Locked rune seal & chains while closed
+    if (!isPortal) {
+      ctx.strokeStyle = isBoss ? 'rgba(244, 63, 94, 0.85)' : 'rgba(148, 163, 184, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ax - 30, ay - 20);
+      ctx.lineTo(ax + 30, ay + 20);
+      ctx.moveTo(ax + 30, ay - 20);
+      ctx.lineTo(ax - 30, ay + 20);
+      ctx.stroke();
+
+      ctx.fillStyle = isBoss ? '#f43f5e' : accent;
+      ctx.fillRect(ax - 6, ay - 6, 12, 12);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(ax - 3, ay - 3, 6, 6);
+    }
+    ctx.restore();
+
+    // Flanking stone pillars & lit gate braziers
+    for (const side of [-1, 1]) {
+      const px = ax + side * 40;
+      ctx.fillStyle = theme.wallTop;
+      ctx.fillRect(px - 7, ay - 38, 14, 66);
+      ctx.fillStyle = theme.wallTrim;
+      ctx.fillRect(px - 6, ay - 36, 12, 6);
+      const fh = isPortal ? 12 + Math.round(Math.sin(this.worldTime * 18 + side) * 3) : 6 + Math.round(Math.sin(this.worldTime * 10 + side) * 2);
+      ctx.fillStyle = isPortal ? portalColor : theme.torchColor;
+      ctx.fillRect(px - 4, ay - 38 - fh, 8, fh);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(px - 2, ay - 36 - Math.max(3, fh - 4), 4, Math.max(3, fh - 4));
+    }
+
+    // Active rune aura, vertical ascent beam & prompt when gate opens
+    if (isPortal) {
+      const grad = ctx.createRadialGradient(ax, ay, 8, ax, ay, 82 + pulse * 18);
+      grad.addColorStop(0, `rgba(${portalGlow}, ${0.58 * rawOpen})`);
+      grad.addColorStop(0.55, `rgba(${portalGlow}, ${0.2 * rawOpen})`);
+      grad.addColorStop(1, `rgba(${portalGlow}, 0)`);
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(ax, ay, 82, 0, Math.PI * 2);
+      ctx.arc(ax, ay, 92, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.font = 'bold 11px "Silkscreen", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#fef08a';
-      ctx.fillText('▲ ASCEND', ax, ay - 36 - pulse * 5);
+      // Vertical skyward light beam
+      ctx.save();
+      ctx.globalAlpha = 0.22 * rawOpen;
+      const beam = ctx.createLinearGradient(ax, ay - 120, ax, ay + 12);
+      beam.addColorStop(0, `rgba(${portalGlow}, 0)`);
+      beam.addColorStop(1, portalColor);
+      ctx.fillStyle = beam;
+      ctx.fillRect(ax - 26, ay - 120, 52, 132);
+      ctx.restore();
+
+      if (rawOpen > 0.35) {
+        ctx.font = 'bold 11px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#090d16';
+        ctx.fillText('▲ ENTER GATE', ax + 1, ay - 46 - pulse * 5);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillText('▲ ENTER GATE', ax, ay - 47 - pulse * 5);
+      }
     } else if (this.altarPhase === 'charging') {
       const ratio = Math.min(1, this.floorKills / Math.max(1, this.floorKillsTarget));
-      ctx.fillStyle = 'rgba(0,0,0,0.65)';
-      ctx.fillRect(ax - 34, ay + 32, 68, 6);
+      ctx.fillStyle = 'rgba(0,0,0,0.72)';
+      ctx.fillRect(ax - 36, ay + 34, 72, 7);
       ctx.fillStyle = accent;
-      ctx.fillRect(ax - 34, ay + 32, 68 * ratio, 6);
+      ctx.fillRect(ax - 35, ay + 35, 70 * ratio, 5);
+    } else if (isBoss) {
+      ctx.font = 'bold 9px "Silkscreen", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fb7185';
+      ctx.fillText('SEALED', ax, ay + 42);
     }
   }
 
   private drawTelegraphs(ctx: CanvasRenderingContext2D) {
     for (const e of this.enemies) {
       if (e.telegraphTimer <= 0) continue;
-      if (e.kind === 'warden' && e.telegraphType === 'slam') {
-        const progress = 1 - e.telegraphTimer / 0.72;
+      if ((e.kind === 'warden' || e.kind === 'dreadlord') && e.telegraphType === 'slam') {
+        const isLev = e.kind === 'dreadlord';
+        const progress = Math.max(0, Math.min(1, 1 - e.telegraphTimer / 0.7));
         ctx.save();
-        ctx.fillStyle = `rgba(244, 63, 94, ${0.14 + progress * 0.2})`;
+        ctx.fillStyle = isLev
+          ? `rgba(45, 212, 191, ${0.14 + progress * 0.2})`
+          : `rgba(244, 63, 94, ${0.14 + progress * 0.2})`;
         ctx.beginPath();
-        ctx.arc(e.x, e.y, 128, 0, Math.PI * 2);
+        ctx.arc(e.x, e.y, 134, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
+        ctx.strokeStyle = isLev ? 'rgba(94, 234, 212, 0.9)' : 'rgba(251, 113, 133, 0.85)';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(e.x, e.y, 128 * progress, 0, Math.PI * 2);
+        ctx.arc(e.x, e.y, 134 * progress, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
-      } else if (e.kind === 'warden' && e.telegraphType === 'charge') {
+      } else if ((e.kind === 'warden' || e.kind === 'dreadlord') && e.telegraphType === 'charge') {
+        const isLev = e.kind === 'dreadlord';
         const ang = Math.atan2(this.player.y - e.y, this.player.x - e.x);
         ctx.save();
-        ctx.strokeStyle = 'rgba(251, 113, 133, 0.72)';
+        ctx.strokeStyle = isLev ? 'rgba(45, 212, 191, 0.78)' : 'rgba(251, 113, 133, 0.72)';
         ctx.lineWidth = 14;
         ctx.setLineDash([12, 10]);
         ctx.beginPath();
         ctx.moveTo(e.x, e.y);
-        ctx.lineTo(e.x + Math.cos(ang) * 165, e.y + Math.sin(ang) * 165);
+        ctx.lineTo(e.x + Math.cos(ang) * 170, e.y + Math.sin(ang) * 170);
         ctx.stroke();
         ctx.restore();
-      } else if (e.kind === 'golem' && e.telegraphType === 'slam') {
-        const progress = 1 - e.telegraphTimer / 0.65;
+      } else if ((e.kind === 'golem' || e.kind === 'treant') && e.telegraphType === 'slam') {
+        const isTreant = e.kind === 'treant';
+        const progress = Math.max(0, Math.min(1, 1 - e.telegraphTimer / 0.65));
         ctx.save();
-        ctx.fillStyle = `rgba(249, 115, 22, ${0.14 + progress * 0.22})`;
+        ctx.fillStyle = isTreant
+          ? `rgba(74, 222, 128, ${0.14 + progress * 0.22})`
+          : `rgba(249, 115, 22, ${0.14 + progress * 0.22})`;
         ctx.beginPath();
-        ctx.arc(e.x, e.y, 92, 0, Math.PI * 2);
+        ctx.arc(e.x, e.y, 96, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = 'rgba(251, 146, 60, 0.9)';
+        ctx.strokeStyle = isTreant ? 'rgba(134, 239, 172, 0.9)' : 'rgba(251, 146, 60, 0.9)';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(e.x, e.y, 92 * progress, 0, Math.PI * 2);
+        ctx.arc(e.x, e.y, 96 * progress, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (e.kind === 'beetle_tank' && e.telegraphType === 'charge') {
+        const ang = Math.atan2(this.player.y - e.y, this.player.x - e.x);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(45, 212, 191, 0.78)';
+        ctx.lineWidth = 12;
+        ctx.setLineDash([10, 8]);
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y);
+        ctx.lineTo(e.x + Math.cos(ang) * 135, e.y + Math.sin(ang) * 135);
         ctx.stroke();
         ctx.restore();
       } else if (e.kind === 'bomber' && e.telegraphType === 'detonate') {
@@ -3967,17 +5092,36 @@ export class GameEngine {
         ctx.arc(e.x, e.y, 86 * progress, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
-      } else if (e.kind === 'wraith' && e.telegraphType === 'blink') {
+      } else if (e.telegraphType === 'blink') {
+        const blinkColor =
+          e.kind === 'magma_hound'
+            ? 'rgba(249, 115, 22, 0.85)'
+            : e.kind === 'scorpion'
+            ? 'rgba(251, 191, 36, 0.85)'
+            : 'rgba(56, 189, 248, 0.78)';
         ctx.save();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = blinkColor;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(e.x, e.y, 20, 0, Math.PI * 2);
+        ctx.arc(e.x, e.y, 21, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
-      } else if (e.kind === 'imp' || e.kind === 'necro') {
+      } else if (
+        e.kind === 'imp' ||
+        e.kind === 'necro' ||
+        e.kind === 'jelly' ||
+        e.kind === 'sporemage' ||
+        e.kind === 'frost_wisp' ||
+        e.kind === 'seraph'
+      ) {
+        const orbColor =
+          e.kind === 'necro' || e.kind === 'sporemage'
+            ? 'rgba(232, 121, 249, 0.82)'
+            : e.kind === 'jelly' || e.kind === 'frost_wisp'
+            ? 'rgba(103, 232, 249, 0.82)'
+            : 'rgba(253, 224, 71, 0.78)';
         ctx.save();
-        ctx.strokeStyle = e.kind === 'necro' ? 'rgba(192, 132, 252, 0.8)' : 'rgba(253, 224, 71, 0.7)';
+        ctx.strokeStyle = orbColor;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(e.x, e.y, 18 + Math.sin(this.worldTime * 30) * 3, 0, Math.PI * 2);
@@ -4104,11 +5248,69 @@ export class GameEngine {
     }
   }
 
+  private drawFloorDecals(ctx: CanvasRenderingContext2D) {
+    for (const d of this.floorDecals) {
+      const alpha = Math.max(0, Math.min(1, d.life / Math.min(2.2, d.maxLife)));
+      ctx.save();
+      ctx.globalAlpha = alpha * (d.kind === 'scorch' ? 0.52 : d.kind === 'soul' ? 0.42 : 0.36);
+      if (d.kind === 'scorch') {
+        ctx.fillStyle = '#09090b';
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y, d.radius * 1.15, d.radius * 0.72, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = d.color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else if (d.kind === 'splat') {
+        ctx.fillStyle = d.color;
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y, d.radius * 0.9, d.radius * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(Math.round(d.x + d.radius * 0.6), Math.round(d.y - 2), 5, 4);
+        ctx.fillRect(Math.round(d.x - d.radius * 0.7), Math.round(d.y + 3), 4, 3);
+      } else if (d.kind === 'soul') {
+        const g = ctx.createRadialGradient(d.x, d.y, 4, d.x, d.y, d.radius * 1.3);
+        g.addColorStop(0, d.color);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.radius * 1.3, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(Math.round(d.x - 6), Math.round(d.y - 2), 12, 3);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(Math.round(d.x - 3), Math.round(d.y + 2), 8, 2);
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawEnemyDeathFx(ctx: CanvasRenderingContext2D) {
+    for (const fx of this.enemyDeathFx) {
+      const t = Math.max(0, fx.life / Math.max(0.01, fx.maxLife));
+      const pack = sprites.getEnemy(fx.kind, 0);
+      const flashOn = fx.isBoss && Math.floor(fx.life * 16) % 2 === 0;
+      const img = flashOn || t > 0.72 ? pack.flash : pack.normal;
+      const curScale = fx.scale * (fx.isBoss ? 0.7 + t * 0.45 : 0.45 + t * 0.65);
+      const w = Math.round(img.width * curScale);
+      const h = Math.round(img.height * curScale);
+
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, t * 1.35);
+      ctx.translate(Math.round(fx.x), Math.round(fx.y - 6));
+      ctx.rotate(fx.rot);
+      ctx.scale(fx.facing, 1);
+      ctx.drawImage(img, Math.round(-w / 2), Math.round(-h / 2), w, h);
+      ctx.restore();
+    }
+  }
+
   private drawPlayer(ctx: CanvasRenderingContext2D) {
     const p = this.player;
-    ctx.fillStyle = 'rgba(0,0,0,0.48)';
+    ctx.fillStyle = p.animState === 'death' ? 'rgba(0,0,0,0.62)' : 'rgba(0,0,0,0.48)';
     ctx.beginPath();
-    ctx.ellipse(p.x, p.y + 14, 15, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(p.x, p.y + 14, p.animState === 'death' ? 22 : 15, p.animState === 'death' ? 8 : 6, 0, 0, Math.PI * 2);
     ctx.fill();
 
     let frame = 0;
@@ -4116,7 +5318,7 @@ export class GameEngine {
     else if (p.animState === 'run') frame = Math.floor(p.animTime * 11);
     else if (p.animState === 'attack') frame = Math.min(3, Math.floor((1 - p.attackAnimTimer / 0.24) * 4));
     else if (p.animState === 'dash') frame = Math.floor(p.animTime * 16);
-    else if (p.animState === 'death') frame = Math.min(2, Math.floor(p.deathTimer * 3.8));
+    else if (p.animState === 'death') frame = Math.min(3, Math.floor(p.deathTimer * 3.8));
 
     const pack = sprites.getHero(this.meta.selectedClass, this.meta.selectedSkin, p.animState, frame);
     const sprite = p.hurtTimer > 0.14 ? pack.flash : pack.normal;
@@ -4131,6 +5333,21 @@ export class GameEngine {
     ctx.scale(p.facing, 1);
     ctx.drawImage(sprite, Math.round(-w / 2), Math.round(-h / 2), w, h);
     ctx.restore();
+
+    // Translucent rising spirit silhouette during hero collapse / defeat
+    if (p.animState === 'death' && p.deathTimer > 0.18) {
+      const spiritT = Math.min(1, (p.deathTimer - 0.18) / 1.15);
+      const ghostPack = sprites.getHero(this.meta.selectedClass, this.meta.selectedSkin, 'idle', 0);
+      const gw = Math.round(ghostPack.flash.width * PIXEL_SCALE * (0.95 + spiritT * 0.18));
+      const gh = Math.round(ghostPack.flash.height * PIXEL_SCALE * (0.95 + spiritT * 0.18));
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, (1 - spiritT) * 0.58);
+      const driftX = Math.sin(this.worldTime * 5) * 6;
+      ctx.translate(Math.round(p.x + driftX), Math.round(p.y - 18 - spiritT * 48));
+      ctx.scale(p.facing, 1);
+      ctx.drawImage(ghostPack.flash, Math.round(-gw / 2), Math.round(-gh / 2), gw, gh);
+      ctx.restore();
+    }
   }
 
   private drawRemotePlayer(ctx: CanvasRenderingContext2D, rp: RemotePlayerSync) {
@@ -4177,8 +5394,24 @@ export class GameEngine {
   }
 
   private drawEnemy(ctx: CanvasRenderingContext2D, e: EnemyEntity) {
-    const scale = e.kind === 'warden' ? 2.55 : e.kind === 'golem' ? 2.3 : e.kind === 'knight' ? 2.15 : 2.05;
-    const frame = Math.floor(e.animTime * (e.kind === 'bat' ? 12 : 7.2));
+    const isBoss = e.kind === 'warden' || e.kind === 'dreadlord';
+    const scale =
+      e.kind === 'dreadlord'
+        ? 2.65
+        : e.kind === 'warden'
+        ? 2.55
+        : e.kind === 'golem' || e.kind === 'beetle_tank'
+        ? 2.3
+        : e.kind === 'knight' || e.kind === 'treant'
+        ? 2.15
+        : 2.05;
+    const animFps =
+      e.kind === 'bat' || e.kind === 'frost_wisp' || e.kind === 'seraph'
+        ? 12
+        : e.kind === 'jelly'
+        ? 6
+        : 7.2;
+    const frame = Math.floor(e.animTime * animFps);
     const pack = sprites.getEnemy(e.kind, frame);
     const img = e.hurtTimer > 0 ? pack.flash : pack.normal;
     const w = Math.round(img.width * scale);
@@ -4189,16 +5422,16 @@ export class GameEngine {
     // Contact shadow
     ctx.fillStyle = 'rgba(0,0,0,0.42)';
     ctx.beginPath();
-    ctx.ellipse(e.x, e.y + (e.kind === 'warden' ? 24 : 11), e.radius, e.radius * 0.44, 0, 0, Math.PI * 2);
+    ctx.ellipse(e.x, e.y + (isBoss ? 24 : 11), e.radius, e.radius * 0.44, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.translate(Math.round(e.x), Math.round(e.y - (e.kind === 'warden' ? 14 : 6)));
+    ctx.translate(Math.round(e.x), Math.round(e.y - (isBoss ? 14 : 6)));
     ctx.scale(e.facing, 1);
     ctx.drawImage(img, Math.round(-w / 2), Math.round(-h / 2), w, h);
     ctx.restore();
 
     // Small enemy HP bar only when damaged (keeps arena super clean)
-    if (e.kind !== 'warden' && e.hp < e.maxHp) {
+    if (!isBoss && e.hp < e.maxHp) {
       const bw = 26;
       const bx = Math.round(e.x - bw / 2);
       const by = Math.round(e.y - h * 0.5 - 12);
@@ -4344,7 +5577,7 @@ export class GameEngine {
   }
 
   private drawParticles(ctx: CanvasRenderingContext2D) {
-    const theme = getFloorTheme(this.floor);
+    const theme = getFloorTheme(this.themeFloor);
     // Floating ambient embers
     for (const em of this.ambientEmbers) {
       ctx.fillStyle = theme.torchColor;
@@ -4379,7 +5612,7 @@ export class GameEngine {
   }
 
   private pushHud() {
-    const boss = this.enemies.find((e) => e.kind === 'warden');
+    const boss = this.enemies.find((e) => e.kind === 'warden' || e.kind === 'dreadlord');
     const theme = getFloorTheme(this.themeFloor);
     const activeUpgrades = [
       ...(this.skillRanks.dash > 1
@@ -4422,16 +5655,21 @@ export class GameEngine {
     }
 
     const stage = getStageDef(this.meta.selectedStage);
+    const activeDiff = this.getActiveDifficulty();
+    const bossLabel = boss?.kind === 'dreadlord' ? 'Primal Leviathan' : 'Citadel Warden';
+    const stageShort = stage.realm === 2 ? `Wilds ${stage.realmStageIndex}` : `Stage ${stage.id}`;
     const displayFloorLabel =
       this.meta.selectedMode === 'campaign'
-        ? `Stage ${stage.id}: ${stage.name}`
+        ? `${stageShort}: ${stage.name}`
+        : this.meta.selectedMode === 'daily'
+        ? `Daily: ${getDailyChallengeDef().title}`
         : theme.floorName;
 
     this.onHudUpdate({
       state: this.state,
       heroClass: this.meta.selectedClass,
       heroSkin: this.meta.selectedSkin,
-      difficulty: this.meta.difficulty,
+      difficulty: activeDiff,
       gameMode: this.meta.selectedMode,
       stageNumber: stage.id,
       stageName: stage.name,
@@ -4452,8 +5690,8 @@ export class GameEngine {
       altarPhase: this.altarPhase,
       bossName: boss
         ? this.meta.selectedMode === 'campaign'
-          ? `Stage ${stage.id} Warden`
-          : `Citadel Warden · Floor ${this.floor}`
+          ? `${stageShort} ${bossLabel}`
+          : `${bossLabel} · Floor ${this.floor}`
         : null,
       bossHp: boss ? Math.max(0, Math.ceil(boss.hp)) : 0,
       bossMaxHp: boss ? boss.maxHp : 0,
@@ -4500,7 +5738,12 @@ export class GameEngine {
         this.floorBannerTimer > 0
           ? {
               floor: this.meta.selectedMode === 'campaign' ? stage.id : this.floor,
-              name: this.meta.selectedMode === 'campaign' ? stage.name : theme.floorName,
+              name:
+                this.meta.selectedMode === 'campaign'
+                  ? stage.name
+                  : this.meta.selectedMode === 'daily'
+                  ? getDailyChallengeDef().title
+                  : theme.floorName,
               alpha: Math.min(1, this.floorBannerTimer * 0.9),
             }
           : null,
@@ -4509,11 +5752,14 @@ export class GameEngine {
       muted: this.meta.muted,
       showMinimap: this.meta.showMinimap,
       lastRunCause: this.lastRunCause,
+      lastDropRelic: this.lastDropRelic,
       mpMatchResult: this.mpMatchResult,
       oppName: this.remotePlayer?.name ?? null,
       oppHp: this.remotePlayer ? Math.max(0, Math.ceil(this.remotePlayer.hp)) : 0,
       oppMaxHp: this.remotePlayer ? this.remotePlayer.maxHp : 0,
       mpCountdown: this.mpCountdown,
+      duelRingRadius: this.duelRingRadius,
+      duelSuddenDeath: this.mpMode === 'duel_1v1' && this.timeSeconds >= 90,
     });
   }
 }

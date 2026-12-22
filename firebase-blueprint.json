@@ -49,7 +49,7 @@
         },
         "heroSkin": {
           "type": "string",
-          "enum": ["classic", "ember", "frost", "royal"]
+          "enum": ["classic", "ember", "frost", "royal", "abyssal", "champion"]
         },
         "difficulty": {
           "type": "string",
@@ -82,6 +82,68 @@
         "score",
         "kills",
         "timeSeconds",
+        "updatedAt"
+      ]
+    },
+    "DailyEntry": {
+      "title": "DailyEntry",
+      "description": "Public seeded Daily Challenge leaderboard entry per day and player.",
+      "type": "object",
+      "properties": {
+        "entryId": { "type": "string", "minLength": 12, "maxLength": 140 },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "heroClass": { "type": "string", "enum": ["vanguard", "arcanist", "ranger", "shadowblade", "paladin", "pyromancer"] },
+        "heroSkin": { "type": "string", "enum": ["classic", "ember", "frost", "royal", "abyssal", "champion"] },
+        "floor": { "type": "integer" },
+        "score": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "timeSeconds": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "entryId",
+        "dateKey",
+        "userId",
+        "displayName",
+        "heroClass",
+        "heroSkin",
+        "floor",
+        "score",
+        "kills",
+        "timeSeconds",
+        "updatedAt"
+      ]
+    },
+    "DuelEntry": {
+      "title": "DuelEntry",
+      "description": "Public competitive 1v1 ranked ladder record per player.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "elo": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "losses": { "type": "integer" },
+        "streak": { "type": "integer" },
+        "bestStreak": { "type": "integer" },
+        "heroClass": { "type": "string", "enum": ["vanguard", "arcanist", "ranger", "shadowblade", "paladin", "pyromancer"] },
+        "heroSkin": { "type": "string", "enum": ["classic", "ember", "frost", "royal", "abyssal", "champion"] },
+        "masteryLevel": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "elo",
+        "wins",
+        "losses",
+        "streak",
+        "bestStreak",
+        "heroClass",
+        "heroSkin",
+        "masteryLevel",
         "updatedAt"
       ]
     },
@@ -141,6 +203,14 @@
     "/leaderboard_endless/{userId}": {
       "schema": { "$ref": "#/entities/EndlessEntry" },
       "description": "Public Endless Tower leaderboard personal best per player."
+    },
+    "/leaderboard_daily/{entryId}": {
+      "schema": { "$ref": "#/entities/DailyEntry" },
+      "description": "Public Daily Challenge seeded leaderboard."
+    },
+    "/leaderboard_duel/{userId}": {
+      "schema": { "$ref": "#/entities/DuelEntry" },
+      "description": "Public 1v1 ranked ladder leaderboard."
     },
     "/mp_rooms/{roomCode}": {
       "schema": { "$ref": "#/entities/MpRoom" },
