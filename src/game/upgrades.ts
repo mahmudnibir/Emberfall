@@ -996,6 +996,8 @@ export function defaultMeta(): MetaProgression {
     duelLosses: 0,
     duelStreak: 0,
     bestDuelStreak: 0,
+    codexKills: {},
+    codexClaimed: [],
   };
 }
 
@@ -1058,6 +1060,8 @@ export function loadMeta(): MetaProgression {
       classMasteryXp: { ...base.classMasteryXp, ...(parsed.classMasteryXp ?? {}) },
       realm2UnlockedStage: Math.max(19, Math.min(36, Math.floor(Number(parsed.realm2UnlockedStage) || 19))),
       duelElo: Math.max(800, Number(parsed.duelElo) || 1000),
+      codexKills: parsed.codexKills && typeof parsed.codexKills === 'object' ? { ...parsed.codexKills } : {},
+      codexClaimed: Array.isArray(parsed.codexClaimed) ? parsed.codexClaimed : [],
     };
     return normalizeBountyRollovers(loaded);
   } catch {
@@ -1379,4 +1383,45 @@ export function checkMilestoneSkinUnlocks(meta: MetaProgression): HeroSkinId[] {
   }
   return newlyUnlocked;
 }
+
+// ---------- Bestiary / Enemy Codex (#6) ----------
+
+export const CODEX_ENTRIES: import('./types').CodexEntryDef[] = [
+  // Set I: Ember Citadel (10)
+  { kind: 'slime', name: 'Cinder Slime', realm: 1, role: 'Swarm', biome: 'Outer Courtyard', accent: '#34d399', weakness: 'Burn / Wide Cleave', lore: 'Gelatinous scavenger oozing from damp courtyard drains.', goal1: 15, reward1: 40, goal2: 60, reward2: 110 },
+  { kind: 'skeleton', name: 'Crypt Soldier', realm: 1, role: 'Swarm', biome: 'Outer Courtyard', accent: '#cbd5e1', weakness: 'Knockback / Frost', lore: 'Reanimated watchman marching tirelessly along the stone walls.', goal1: 15, reward1: 45, goal2: 60, reward2: 120 },
+  { kind: 'bat', name: 'Belfry Bat', realm: 1, role: 'Swarm', biome: 'Storm Belfry', accent: '#a78bfa', weakness: 'Lightning / Bow', lore: 'Swift shriekers that swoop in packs from shadowed rafters.', goal1: 15, reward1: 45, goal2: 60, reward2: 120 },
+  { kind: 'imp', name: 'Ash Imp', realm: 1, role: 'Ranged', biome: 'Ashen Catacombs', accent: '#fb7185', weakness: 'Dash Close / Crit', lore: 'Cackling fire-slinger hurling glowing cinder orbs from afar.', goal1: 10, reward1: 55, goal2: 40, reward2: 140 },
+  { kind: 'knight', name: 'Iron Vanguard', realm: 1, role: 'Bruiser', biome: 'Gilded Sanctum', accent: '#94a3b8', weakness: 'Magic / Shatter', lore: 'Armored sentinel built to absorb heavy frontal strikes.', goal1: 10, reward1: 60, goal2: 40, reward2: 155 },
+  { kind: 'wraith', name: 'Frost Wraith', realm: 1, role: 'Assassin', biome: 'Frostbound Vault', accent: '#38bdf8', weakness: 'Burn / High DPS', lore: 'Lunging phantom that freezes the air before blinking forward.', goal1: 8, reward1: 65, goal2: 30, reward2: 165 },
+  { kind: 'golem', name: 'Obsidian Golem', realm: 1, role: 'Bruiser', biome: 'Crimson Foundry', accent: '#fb923c', weakness: 'Kite & Frost', lore: 'Molten stone colossus whose ground slam rattles the floor.', goal1: 6, reward1: 75, goal2: 24, reward2: 185 },
+  { kind: 'necro', name: 'Void Cultist', realm: 1, role: 'Ranged', biome: 'Void Citadel', accent: '#c084fc', weakness: 'Focus Fire / Dash', lore: 'Chants forbidden runes to fire triple-spread void bolts.', goal1: 8, reward1: 70, goal2: 30, reward2: 175 },
+  { kind: 'bomber', name: 'Blight Scarab', realm: 1, role: 'Assassin', biome: 'Ashen Catacombs', accent: '#f97316', weakness: 'Ranged Pop', lore: 'Scurries recklessly before detonating in a scorching blast.', goal1: 8, reward1: 65, goal2: 30, reward2: 165 },
+  { kind: 'warden', name: 'Citadel Warden', realm: 1, role: 'Boss', biome: 'Ember Citadel', accent: '#f43f5e', weakness: 'Phase 2 Dodge Rings', lore: 'Crowned tyrant of Set I. Enrages at half HP with radial volleys.', goal1: 1, reward1: 120, goal2: 5, reward2: 320 },
+
+  // Set II: Shattered Wilds (9)
+  { kind: 'scorpion', name: 'Dune Scorpion', realm: 2, role: 'Assassin', biome: 'Sunscorched Dunes', accent: '#fbbf24', weakness: 'Frost / Knockback', lore: 'Coils beneath desert sand before striking with venom.', goal1: 12, reward1: 55, goal2: 45, reward2: 145 },
+  { kind: 'jelly', name: 'Tide Jelly', realm: 2, role: 'Ranged', biome: 'Sunken Coral Reef', accent: '#22d3ee', weakness: 'Lightning Conduct', lore: 'Bioluminescent drifter pulsing electric seafoam bolts.', goal1: 10, reward1: 60, goal2: 40, reward2: 155 },
+  { kind: 'treant', name: 'Thorn Treant', realm: 2, role: 'Bruiser', biome: 'Verdant Canopy', accent: '#4ade80', weakness: 'Burn / Toxic Flare', lore: 'Ancient guardian smashing roots across the forest floor.', goal1: 6, reward1: 80, goal2: 24, reward2: 190 },
+  { kind: 'sporemage', name: 'Spore Mystic', realm: 2, role: 'Ranged', biome: 'Fungal Grotto', accent: '#e879f9', weakness: 'Burn / Dash In', lore: 'Weaves toxic spore orbs that blossom into glowing bursts.', goal1: 8, reward1: 75, goal2: 30, reward2: 180 },
+  { kind: 'magma_hound', name: 'Magma Hound', realm: 2, role: 'Assassin', biome: 'Obsidian Caldera', accent: '#f97316', weakness: 'Thermal Shatter', lore: 'Blazing beast leaving fiery pawprints during high-speed lunges.', goal1: 10, reward1: 70, goal2: 35, reward2: 175 },
+  { kind: 'frost_wisp', name: 'Astral Wisp', realm: 2, role: 'Ranged', biome: 'Astral Skybridge', accent: '#7dd3fc', weakness: 'Thermal Shatter', lore: 'Crystalline lantern spirit firing chilled starlight shards.', goal1: 10, reward1: 65, goal2: 35, reward2: 165 },
+  { kind: 'beetle_tank', name: 'Carapace Titan', realm: 2, role: 'Bruiser', biome: 'Sunscorched Dunes', accent: '#2dd4bf', weakness: 'Side-step Charge', lore: 'Armored scarab hulk that charges down entire corridors.', goal1: 6, reward1: 85, goal2: 24, reward2: 205 },
+  { kind: 'seraph', name: 'Solar Seraph', realm: 2, role: 'Ranged', biome: 'Astral Skybridge', accent: '#fde047', weakness: 'Shock / Burst', lore: 'Radiant winged sentinel raining golden spears from above.', goal1: 8, reward1: 80, goal2: 28, reward2: 195 },
+  { kind: 'dreadlord', name: 'Primal Leviathan', realm: 2, role: 'Boss', biome: 'Shattered Wilds', accent: '#2dd4bf', weakness: 'Phase 2 Sidestep', lore: 'Sovereign apex titan wielding tidal shockwaves and dual tridents.', goal1: 1, reward1: 160, goal2: 5, reward2: 400 },
+
+  // Special Event (1)
+  { kind: 'loot_goblin', name: 'Treasure Goblin', realm: 'event', role: 'Event', biome: 'All Biomes', accent: '#fde047', weakness: 'Slow / Dash Chase', lore: 'Greedy runner dropping gold coins—catch it before it escapes!', goal1: 1, reward1: 100, goal2: 5, reward2: 280 },
+];
+
+export function countClaimableCodexRewards(meta: MetaProgression): number {
+  let count = 0;
+  for (const e of CODEX_ENTRIES) {
+    const kills = meta.codexKills?.[e.kind] ?? 0;
+    if (kills >= e.goal1 && !(meta.codexClaimed ?? []).includes(`${e.kind}_1`)) count++;
+    if (kills >= e.goal2 && !(meta.codexClaimed ?? []).includes(`${e.kind}_2`)) count++;
+  }
+  return count;
+}
+
 

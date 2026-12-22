@@ -16,6 +16,7 @@ import { GameEngine } from './game/engine';
 import {
   CampUpgradeDef,
   DifficultyId,
+  EnemyKind,
   GameMode,
   HeroClassId,
   HeroSkinId,
@@ -135,6 +136,8 @@ function buildMetaSyncSig(m: MetaProgression): string {
     m.duelLosses,
     m.duelStreak,
     m.bestDuelStreak,
+    m.codexKills,
+    m.codexClaimed,
   ]);
 }
 
@@ -246,6 +249,8 @@ export default function App() {
           weeklyBountyProgress: { ...m.weeklyBountyProgress },
           claimedWeeklyBounties: [...m.claimedWeeklyBounties],
           classMasteryXp: { ...m.classMasteryXp },
+          codexKills: { ...(m.codexKills ?? {}) },
+          codexClaimed: [...(m.codexClaimed ?? [])],
         });
       }
     });
@@ -269,6 +274,8 @@ export default function App() {
       weeklyBountyProgress: { ...initialMeta.weeklyBountyProgress },
       claimedWeeklyBounties: [...initialMeta.claimedWeeklyBounties],
       classMasteryXp: { ...initialMeta.classMasteryXp },
+      codexKills: { ...(initialMeta.codexKills ?? {}) },
+      codexClaimed: [...(initialMeta.codexClaimed ?? [])],
     });
     engine.start();
 
@@ -584,6 +591,7 @@ export default function App() {
   const handleClaimDailyStreak = () => engineRef.current?.claimDailyStreak();
   const handleClaimDailyBounty = (id: string) => engineRef.current?.claimDailyBounty(id);
   const handleClaimWeeklyBounty = (id: string) => engineRef.current?.claimWeeklyBounty(id);
+  const handleClaimCodexReward = (kind: EnemyKind, tier: 1 | 2) => engineRef.current?.claimCodexReward(kind, tier);
   const handleAscendCamp = () => engineRef.current?.ascendCamp();
   const handleReturnTitle = () => engineRef.current?.returnToTitle();
   const handleTogglePause = () => engineRef.current?.togglePause();
@@ -969,16 +977,23 @@ export default function App() {
                     : '#94a3b8'
                   : b.kind === 'boss'
                   ? '#f43f5e'
+                  : b.kind === 'goblin'
+                  ? '#fde047'
                   : b.kind === 'mystery'
                   ? '#e879f9'
                   : b.kind === 'chest'
                   ? '#fbbf24'
                   : '#38bdf8';
-              const sz = b.kind === 'boss' ? 7 : b.kind === 'player' || b.kind === 'altar' || b.kind === 'mystery' ? 5 : 4;
+              const sz =
+                b.kind === 'boss' || b.kind === 'goblin'
+                  ? 7
+                  : b.kind === 'player' || b.kind === 'altar' || b.kind === 'mystery'
+                  ? 5
+                  : 4;
               return (
                 <span
                   key={`${b.kind}-${i}`}
-                  className="absolute -translate-x-1/2 -translate-y-1/2"
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 ${b.kind === 'goblin' ? 'animate-pulse rounded-full' : ''}`}
                   style={{
                     left: `${Math.max(5, Math.min(95, b.nx * 100))}%`,
                     top: `${Math.max(6, Math.min(94, b.ny * 100))}%`,
@@ -1209,6 +1224,7 @@ export default function App() {
           onClaimDailyStreak={handleClaimDailyStreak}
           onClaimDailyBounty={handleClaimDailyBounty}
           onClaimWeeklyBounty={handleClaimWeeklyBounty}
+          onClaimCodexReward={handleClaimCodexReward}
           onStart={handleStart}
         />
       )}

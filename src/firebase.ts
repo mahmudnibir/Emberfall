@@ -211,6 +211,15 @@ function sanitizeMetaPayload(meta: MetaProgression): MetaProgression {
     duelLosses: Math.max(0, Math.min(1000000, Math.floor(normalized.duelLosses || 0))),
     duelStreak: Math.max(0, Math.min(100000, Math.floor(normalized.duelStreak || 0))),
     bestDuelStreak: Math.max(0, Math.min(100000, Math.floor(normalized.bestDuelStreak || 0))),
+    codexKills:
+      normalized.codexKills && typeof normalized.codexKills === 'object'
+        ? Object.fromEntries(
+            Object.entries(normalized.codexKills)
+              .slice(0, 32)
+              .map(([k, v]) => [k, Math.max(0, Math.min(1000000, Math.floor(Number(v) || 0)))])
+          )
+        : {},
+    codexClaimed: Array.isArray(normalized.codexClaimed) ? normalized.codexClaimed.slice(0, 80) : [],
   };
 }
 
@@ -262,6 +271,13 @@ export function mergeMetaProgress(localMeta: MetaProgression, cloudMeta: Partial
   ]);
   const achievements = Array.from(
     new Set([...localMeta.claimedAchievements, ...(cloudMeta.claimedAchievements ?? [])])
+  );
+  const mergedCodexKills: Record<string, number> = { ...(localMeta.codexKills ?? {}) };
+  for (const [k, v] of Object.entries(cloudMeta.codexKills ?? {})) {
+    mergedCodexKills[k] = Math.max(mergedCodexKills[k] ?? 0, Number(v) || 0);
+  }
+  const mergedCodexClaimed = Array.from(
+    new Set([...(localMeta.codexClaimed ?? []), ...(cloudMeta.codexClaimed ?? [])])
   );
 
   const today = base.dailyBountyDate;
@@ -352,6 +368,8 @@ export function mergeMetaProgress(localMeta: MetaProgression, cloudMeta: Partial
     duelLosses: Math.max(localMeta.duelLosses, Number(cloudMeta.duelLosses) || 0),
     duelStreak: Math.max(localMeta.duelStreak, Number(cloudMeta.duelStreak) || 0),
     bestDuelStreak: Math.max(localMeta.bestDuelStreak, Number(cloudMeta.bestDuelStreak) || 0),
+    codexKills: mergedCodexKills,
+    codexClaimed: mergedCodexClaimed,
   });
 }
 

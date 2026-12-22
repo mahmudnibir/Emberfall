@@ -206,6 +206,30 @@ class SoundEngine {
     });
   }
 
+  playShatter() {
+    this.noiseBurst(0.18, 0.08, 3200);
+    this.tone(1180, 420, 0.14, 'triangle', 0.07);
+    this.tone(1568, 784, 0.12, 'square', 0.035, 0.03);
+  }
+
+  playBossEnrage() {
+    this.noiseBurst(0.45, 0.095, 620);
+    this.tone(98, 196, 0.42, 'sawtooth', 0.085);
+    this.tone(146, 73, 0.5, 'square', 0.055, 0.12);
+  }
+
+  playHazardTrigger() {
+    this.noiseBurst(0.16, 0.055, 1100);
+    this.tone(140, 68, 0.14, 'sawtooth', 0.045);
+  }
+
+  playGoblinAlert() {
+    const notes = [880, 1175, 1397, 1760];
+    notes.forEach((n, i) => {
+      this.tone(n, n * 1.06, 0.085, 'square', 0.042, i * 0.055);
+    });
+  }
+
   playClick() {
     this.tone(620, 480, 0.05, 'triangle', 0.035);
   }

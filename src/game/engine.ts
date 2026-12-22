@@ -2,10 +2,12 @@ import { sound } from './audio';
 import type { MultiplayerClient } from './net';
 import { sprites } from './sprites';
 import {
+  BiomeHazard,
   CampUpgradeDef,
   CombatSyncEvent,
   CoopWorldSync,
   DifficultyId,
+  EliteAffix,
   EnemyEntity,
   EnemyDeathFx,
   EnemyKind,
@@ -44,6 +46,7 @@ import {
   ACHIEVEMENTS,
   CAMP_UPGRADES,
   CAMPAIGN_STAGES,
+  CODEX_ENTRIES,
   checkMilestoneSkinUnlocks,
   computeEquippedRelicBonuses,
   DAILY_STREAK_REWARDS,
@@ -121,6 +124,9 @@ export class GameEngine {
   private texts: FloatingText[] = [];
   private enemyDeathFx: EnemyDeathFx[] = [];
   private floorDecals: FloorDecal[] = [];
+  private hazards: BiomeHazard[] = [];
+  private volatileBlasts: Array<{ x: number; y: number; radius: number; timer: number; maxTimer: number; damage: number }> = [];
+  private goblinSpawnedThisFloor = false;
 
   private floor = 1;
   private themeFloor = 1;
@@ -420,6 +426,23 @@ export class GameEngine {
     if (!def) return;
     this.meta.claimedAchievements.push(id);
     this.meta.gold += def.rewardGold;
+    saveMeta(this.meta);
+    sound.playChest();
+    this.pushHud();
+  }
+
+  claimCodexReward(kind: EnemyKind, tier: 1 | 2) {
+    const key = `${kind}_${tier}`;
+    if (!this.meta.codexClaimed) this.meta.codexClaimed = [];
+    if (this.meta.codexClaimed.includes(key)) return;
+    const entry = CODEX_ENTRIES.find((c) => c.kind === kind);
+    if (!entry) return;
+    const kills = this.meta.codexKills?.[kind] ?? 0;
+    const goal = tier === 1 ? entry.goal1 : entry.goal2;
+    const reward = tier === 1 ? entry.reward1 : entry.reward2;
+    if (kills < goal) return;
+    this.meta.codexClaimed.push(key);
+    this.meta.gold += reward;
     saveMeta(this.meta);
     sound.playChest();
     this.pushHud();
@@ -899,7 +922,15 @@ export class GameEngine {
         slowTimer: 0,
         burnTimer: 0,
         burnTick: 0,
+        poisonTimer: 0,
+        poisonTick: 0,
+        shockTimer: 0,
+        wetTimer: 0,
+        shatterCooldown: 0,
         bossPhase: 0,
+        bossEnraged: false,
+        arcaneAngle: 0,
+        fleeTimer: 0,
         spawnAlpha: 1,
       });
     }
@@ -1435,6 +1466,8 @@ export class GameEngine {
     this.texts = [];
     this.enemyDeathFx = [];
     this.floorDecals = [];
+    this.volatileBlasts = [];
+    this.goblinSpawnedThisFloor = false;
     this.upgradeLevels.clear();
     this.orbitHitCooldown.clear();
     this.lightningTimer = 2.0;
@@ -1442,6 +1475,7 @@ export class GameEngine {
     this.emberTimer = 2.4;
 
     this.setupFloorProps();
+    this.setupBiomeHazards();
     this.cachedThemeKey = '';
     this.cameraX = this.player.x;
     this.cameraY = this.player.y;
@@ -1744,8 +1778,26 @@ export class GameEngine {
       }
     }
 
-    // Update enemy death dissolve animations & floor decals
+    // Update enemy death dissolve animations, floor decals, biome hazards & volatile blasts
     this.updateDeathFx(dt);
+    this.updateBiomeHazards(dt);
+    this.updateVolatileBlasts(dt);
+
+    // Mid-floor Loot Goblin event (~45% progress)
+    if (
+      this.mpMode === 'solo' &&
+      !this.goblinSpawnedThisFloor &&
+      this.altarPhase === 'charging' &&
+      this.floorKills >= Math.max(4, Math.floor(this.floorKillsTarget * 0.45)) &&
+      Math.random() < 0.72
+    ) {
+      this.goblinSpawnedThisFloor = true;
+      const side = Math.random() > 0.5 ? WALL_PAD + 56 : ARENA_W - WALL_PAD - 56;
+      const gy = WALL_PAD + 110 + Math.random() * (ARENA_H - WALL_PAD * 2 - 220);
+      this.spawnEnemy('loot_goblin', side, gy);
+      sound.playGoblinAlert();
+      this.showToast('Treasure Goblin!', 'Catch it before it flees for huge gold!', '#fde047');
+    }
 
     // Floor ascent transition fade
     if (this.ascending) {
@@ -2309,6 +2361,7 @@ export class GameEngine {
         const dist = Math.hypot(e.x - p.x, e.y - p.y);
         if (dist <= range + e.radius && Math.abs(normalizeAngle(Math.atan2(e.y - p.y, e.x - p.x) - p.aimAngle)) <= 1.0) {
           this.damageEnemy(e, p.damage, p.aimAngle, 95);
+          e.poisonTimer = Math.max(e.poisonTimer, 3.2);
         }
       }
       // Throw twin piercing shadow daggers
@@ -2678,7 +2731,7 @@ export class GameEngine {
     for (const target of candidates) {
       this.spawnLightningArc(prevX, prevY, target.x, target.y, '#38bdf8');
       this.spawnLightningArc(p.x, p.y - 10, target.x, target.y, '#e0f2fe');
-      this.damageEnemy(target, dmg, Math.atan2(target.y - p.y, target.x - p.x), 120, true);
+      this.damageEnemy(target, dmg, Math.atan2(target.y - p.y, target.x - p.x), 120, true, false, 'shock');
       prevX = target.x;
       prevY = target.y;
     }
@@ -2856,7 +2909,7 @@ export class GameEngine {
           for (let b = 0; b < bounces && current; b++) {
             visited.add(current.id);
             this.spawnLightningArc(currX, currY, current.x, current.y, '#7dd3fc');
-            this.damageEnemy(current, dmg, 0, 45);
+            this.damageEnemy(current, dmg, 0, 45, false, false, 'shock');
             currX = current.x;
             currY = current.y;
             let best: EnemyEntity | null = null;
@@ -3091,6 +3144,8 @@ export class GameEngine {
       beetle_tank: { hp: 215, dmg: 25, spd: 58, r: 19, xp: 48, gold: 0.7, score: 155 },
       seraph: { hp: 98, dmg: 20, spd: 96, r: 15, xp: 36, gold: 0.56, score: 125 },
       dreadlord: { hp: 640, dmg: 30, spd: 84, r: 27, xp: 150, gold: 1.0, score: 800 },
+      // Special Event Foe
+      loot_goblin: { hp: 145, dmg: 0, spd: 148, r: 14, xp: 55, gold: 1.0, score: 420 },
     };
     const cfg = configs[kind];
     const diff = DIFFICULTIES[this.getActiveDifficulty()];
@@ -3100,8 +3155,19 @@ export class GameEngine {
     const mutReward = this.getMutatorRewardMult();
     const turboMult = this.getActiveMutators().turboArena ? 1.18 : 1;
 
-    const hp = Math.round(cfg.hp * hpBaseScale * diff.enemyHpMult);
-    const dmg = Math.round(cfg.dmg * dmgBaseScale * diff.enemyDmgMult);
+    const isBoss = kind === 'warden' || kind === 'dreadlord';
+    const isGoblin = kind === 'loot_goblin';
+    // Promote ~14% of non-boss wave foes (floor/stage >= 2) into glowing Elite Champions
+    let eliteAffix: EliteAffix | undefined;
+    if (!isBoss && !isGoblin && this.state === 'PLAYING' && this.floor >= 2 && Math.random() < 0.14) {
+      const affixes: EliteAffix[] = ['shielded', 'vampiric', 'volatile', 'arcane'];
+      eliteAffix = affixes[Math.floor(Math.random() * affixes.length)];
+    }
+
+    const eliteHpMult = eliteAffix ? 1.95 : 1;
+    const eliteDmgMult = eliteAffix ? 1.25 : 1;
+    const hp = Math.round(cfg.hp * hpBaseScale * diff.enemyHpMult * eliteHpMult);
+    const dmg = Math.round(cfg.dmg * dmgBaseScale * diff.enemyDmgMult * eliteDmgMult);
     const e: EnemyEntity = {
       id: this.nextEnemyId++,
       kind,
@@ -3109,20 +3175,20 @@ export class GameEngine {
       y,
       vx: 0,
       vy: 0,
-      radius: cfg.r,
+      radius: eliteAffix ? Math.round(cfg.r * 1.2) : cfg.r,
       facing: 1,
       hp,
       maxHp: hp,
       damage: dmg,
       speed: cfg.spd * turboMult,
-      xpValue: Math.round(cfg.xp * (1 + (this.floor - 1) * 0.08)),
-      goldChance: cfg.gold,
-      scoreValue: Math.round(cfg.score * Math.max(1, this.floor * 0.6) * diff.rewardMult * mutReward),
+      xpValue: Math.round(cfg.xp * (1 + (this.floor - 1) * 0.08) * (eliteAffix ? 1.8 : 1)),
+      goldChance: eliteAffix ? 1 : cfg.gold,
+      scoreValue: Math.round(cfg.score * Math.max(1, this.floor * 0.6) * diff.rewardMult * mutReward * (eliteAffix ? 2.2 : 1)),
       animTime: Math.random() * 5,
       hurtTimer: 0,
       knockX: 0,
       knockY: 0,
-      attackTimer: kind === 'warden' || kind === 'dreadlord' ? 2.0 : 1.5 + Math.random() * 1.4,
+      attackTimer: isBoss ? 2.0 : 1.5 + Math.random() * 1.4,
       telegraphTimer: 0,
       telegraphType: 'none',
       chargeDirX: 0,
@@ -3131,7 +3197,16 @@ export class GameEngine {
       slowTimer: 0,
       burnTimer: 0,
       burnTick: 0,
+      poisonTimer: 0,
+      poisonTick: 0,
+      shockTimer: 0,
+      wetTimer: theme.tileStyle === 'reef' ? 999 : 0,
+      shatterCooldown: 0,
       bossPhase: 0,
+      bossEnraged: false,
+      eliteAffix,
+      arcaneAngle: Math.random() * Math.PI * 2,
+      fleeTimer: isGoblin ? 18 : 0,
       spawnAlpha: 0,
     };
     this.enemies.push(e);
@@ -3147,23 +3222,115 @@ export class GameEngine {
       e.spawnAlpha = Math.min(1, e.spawnAlpha + dt * 3.5);
       e.hurtTimer = Math.max(0, e.hurtTimer - dt);
       e.slowTimer = Math.max(0, e.slowTimer - dt);
+      e.shockTimer = Math.max(0, e.shockTimer - dt);
+      e.shatterCooldown = Math.max(0, e.shatterCooldown - dt);
+      if (e.wetTimer > 0 && e.wetTimer < 500) e.wetTimer = Math.max(0, e.wetTimer - dt);
 
       if (e.burnTimer > 0) {
         e.burnTimer -= dt;
         e.burnTick -= dt;
+        if (Math.random() < 0.25) {
+          this.particles.push({ x: e.x + (Math.random() - 0.5) * 14, y: e.y, z: 6, vx: 0, vy: -14, vz: 20, size: 3, color: '#fb923c', life: 0.24, maxLife: 0.24, gravity: -12, fade: true });
+        }
         if (e.burnTick <= 0) {
           e.burnTick = 0.45;
-          this.damageEnemy(e, Math.max(5, Math.round(p.damage * 0.3)), 0, 0, false, true);
+          this.damageEnemy(e, Math.max(5, Math.round(p.damage * 0.32)), 0, 0, false, true);
           if (e.hp <= 0) continue;
+        }
+      }
+
+      if (e.poisonTimer > 0) {
+        e.poisonTimer -= dt;
+        e.poisonTick -= dt;
+        if (Math.random() < 0.2) {
+          this.particles.push({ x: e.x + (Math.random() - 0.5) * 14, y: e.y, z: 8, vx: (Math.random() - 0.5) * 12, vy: -18, vz: 14, size: 3, color: '#4ade80', life: 0.3, maxLife: 0.3, gravity: -10, fade: true });
+        }
+        if (e.poisonTick <= 0) {
+          e.poisonTick = 0.55;
+          this.damageEnemy(e, Math.max(4, Math.round(p.damage * 0.26)), 0, 0, false, true);
+          if (e.hp <= 0) continue;
+        }
+      }
+
+      // Rich elemental trail particles on distinctive enemies
+      if (Math.random() < 0.14) {
+        const trailCol =
+          e.kind === 'magma_hound' ? '#f97316'
+          : e.kind === 'frost_wisp' ? '#7dd3fc'
+          : e.kind === 'jelly' ? '#22d3ee'
+          : e.kind === 'sporemage' ? '#e879f9'
+          : e.kind === 'seraph' ? '#fde047'
+          : e.kind === 'slime' ? '#34d399'
+          : e.kind === 'loot_goblin' ? '#fde047'
+          : e.bossEnraged ? (e.kind === 'dreadlord' ? '#2dd4bf' : '#f43f5e')
+          : null;
+        if (trailCol) {
+          this.particles.push({
+            x: e.x + (Math.random() - 0.5) * e.radius,
+            y: e.y + 4,
+            z: e.kind === 'seraph' || e.kind === 'frost_wisp' ? 10 : 2,
+            vx: (Math.random() - 0.5) * 14,
+            vy: -12,
+            vz: 12,
+            size: 3,
+            color: trailCol,
+            life: 0.34,
+            maxLife: 0.34,
+            gravity: -6,
+            fade: true,
+          });
+        }
+      }
+
+      // Arcane Elite Champion rotating beam hazard
+      if (e.eliteAffix === 'arcane' && e.spawnAlpha >= 0.9) {
+        e.arcaneAngle += dt * 1.45;
+        for (let arm = 0; arm < 2; arm++) {
+          const ang = e.arcaneAngle + arm * Math.PI;
+          const bx = Math.cos(ang);
+          const by = Math.sin(ang);
+          const pxOff = p.x - e.x;
+          const pyOff = p.y - e.y;
+          const proj = pxOff * bx + pyOff * by;
+          if (proj > 14 && proj < 96) {
+            const perp = Math.abs(-pxOff * by + pyOff * bx);
+            if (perp < p.radius + 5) {
+              this.damagePlayer(Math.round(e.damage * 0.72), 'Sliced by an Arcane Champion beam');
+            }
+          }
         }
       }
 
       const dx = p.x - e.x;
       const dy = p.y - e.y;
       const dist = Math.hypot(dx, dy) || 1;
-      e.facing = dx >= 0 ? 1 : -1;
+      e.facing = e.kind === 'loot_goblin' ? (dx <= 0 ? 1 : -1) : (dx >= 0 ? 1 : -1);
 
       const slowFactor = e.slowTimer > 0 ? 0.52 : 1;
+
+      // Special Event: Loot Goblin flees across arena dropping gold coins until caught or timer runs out
+      if (e.kind === 'loot_goblin') {
+        e.fleeTimer -= dt;
+        const escapeAng = Math.atan2(-dy, -dx) + Math.sin(this.worldTime * 3.2) * 0.75;
+        e.vx = Math.cos(escapeAng) * e.speed * slowFactor;
+        e.vy = Math.sin(escapeAng) * e.speed * slowFactor;
+        if (Math.random() < dt * 2.4) {
+          this.spawnPickup(e.x, e.y + 4, 'gold', Math.max(2, Math.round(3 + this.floor * 0.6)));
+        }
+        e.x += (e.vx + e.knockX) * dt;
+        e.y += (e.vy + e.knockY) * dt;
+        e.knockX *= Math.exp(-10 * dt);
+        e.knockY *= Math.exp(-10 * dt);
+        e.x = Math.max(WALL_PAD + e.radius, Math.min(ARENA_W - WALL_PAD - e.radius, e.x));
+        e.y = Math.max(WALL_PAD + e.radius + 10, Math.min(ARENA_H - WALL_PAD - e.radius, e.y));
+        if (e.fleeTimer <= 0) {
+          this.spawnRing(e.x, e.y, 10, 48, 0.4, '#fde047', 4, true);
+          this.spawnBurst(e.x, e.y, 14, '#fef08a', 150);
+          this.showToast('Goblin Escaped!', 'Try slowing or dashing after it next time', '#94a3b8');
+          this.enemies.splice(i, 1);
+        }
+        continue;
+      }
 
       if (e.kind === 'imp' || e.kind === 'necro' || e.kind === 'jelly' || e.kind === 'sporemage' || e.kind === 'frost_wisp' || e.kind === 'seraph') {
         const isNecro = e.kind === 'necro' || e.kind === 'sporemage';
@@ -3304,10 +3471,33 @@ export class GameEngine {
         }
       } else if (e.kind === 'warden' || e.kind === 'dreadlord') {
         const isLeviathan = e.kind === 'dreadlord';
+        // Dramatic Phase 2 Enrage at <= 50% HP
+        if (!e.bossEnraged && e.hp <= e.maxHp * 0.5) {
+          e.bossEnraged = true;
+          e.speed *= 1.28;
+          this.hitStop = 0.14;
+          this.shakeMag = Math.max(this.shakeMag, 14);
+          sound.playBossEnrage();
+          const enrageCol = isLeviathan ? '#2dd4bf' : '#f43f5e';
+          this.spawnRing(e.x, e.y, 18, 175, 0.72, enrageCol, 6, true);
+          this.spawnBurst(e.x, e.y, 28, enrageCol, 220);
+          this.showToast(
+            isLeviathan ? 'LEVIATHAN ENRAGED!' : 'WARDEN ENRAGED!',
+            'Phase 2: Spiral barrage & reinforcements!',
+            enrageCol
+          );
+          // Summon 2 biome minions
+          for (let m = 0; m < 2; m++) {
+            const ang = Math.random() * Math.PI * 2;
+            const mx = Math.max(WALL_PAD + 36, Math.min(ARENA_W - WALL_PAD - 36, e.x + Math.cos(ang) * 90));
+            const my = Math.max(WALL_PAD + 48, Math.min(ARENA_H - WALL_PAD - 36, e.y + Math.sin(ang) * 75));
+            this.spawnEnemy(isLeviathan ? 'scorpion' : 'skeleton', mx, my);
+          }
+        }
         if (e.chargeActiveTimer > 0) {
           e.chargeActiveTimer -= dt;
-          e.vx = e.chargeDirX * (isLeviathan ? 355 : 335);
-          e.vy = e.chargeDirY * (isLeviathan ? 355 : 335);
+          e.vx = e.chargeDirX * (isLeviathan ? 365 : 345) * (e.bossEnraged ? 1.15 : 1);
+          e.vy = e.chargeDirY * (isLeviathan ? 365 : 345) * (e.bossEnraged ? 1.15 : 1);
           if (Math.random() < 0.68) {
             this.particles.push({
               x: e.x, y: e.y + 8, z: 2, vx: 0, vy: -10, vz: 0, size: 4,
@@ -3328,25 +3518,37 @@ export class GameEngine {
                   isLeviathan ? 'Crushed by the Primal Leviathan' : 'Crushed by the Citadel Warden'
                 );
               }
-              const orbCount = (isLeviathan ? 10 : 8) + Math.min(8, Math.floor(this.floor * 0.5));
+              const orbCount = (isLeviathan ? 10 : 8) + (e.bossEnraged ? 4 : 0) + Math.min(8, Math.floor(this.floor * 0.5));
               for (let k = 0; k < orbCount; k++) {
-                const ang = (k / orbCount) * Math.PI * 2 + e.bossPhase * 0.28;
+                const ang = (k / orbCount) * Math.PI * 2 + e.bossPhase * 0.28 + (e.bossEnraged ? this.worldTime : 0);
                 this.projectiles.push({
-                  x: e.x, y: e.y, vx: Math.cos(ang) * (isLeviathan ? 200 : 185), vy: Math.sin(ang) * (isLeviathan ? 200 : 185),
+                  x: e.x, y: e.y, vx: Math.cos(ang) * (isLeviathan ? 205 : 190), vy: Math.sin(ang) * (isLeviathan ? 205 : 190),
                   radius: 8, damage: Math.round(e.damage * 0.85), life: 2.9, maxLife: 2.9, fromPlayer: false,
-                  color: isLeviathan ? '#2dd4bf' : '#fb7185', coreColor: isLeviathan ? '#fef08a' : '#fef08a',
+                  color: isLeviathan ? '#2dd4bf' : '#fb7185', coreColor: '#fef08a',
                   pierce: 0, hitIds: new Set(), kind: 'enemyOrb', isCrit: false, angle: ang,
                 });
               }
             } else if (e.telegraphType === 'charge') {
               e.chargeDirX = dx / dist;
               e.chargeDirY = dy / dist;
-              e.chargeActiveTimer = 0.44;
+              e.chargeActiveTimer = e.bossEnraged ? 0.5 : 0.44;
               sound.playDash();
+              if (e.bossEnraged) {
+                // Phase 2 leaves a fiery/tidal cross burst when launching charge
+                for (let k = 0; k < 4; k++) {
+                  const ang = (k * Math.PI) / 2 + Math.PI / 4;
+                  this.projectiles.push({
+                    x: e.x, y: e.y, vx: Math.cos(ang) * 215, vy: Math.sin(ang) * 215,
+                    radius: 8, damage: Math.round(e.damage * 0.8), life: 2.5, maxLife: 2.5, fromPlayer: false,
+                    color: isLeviathan ? '#67e8f9' : '#f97316', coreColor: '#ffffff',
+                    pierce: 0, hitIds: new Set(), kind: 'enemyOrb', isCrit: false, angle: ang,
+                  });
+                }
+              }
             }
             e.telegraphType = 'none';
             e.bossPhase = (e.bossPhase + 1) % 2;
-            e.attackTimer = isLeviathan ? 2.4 : 2.65;
+            e.attackTimer = (isLeviathan ? 2.4 : 2.65) * (e.bossEnraged ? 0.72 : 1);
           }
         } else {
           e.vx = (dx / dist) * e.speed * slowFactor;
@@ -3354,7 +3556,7 @@ export class GameEngine {
           e.attackTimer -= dt;
           if (e.attackTimer <= 0) {
             e.telegraphType = e.bossPhase === 0 ? 'slam' : 'charge';
-            e.telegraphTimer = 0.7;
+            e.telegraphTimer = e.bossEnraged ? 0.56 : 0.7;
           }
         }
       } else {
@@ -3386,6 +3588,7 @@ export class GameEngine {
       e.y = Math.max(WALL_PAD + e.radius + 10, Math.min(ARENA_H - WALL_PAD - e.radius, e.y));
 
       if (Math.hypot(p.x - e.x, p.y - e.y) < p.radius + e.radius - 3) {
+        const beforeHp = p.hp;
         const label =
           e.kind === 'dreadlord'
             ? 'Slain by the Primal Leviathan'
@@ -3393,6 +3596,12 @@ export class GameEngine {
             ? 'Slain by the Citadel Warden'
             : `Fallen on ${this.meta.selectedMode === 'campaign' ? `Stage ${this.floor}` : `Floor ${this.floor}`}`;
         this.damagePlayer(e.damage, label);
+        if (e.eliteAffix === 'vampiric' && p.hp < beforeHp && e.hp > 0) {
+          const heal = Math.round(e.maxHp * 0.16);
+          e.hp = Math.min(e.maxHp, e.hp + heal);
+          this.spawnBurst(e.x, e.y, 6, '#f43f5e', 90);
+          this.texts.push({ x: e.x, y: e.y - e.radius - 14, vy: -38, text: `+${heal}`, color: '#fb7185', life: 0.55, maxLife: 0.55, scale: 0.9 });
+        }
       }
     }
   }
@@ -3403,10 +3612,80 @@ export class GameEngine {
     angle: number,
     knockback: number,
     guaranteedCrit = false,
-    isBurn = false
+    isBurn = false,
+    element?: 'fire' | 'frost' | 'shock' | 'poison'
   ) {
     if (e.hp <= 0) return;
-    const isCrit = !isBurn && (guaranteedCrit || Math.random() < this.player.critChance);
+
+    // Elemental Reactions & Combos
+    if (!isBurn && element && e.shatterCooldown <= 0) {
+      if (element === 'fire' && e.slowTimer > 0) {
+        // THERMAL SHATTER (Frost + Fire)
+        e.shatterCooldown = 1.4;
+        e.slowTimer = 0;
+        const burstDmg = Math.round(this.player.damage * 1.45);
+        sound.playShatter();
+        this.shakeMag = Math.max(this.shakeMag, 6);
+        this.spawnRing(e.x, e.y, 8, 86, 0.36, '#67e8f9', 5, true);
+        this.spawnBurst(e.x, e.y, 16, '#fb923c', 190);
+        this.texts.push({ x: e.x, y: e.y - e.radius - 24, vy: -58, text: 'SHATTER!', color: '#67e8f9', life: 0.72, maxLife: 0.72, scale: 1.25 });
+        for (const near of this.enemies) {
+          if (near.id !== e.id && near.hp > 0 && Math.hypot(near.x - e.x, near.y - e.y) <= 86 + near.radius) {
+            near.hp -= Math.round(burstDmg * 0.6);
+            near.hurtTimer = 0.1;
+            if (near.hp <= 0) this.killEnemy(near);
+          }
+        }
+        baseDamage += burstDmg;
+      } else if (element === 'shock' && (e.wetTimer > 0 || e.shockTimer > 0)) {
+        // CONDUCT / OVERLOAD (Wet or Shock + Lightning)
+        e.shatterCooldown = 1.0;
+        const arcDmg = Math.round(this.player.damage * 0.9);
+        this.texts.push({ x: e.x, y: e.y - e.radius - 22, vy: -50, text: 'CONDUCT!', color: '#38bdf8', life: 0.65, maxLife: 0.65, scale: 1.1 });
+        for (const near of this.enemies) {
+          if (near.id !== e.id && near.hp > 0 && Math.hypot(near.x - e.x, near.y - e.y) <= 135) {
+            this.spawnLightningArc(e.x, e.y, near.x, near.y, '#38bdf8');
+            near.hp -= arcDmg;
+            near.hurtTimer = 0.1;
+            if (near.hp <= 0) this.killEnemy(near);
+          }
+        }
+      } else if (element === 'fire' && e.poisonTimer > 0) {
+        // TOXIC FLARE (Poison + Fire)
+        e.shatterCooldown = 1.5;
+        e.poisonTimer = 0;
+        const flareDmg = Math.round(this.player.damage * 1.25);
+        sound.playShatter();
+        this.spawnRing(e.x, e.y, 10, 92, 0.4, '#4ade80', 5, true);
+        this.spawnBurst(e.x, e.y, 14, '#fb923c', 180);
+        this.texts.push({ x: e.x, y: e.y - e.radius - 24, vy: -54, text: 'FLARE!', color: '#4ade80', life: 0.72, maxLife: 0.72, scale: 1.2 });
+        for (const near of this.enemies) {
+          if (near.id !== e.id && near.hp > 0 && Math.hypot(near.x - e.x, near.y - e.y) <= 92 + near.radius) {
+            near.poisonTimer = Math.max(near.poisonTimer, 2.5);
+            near.burnTimer = Math.max(near.burnTimer, 2.0);
+          }
+        }
+        baseDamage += flareDmg;
+      }
+    }
+
+    if (element === 'shock') e.shockTimer = Math.max(e.shockTimer, 2.6);
+    if (element === 'poison') e.poisonTimer = Math.max(e.poisonTimer, 3.2);
+    if (element === 'fire') e.burnTimer = Math.max(e.burnTimer, 2.8);
+    if (element === 'frost') e.slowTimer = Math.max(e.slowTimer, 2.4);
+
+    // Shielded Elite Champion blocks 60% damage from frontal strikes
+    let blocked = false;
+    if (!isBurn && e.eliteAffix === 'shielded' && knockback > 0) {
+      const hitFromX = this.player.x - e.x;
+      const isFront = (e.facing === 1 && hitFromX > 4) || (e.facing === -1 && hitFromX < -4);
+      if (isFront) {
+        blocked = true;
+        baseDamage *= 0.4;
+      }
+    }
+
+    const isCrit = !isBurn && !blocked && (guaranteedCrit || Math.random() < this.player.critChance);
     const dmg = Math.max(1, Math.round(baseDamage * (isCrit ? 2 : 1) * (0.94 + Math.random() * 0.12)));
 
     if (this.mpMode === 'coop' && this.mpSlot === 1) {
@@ -3450,14 +3729,14 @@ export class GameEngine {
       x: e.x + (Math.random() - 0.5) * 14,
       y: e.y - e.radius - 8,
       vy: isCrit ? -66 : -44,
-      text: isCrit ? `${dmg}!` : `${dmg}`,
-      color: isBurn ? '#fb923c' : isCrit ? '#fde047' : '#f8fafc',
+      text: blocked ? `BLOCK ${dmg}` : isCrit ? `${dmg}!` : `${dmg}`,
+      color: blocked ? '#38bdf8' : isBurn ? '#fb923c' : isCrit ? '#fde047' : '#f8fafc',
       life: isCrit ? 0.65 : 0.48,
       maxLife: isCrit ? 0.65 : 0.48,
-      scale: isCrit ? 1.2 : 0.92,
+      scale: blocked ? 0.8 : isCrit ? 1.2 : 0.92,
     });
 
-    this.spawnBurst(e.x, e.y, isCrit ? 7 : 3, isBurn ? '#f97316' : isCrit ? '#fde047' : '#fca5a5', isCrit ? 150 : 95);
+    this.spawnBurst(e.x, e.y, isCrit ? 7 : 3, blocked ? '#38bdf8' : isBurn ? '#f97316' : isCrit ? '#fde047' : '#fca5a5', isCrit ? 150 : 95);
 
     if (e.hp <= 0) {
       this.killEnemy(e);
@@ -3468,10 +3747,38 @@ export class GameEngine {
     const idx = this.enemies.indexOf(e);
     if (idx !== -1) this.enemies.splice(idx, 1);
 
+    // Track Bestiary / Codex kills persistently
+    if (!this.meta.codexKills) this.meta.codexKills = {};
+    this.meta.codexKills[e.kind] = (this.meta.codexKills[e.kind] ?? 0) + 1;
+
     sound.playEnemyDie();
     this.kills += 1;
-    if (this.altarPhase === 'charging') {
+    if (this.altarPhase === 'charging' && e.kind !== 'loot_goblin') {
       this.floorKills += 1;
+    }
+
+    // Volatile Elite leaves a ticking blast ring that hurts BOTH hero & nearby foes
+    if (e.eliteAffix === 'volatile') {
+      this.volatileBlasts.push({ x: e.x, y: e.y, radius: 92, timer: 0.72, maxTimer: 0.72, damage: Math.round(e.damage * 1.15) });
+    }
+
+    // Loot Goblin mega coin shower!
+    if (e.kind === 'loot_goblin') {
+      sound.playLevelUp();
+      this.shakeMag = Math.max(this.shakeMag, 10);
+      this.spawnRing(e.x, e.y, 12, 118, 0.52, '#fde047', 6, true);
+      this.spawnBurst(e.x, e.y, 28, '#fde047', 230);
+      const rewardMult = DIFFICULTIES[this.getActiveDifficulty()].rewardMult * this.getTotalGoldMultiplier();
+      for (let g = 0; g < 10; g++) {
+        this.spawnPickup(e.x + (Math.random() - 0.5) * 56, e.y + (Math.random() - 0.5) * 44, 'gold', Math.max(4, Math.round(12 * rewardMult)));
+      }
+      this.spawnPickup(e.x, e.y, 'potion', 38);
+      if (this.mpMode === 'solo' && Math.random() < 0.65) {
+        this.grantRelicDrop('rare', 'Goblin Relic Hoard!');
+      }
+      this.showToast('Goblin Caught!', 'Jackpot coin shower & bonus loot!', '#fde047');
+      this.pushHud();
+      return;
     }
     this.combo += 1;
     this.comboTimer = 2.6;
@@ -3829,8 +4136,15 @@ export class GameEngine {
             if (pr.hitIds.has(e.id)) continue;
             if (Math.hypot(pr.x - e.x, pr.y - e.y) <= pr.radius + e.radius) {
               pr.hitIds.add(e.id);
-              this.damageEnemy(e, pr.damage, pr.angle, 95, pr.isCrit);
-              if (pr.kind === 'ember') e.burnTimer = 2.6;
+              this.damageEnemy(
+                e,
+                pr.damage,
+                pr.angle,
+                95,
+                pr.isCrit,
+                false,
+                pr.kind === 'ember' ? 'fire' : pr.kind === 'shard' ? 'frost' : pr.kind === 'dagger' ? 'poison' : undefined
+              );
               if (pr.pierce <= 0) {
                 remove = true;
                 break;
@@ -4680,11 +4994,13 @@ export class GameEngine {
     ctx.scale(this.cameraZoom, this.cameraZoom);
     ctx.translate(Math.round(-this.cameraX), Math.round(-this.cameraY));
 
-    // 1. Pre-baked arena floor & lingering death decals
+    // 1. Pre-baked arena floor, lingering death decals & living biome hazards
     if (this.tilePatternCanvas) {
       ctx.drawImage(this.tilePatternCanvas, 0, 0);
     }
     this.drawFloorDecals(ctx);
+    this.drawBiomeHazards(ctx);
+    this.drawVolatileBlasts(ctx);
 
     // 2. Ascend Stairway Altar at top of courtyard (hidden in 1v1 PvP)
     if (this.mpMode !== 'duel_1v1') {
@@ -4817,6 +5133,10 @@ export class GameEngine {
         color: boss.kind === 'dreadlord' ? '#2dd4bf' : '#fb7185',
         label: boss.kind === 'dreadlord' ? 'LEVIATHAN' : 'WARDEN',
       });
+    }
+    const gob = this.enemies.find((e) => e.kind === 'loot_goblin');
+    if (gob) {
+      targets.push({ x: gob.x, y: gob.y, color: '#fde047', label: 'GOBLIN' });
     }
     for (const pr of this.props) {
       if ((pr.kind === 'chest' || pr.kind === 'shrine_frenzy' || pr.kind === 'shrine_magnet' || pr.kind === 'mystery_box') && !pr.opened) {
@@ -5248,6 +5568,213 @@ export class GameEngine {
     }
   }
 
+  private setupBiomeHazards() {
+    this.hazards = [];
+    if (this.mpMode === 'duel_1v1') return;
+    const style = getFloorTheme(this.themeFloor).tileStyle ?? 'stone';
+    const kind: BiomeHazard['kind'] =
+      style === 'sand'
+        ? 'quicksand'
+        : style === 'reef'
+        ? 'quicksand'
+        : style === 'forest' || style === 'fungal'
+        ? 'spore_vent'
+        : style === 'lava'
+        ? 'lava_geyser'
+        : style === 'sky'
+        ? 'lightning_pylon'
+        : 'spikes';
+
+    const spots: Array<[number, number]> = [
+      [ARENA_W / 2 - 210, ARENA_H / 2 - 55],
+      [ARENA_W / 2 + 210, ARENA_H / 2 - 55],
+      [ARENA_W / 2 - 170, ARENA_H / 2 + 150],
+      [ARENA_W / 2 + 170, ARENA_H / 2 + 150],
+    ];
+    spots.forEach(([x, y], idx) => {
+      this.hazards.push({
+        x,
+        y,
+        radius: kind === 'quicksand' ? 58 : kind === 'spore_vent' ? 52 : 44,
+        kind,
+        phase: kind === 'quicksand' ? 'active' : 'idle',
+        timer: 2.2 + idx * 0.9,
+        cycleOffset: idx * 0.9,
+        tickTimer: 0,
+      });
+    });
+  }
+
+  private updateBiomeHazards(dt: number) {
+    if (this.hazards.length === 0 || this.state !== 'PLAYING') return;
+    const p = this.player;
+    const isReef = getFloorTheme(this.themeFloor).tileStyle === 'reef';
+
+    for (const hz of this.hazards) {
+      if (hz.kind === 'quicksand') {
+        hz.tickTimer -= dt;
+        // Pull player slightly inward & slow
+        const pd = Math.hypot(p.x - hz.x, p.y - hz.y);
+        if (pd < hz.radius && pd > 6) {
+          p.x += ((hz.x - p.x) / pd) * 42 * dt;
+          p.y += ((hz.y - p.y) / pd) * 42 * dt;
+        }
+        // Pull & wet/slow enemies inside
+        for (const e of this.enemies) {
+          const ed = Math.hypot(e.x - hz.x, e.y - hz.y);
+          if (ed < hz.radius + e.radius) {
+            if (ed > 6) {
+              e.x += ((hz.x - e.x) / ed) * 48 * dt;
+              e.y += ((hz.y - e.y) / ed) * 48 * dt;
+            }
+            if (isReef) e.wetTimer = Math.max(e.wetTimer, 2.5);
+            e.slowTimer = Math.max(e.slowTimer, 0.25);
+          }
+        }
+        continue;
+      }
+
+      hz.timer -= dt;
+      if (hz.phase === 'idle' && hz.timer <= 0) {
+        hz.phase = 'warn';
+        hz.timer = 1.05;
+      } else if (hz.phase === 'warn' && hz.timer <= 0) {
+        hz.phase = 'active';
+        hz.timer = hz.kind === 'spore_vent' ? 1.85 : 0.72;
+        hz.tickTimer = 0;
+        if (hz.kind === 'lava_geyser' || hz.kind === 'lightning_pylon' || hz.kind === 'spikes') {
+          sound.playHazardTrigger();
+          const col = hz.kind === 'lava_geyser' ? '#f97316' : hz.kind === 'lightning_pylon' ? '#38bdf8' : '#cbd5e1';
+          this.spawnRing(hz.x, hz.y, 10, hz.radius + 10, 0.35, col, 4, true);
+          this.spawnBurst(hz.x, hz.y, 10, col, 130);
+        }
+      } else if (hz.phase === 'active') {
+        hz.tickTimer -= dt;
+        if (hz.tickTimer <= 0) {
+          hz.tickTimer = 0.42;
+          const hazDmg = Math.max(8, Math.round(10 + this.floor * 2.5));
+          // Hurt player if standing inside active trap
+          if (Math.hypot(p.x - hz.x, p.y - hz.y) < hz.radius + p.radius * 0.4) {
+            this.damagePlayer(
+              hazDmg,
+              hz.kind === 'lava_geyser' ? 'Scorched by a lava geyser' : hz.kind === 'spore_vent' ? 'Poisoned by a spore vent' : hz.kind === 'lightning_pylon' ? 'Shocked by a sky pylon' : 'Impaled on citadel spikes'
+            );
+          }
+          // ALSO hurt & apply elements to enemies lured inside!
+          for (const e of [...this.enemies]) {
+            if (e.hp <= 0 || e.kind === 'warden' || e.kind === 'dreadlord') continue;
+            if (Math.hypot(e.x - hz.x, e.y - hz.y) < hz.radius + e.radius * 0.6) {
+              const elem =
+                hz.kind === 'lava_geyser' ? 'fire' : hz.kind === 'spore_vent' ? 'poison' : hz.kind === 'lightning_pylon' ? 'shock' : undefined;
+              this.damageEnemy(e, hazDmg * 1.4, Math.atan2(e.y - hz.y, e.x - hz.x), 120, false, false, elem);
+            }
+          }
+        }
+        if (hz.timer <= 0) {
+          hz.phase = 'idle';
+          hz.timer = 3.2 + Math.random() * 1.8;
+        }
+      }
+    }
+  }
+
+  private updateVolatileBlasts(dt: number) {
+    for (let i = this.volatileBlasts.length - 1; i >= 0; i--) {
+      const b = this.volatileBlasts[i];
+      b.timer -= dt;
+      if (b.timer <= 0) {
+        sound.playHazardTrigger();
+        this.shakeMag = Math.max(this.shakeMag, 8);
+        this.spawnRing(b.x, b.y, 12, b.radius, 0.36, '#fb923c', 5, true);
+        this.spawnBurst(b.x, b.y, 18, '#fde047', 190);
+        if (Math.hypot(this.player.x - b.x, this.player.y - b.y) <= b.radius + this.player.radius) {
+          this.damagePlayer(b.damage, 'Caught in a Volatile Elite blast');
+        }
+        for (const e of [...this.enemies]) {
+          if (e.hp > 0 && Math.hypot(e.x - b.x, e.y - b.y) <= b.radius + e.radius) {
+            this.damageEnemy(e, b.damage * 1.3, Math.atan2(e.y - b.y, e.x - b.x), 180, false, false, 'fire');
+          }
+        }
+        this.volatileBlasts.splice(i, 1);
+      }
+    }
+  }
+
+  private drawBiomeHazards(ctx: CanvasRenderingContext2D) {
+    const isReef = getFloorTheme(this.themeFloor).tileStyle === 'reef';
+    for (const hz of this.hazards) {
+      ctx.save();
+      if (hz.kind === 'quicksand') {
+        const g = ctx.createRadialGradient(hz.x, hz.y, 6, hz.x, hz.y, hz.radius);
+        g.addColorStop(0, isReef ? 'rgba(8, 145, 178, 0.72)' : 'rgba(120, 74, 24, 0.72)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(hz.x, hz.y, hz.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = isReef ? 'rgba(165, 243, 252, 0.48)' : 'rgba(217, 169, 98, 0.42)';
+        ctx.lineWidth = 2;
+        const rot = this.worldTime * (isReef ? 2.8 : 1.3);
+        ctx.beginPath();
+        ctx.arc(hz.x, hz.y, hz.radius * 0.55, rot, rot + Math.PI * 1.3);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(hz.x, hz.y, hz.radius * 0.28, -rot * 1.4, -rot * 1.4 + Math.PI * 1.2);
+        ctx.stroke();
+      } else {
+        const baseCol =
+          hz.kind === 'lava_geyser' ? '#f97316' : hz.kind === 'spore_vent' ? '#a855f7' : hz.kind === 'lightning_pylon' ? '#38bdf8' : '#94a3b8';
+        ctx.fillStyle = 'rgba(10, 14, 22, 0.68)';
+        ctx.beginPath();
+        ctx.arc(hz.x, hz.y, hz.radius * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = hz.phase === 'idle' ? 'rgba(148,163,184,0.28)' : baseCol;
+        ctx.lineWidth = hz.phase === 'active' ? 4 : 2;
+        ctx.beginPath();
+        ctx.arc(hz.x, hz.y, hz.radius * (hz.phase === 'warn' ? 0.92 : 0.72), 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (hz.phase === 'warn') {
+          const pulse = 0.5 + 0.5 * Math.sin(this.worldTime * 22);
+          ctx.fillStyle = baseCol;
+          ctx.globalAlpha = 0.16 + pulse * 0.22;
+          ctx.beginPath();
+          ctx.arc(hz.x, hz.y, hz.radius, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (hz.phase === 'active') {
+          ctx.fillStyle = baseCol;
+          ctx.globalAlpha = hz.kind === 'spore_vent' ? 0.42 : 0.62;
+          ctx.beginPath();
+          ctx.arc(hz.x, hz.y, hz.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 0.9;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(hz.x, hz.y, hz.radius * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawVolatileBlasts(ctx: CanvasRenderingContext2D) {
+    for (const b of this.volatileBlasts) {
+      const p = 1 - Math.max(0, b.timer / b.maxTimer);
+      ctx.save();
+      ctx.fillStyle = `rgba(249, 115, 22, ${0.15 + p * 0.3})`;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius * p, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   private drawFloorDecals(ctx: CanvasRenderingContext2D) {
     for (const d of this.floorDecals) {
       const alpha = Math.max(0, Math.min(1, d.life / Math.min(2.2, d.maxLife)));
@@ -5395,7 +5922,9 @@ export class GameEngine {
 
   private drawEnemy(ctx: CanvasRenderingContext2D, e: EnemyEntity) {
     const isBoss = e.kind === 'warden' || e.kind === 'dreadlord';
-    const scale =
+    const isGoblin = e.kind === 'loot_goblin';
+    const eliteScale = e.eliteAffix ? 1.24 : 1;
+    const baseScale =
       e.kind === 'dreadlord'
         ? 2.65
         : e.kind === 'warden'
@@ -5404,9 +5933,12 @@ export class GameEngine {
         ? 2.3
         : e.kind === 'knight' || e.kind === 'treant'
         ? 2.15
+        : isGoblin
+        ? 2.2
         : 2.05;
+    const scale = baseScale * eliteScale;
     const animFps =
-      e.kind === 'bat' || e.kind === 'frost_wisp' || e.kind === 'seraph'
+      e.kind === 'bat' || e.kind === 'frost_wisp' || e.kind === 'seraph' || isGoblin
         ? 12
         : e.kind === 'jelly'
         ? 6
@@ -5417,28 +5949,139 @@ export class GameEngine {
     const w = Math.round(img.width * scale);
     const h = Math.round(img.height * scale);
 
+    // Squash & stretch motion + telegraph anticipation recoil
+    const moveMag = Math.min(1, Math.hypot(e.vx, e.vy) / Math.max(40, e.speed));
+    const bounce = Math.sin(e.animTime * (isGoblin ? 14 : 8.5));
+    let sx = 1 + bounce * 0.06 * (0.4 + moveMag);
+    let sy = 1 - bounce * 0.06 * (0.4 + moveMag);
+    if (e.telegraphTimer > 0) {
+      sx = 1.12;
+      sy = 0.88;
+    }
+
     ctx.save();
     ctx.globalAlpha = e.spawnAlpha;
+
+    // Elite Champion or Enraged Boss rotating ground aura
+    if (e.eliteAffix || e.bossEnraged) {
+      const auraCol =
+        e.bossEnraged
+          ? e.kind === 'dreadlord' ? '#2dd4bf' : '#f43f5e'
+          : e.eliteAffix === 'shielded' ? '#38bdf8'
+          : e.eliteAffix === 'vampiric' ? '#f43f5e'
+          : e.eliteAffix === 'volatile' ? '#fb923c'
+          : '#c084fc';
+      ctx.save();
+      ctx.strokeStyle = auraCol;
+      ctx.lineWidth = e.bossEnraged ? 4 : 3;
+      ctx.globalAlpha = 0.72;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.ellipse(e.x, e.y + (isBoss ? 22 : 10), e.radius + 9, (e.radius + 9) * 0.52, 0, this.worldTime * 2, this.worldTime * 2 + Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Arcane Champion rotating twin laser beams
+    if (e.eliteAffix === 'arcane' && e.spawnAlpha >= 0.9) {
+      ctx.save();
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 5;
+      ctx.globalAlpha = 0.68;
+      for (let arm = 0; arm < 2; arm++) {
+        const ang = e.arcaneAngle + arm * Math.PI;
+        ctx.beginPath();
+        ctx.moveTo(e.x + Math.cos(ang) * 14, e.y + Math.sin(ang) * 14);
+        ctx.lineTo(e.x + Math.cos(ang) * 96, e.y + Math.sin(ang) * 96);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#f5d0fe';
+      ctx.lineWidth = 2;
+      for (let arm = 0; arm < 2; arm++) {
+        const ang = e.arcaneAngle + arm * Math.PI;
+        ctx.beginPath();
+        ctx.moveTo(e.x + Math.cos(ang) * 14, e.y + Math.sin(ang) * 14);
+        ctx.lineTo(e.x + Math.cos(ang) * 96, e.y + Math.sin(ang) * 96);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Contact shadow
     ctx.fillStyle = 'rgba(0,0,0,0.42)';
     ctx.beginPath();
     ctx.ellipse(e.x, e.y + (isBoss ? 24 : 11), e.radius, e.radius * 0.44, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.translate(Math.round(e.x), Math.round(e.y - (isBoss ? 14 : 6)));
-    ctx.scale(e.facing, 1);
+    ctx.translate(Math.round(e.x), Math.round(e.y - (isBoss ? 14 : 6) - (isGoblin ? Math.abs(bounce) * 4 : 0)));
+    ctx.scale(e.facing * sx, sy);
+    if (e.telegraphTimer > 0) {
+      ctx.translate((Math.random() - 0.5) * 2.5, 0);
+    }
     ctx.drawImage(img, Math.round(-w / 2), Math.round(-h / 2), w, h);
+
+    // Subtle low-HP armor crack marks below 50% HP
+    if (e.hp < e.maxHp * 0.5 && e.hurtTimer <= 0) {
+      ctx.strokeStyle = e.bossEnraged ? '#fde047' : 'rgba(244, 63, 94, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.16, -h * 0.12);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(w * 0.14, h * 0.1);
+      ctx.stroke();
+    }
     ctx.restore();
 
-    // Small enemy HP bar only when damaged (keeps arena super clean)
-    if (!isBoss && e.hp < e.maxHp) {
-      const bw = 26;
+    // Frontal energy shield arc for Shielded Elite Champion
+    if (e.eliteAffix === 'shielded') {
+      ctx.save();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 4;
+      const baseAng = e.facing === 1 ? 0 : Math.PI;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y - 6, e.radius + 10, baseAng - 0.9, baseAng + 0.9);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Small status effect dots above enemy (Burn / Frost / Poison / Shock)
+    const statusCols: string[] = [];
+    if (e.burnTimer > 0) statusCols.push('#fb923c');
+    if (e.slowTimer > 0) statusCols.push('#67e8f9');
+    if (e.poisonTimer > 0) statusCols.push('#4ade80');
+    if (e.shockTimer > 0) statusCols.push('#fde047');
+
+    // Small enemy HP bar only when damaged or elite/goblin
+    if (!isBoss && (e.hp < e.maxHp || e.eliteAffix || isGoblin)) {
+      const bw = e.eliteAffix ? 34 : 26;
       const bx = Math.round(e.x - bw / 2);
       const by = Math.round(e.y - h * 0.5 - 12);
+      if (e.eliteAffix) {
+        ctx.font = 'bold 8px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle =
+          e.eliteAffix === 'shielded' ? '#7dd3fc'
+          : e.eliteAffix === 'vampiric' ? '#fda4af'
+          : e.eliteAffix === 'volatile' ? '#fdba74'
+          : '#e9d5ff';
+        ctx.fillText(e.eliteAffix.toUpperCase(), e.x, by - 4);
+      } else if (isGoblin) {
+        ctx.font = 'bold 8px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fde047';
+        ctx.fillText(`GOBLIN ${Math.ceil(e.fleeTimer)}s`, e.x, by - 4);
+      }
       ctx.fillStyle = 'rgba(0,0,0,0.75)';
       ctx.fillRect(bx, by, bw, 4);
-      ctx.fillStyle = e.slowTimer > 0 ? '#67e8f9' : '#f43f5e';
+      ctx.fillStyle = isGoblin ? '#fde047' : e.slowTimer > 0 ? '#67e8f9' : '#f43f5e';
       ctx.fillRect(bx, by, Math.round(bw * Math.max(0, e.hp / e.maxHp)), 4);
+
+      if (statusCols.length > 0) {
+        statusCols.forEach((sc, idx) => {
+          ctx.fillStyle = sc;
+          ctx.fillRect(Math.round(bx + idx * 7), by + 6, 5, 5);
+        });
+      }
     }
   }
 
@@ -5642,6 +6285,10 @@ export class GameEngine {
     ];
     if (boss) {
       minimap.push({ nx: boss.x / ARENA_W, ny: boss.y / ARENA_H, kind: 'boss' });
+    }
+    const gob = this.enemies.find((e) => e.kind === 'loot_goblin');
+    if (gob) {
+      minimap.push({ nx: gob.x / ARENA_W, ny: gob.y / ARENA_H, kind: 'goblin' });
     }
     for (const pr of this.props) {
       if (pr.opened) continue;

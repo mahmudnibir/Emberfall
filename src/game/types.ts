@@ -141,7 +141,37 @@ export type EnemyKind =
   | 'frost_wisp'
   | 'beetle_tank'
   | 'seraph'
-  | 'dreadlord';
+  | 'dreadlord'
+  // Special Event Foe
+  | 'loot_goblin';
+
+export type EliteAffix = 'shielded' | 'vampiric' | 'volatile' | 'arcane';
+
+export interface BiomeHazard {
+  x: number;
+  y: number;
+  radius: number;
+  kind: 'spikes' | 'quicksand' | 'spore_vent' | 'lava_geyser' | 'lightning_pylon';
+  phase: 'idle' | 'warn' | 'active';
+  timer: number;
+  cycleOffset: number;
+  tickTimer: number;
+}
+
+export interface CodexEntryDef {
+  kind: EnemyKind;
+  name: string;
+  realm: 1 | 2 | 'event';
+  role: 'Swarm' | 'Ranged' | 'Bruiser' | 'Assassin' | 'Boss' | 'Event';
+  biome: string;
+  accent: string;
+  weakness: string;
+  lore: string;
+  goal1: number;
+  reward1: number;
+  goal2: number;
+  reward2: number;
+}
 
 export interface HeroClassDef {
   id: HeroClassId;
@@ -282,6 +312,9 @@ export interface MetaProgression {
   duelLosses: number;
   duelStreak: number;
   bestDuelStreak: number;
+  // Bestiary / Enemy Codex
+  codexKills: Record<string, number>;
+  codexClaimed: string[];
 }
 
 export interface FloorTheme {
@@ -307,7 +340,7 @@ export interface FloorTheme {
 export interface MinimapBlip {
   nx: number; // 0..1 normalized arena x
   ny: number; // 0..1 normalized arena y
-  kind: 'player' | 'altar' | 'boss' | 'chest' | 'shrine' | 'mystery';
+  kind: 'player' | 'altar' | 'boss' | 'chest' | 'shrine' | 'mystery' | 'goblin';
 }
 
 export interface HudSnapshot {
@@ -604,7 +637,16 @@ export interface EnemyEntity {
   slowTimer: number;
   burnTimer: number;
   burnTick: number;
+  poisonTimer: number;
+  poisonTick: number;
+  shockTimer: number;
+  wetTimer: number;
+  shatterCooldown: number;
   bossPhase: number;
+  bossEnraged: boolean;
+  eliteAffix?: EliteAffix;
+  arcaneAngle: number;
+  fleeTimer: number;
   spawnAlpha: number;
 }
 

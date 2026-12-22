@@ -965,6 +965,40 @@ function buildEnemyFrame(kind: EnemyKind, frame: number): SpritePack {
     return { normal: out, flash: bakeFlashCanvas(out, '#ecfeff') };
   }
 
+  if (kind === 'loot_goblin') {
+    const f = frame % 4;
+    const hop = [0, -2, 0, -1][f];
+    const leg = [-2, 1, 2, -1][f];
+    const [c, ctx] = createCanvas(22, 22);
+    // Bulging treasure coin sack on back
+    px(ctx, 2, 7 + hop, 9, 9, '#92400e');
+    px(ctx, 3, 6 + hop, 7, 8, '#b45309');
+    px(ctx, 4, 8 + hop, 5, 4, '#f59e0b');
+    px(ctx, 5, 5 + hop, 3, 2, '#fde047'); // spilling coin glow
+    px(ctx, 7, 4 + hop, 2, 2, f % 2 === 0 ? '#fef9c3' : '#f59e0b');
+    px(ctx, 3, 10 + hop, 2, 2, '#fde047');
+    // Mischievous green goblin body & pointed ears
+    px(ctx, 10, 10 + hop, 7, 7, '#15803d');
+    px(ctx, 11, 11 + hop, 5, 5, '#22c55e');
+    // Head + ears
+    px(ctx, 9, 5 + hop, 8, 6, '#16a34a');
+    px(ctx, 7, 5 + hop, 3, 2, '#4ade80'); // left ear
+    px(ctx, 17, 5 + hop, 3, 2, '#4ade80'); // right ear
+    px(ctx, 10, 4 + hop, 6, 2, '#4ade80');
+    // Glowing greedy gold eyes & toothy grin
+    px(ctx, 11, 7 + hop, 2, 2, '#fef08a');
+    px(ctx, 14, 7 + hop, 2, 2, '#fef08a');
+    px(ctx, 12, 9 + hop, 3, 1, '#fef9c3');
+    // Brown leather vest & belt buckle
+    px(ctx, 10, 13 + hop, 7, 2, '#78350f');
+    px(ctx, 12, 13 + hop, 3, 2, '#fbbf24');
+    // Sprinting boots
+    px(ctx, 9 + leg, 17, 3, 3, '#451a03');
+    px(ctx, 14 - leg, 17, 3, 3, '#78350f');
+    const out = addOutline(c, '#0b140a');
+    return { normal: out, flash: bakeFlashCanvas(out, '#fef9c3') };
+  }
+
   // Boss: Citadel Warden
   const f = frame % 4;
   const bob = [0, 1, 0, -1][f];
@@ -1039,6 +1073,7 @@ class SpriteAtlas {
       'beetle_tank',
       'seraph',
       'dreadlord',
+      'loot_goblin',
     ];
     for (const e of enemies) {
       const frames: SpritePack[] = [];

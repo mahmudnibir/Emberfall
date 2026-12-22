@@ -36,6 +36,7 @@ import {
 import {
   CampUpgradeDef,
   DifficultyId,
+  EnemyKind,
   GameMode,
   HeroClassId,
   HeroSkinId,
@@ -57,8 +58,10 @@ import {
   CAMP_UPGRADES,
   CAMPAIGN_STAGES,
   canClaimDailyStreak,
+  CODEX_ENTRIES,
   computeEquippedRelicBonuses,
   countClaimableAchievements,
+  countClaimableCodexRewards,
   DAILY_STREAK_REWARDS,
   DIFFICULTIES,
   FLOOR_THEMES,
@@ -98,7 +101,7 @@ import {
   PixelUser,
 } from './PixelIcons';
 import { SocialShareButtons } from './SocialShareButtons';
-import { SpritePreview } from './SpritePreview';
+import { EnemySpritePreview, SpritePreview } from './SpritePreview';
 
 function formatTime(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -106,7 +109,7 @@ function formatTime(sec: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-type HubTab = 'play' | 'levels' | 'heroes' | 'upgrades' | 'ranks' | 'multi' | 'records' | 'controls';
+type HubTab = 'play' | 'levels' | 'heroes' | 'upgrades' | 'ranks' | 'multi' | 'records' | 'codex' | 'controls';
 
 function StarRow({ earned, size = 14 }: { earned: number; size?: number }) {
   return (
@@ -185,6 +188,7 @@ interface TitleOverlayProps {
   onClaimDailyStreak: () => void;
   onClaimDailyBounty: (id: string) => void;
   onClaimWeeklyBounty: (id: string) => void;
+  onClaimCodexReward: (kind: EnemyKind, tier: 1 | 2) => void;
   onStart: () => void;
 }
 
@@ -242,6 +246,7 @@ export function TitleOverlay({
   onClaimDailyStreak,
   onClaimDailyBounty,
   onClaimWeeklyBounty,
+  onClaimCodexReward,
   onStart,
 }: TitleOverlayProps) {
   const [tab, setTab] = useState<HubTab>('play');
@@ -250,6 +255,7 @@ export function TitleOverlay({
   );
   const [rankSubTab, setRankSubTab] = useState<'endless' | 'daily' | 'duel'>('endless');
   const [levelRealm, setLevelRealm] = useState<1 | 2>(() => getStageDef(meta.selectedStage).realm);
+  const [codexFilter, setCodexFilter] = useState<'all' | '1' | '2' | 'special'>('all');
   const [forgeNotice, setForgeNotice] = useState<RelicItem | null>(null);
   const [profileOpen, setProfileOpen] = useState<boolean>(false);
   const [mpCreateMode, setMpCreateMode] = useState<MultiplayerMode>('duel_1v1');
@@ -266,6 +272,7 @@ export function TitleOverlay({
   const selectedDiff = DIFFICULTIES[meta.difficulty];
   const selectedStage = getStageDef(meta.selectedStage);
   const claimableCount = countClaimableAchievements(meta);
+  const claimableCodex = countClaimableCodexRewards(meta);
   const dailyDef = getDailyChallengeDef();
   const dailyBounties = getDailyBounties();
   const weeklyBounties = getWeeklyBounties();
@@ -296,6 +303,7 @@ export function TitleOverlay({
     { id: 'ranks', label: 'Ranks' },
     { id: 'multi', label: '1v1 / Co-op', note: mpRoom ? `(${mpRoom.players.length}/2)` : undefined },
     { id: 'records', label: 'Quests', note: totalQuestsReady > 0 ? `(${totalQuestsReady})` : undefined },
+    { id: 'codex', label: 'Codex', note: claimableCodex > 0 ? `(${claimableCodex})` : undefined },
     { id: 'controls', label: 'Controls' },
   ];
 
@@ -2493,6 +2501,212 @@ export function TitleOverlay({
             </div>
           </div>
         )}
+
+        {tab === 'codex' && (() => {
+          const killsMap = meta.codexKills ?? {};
+          const claimedList = meta.codexClaimed ?? [];
+          const discoveredCount = CODEX_ENTRIES.filter((e) => (killsMap[e.kind] ?? 0) > 0).length;
+          const totalKillsLogged = CODEX_ENTRIES.reduce((sum, e) => sum + (killsMap[e.kind] ?? 0), 0);
+          const filteredEntries = CODEX_ENTRIES.filter((e) => {
+            if (codexFilter === '1') return e.realm === 1;
+            if (codexFilter === '2') return e.realm === 2;
+            if (codexFilter === 'special') return e.role === 'Boss' || e.realm === 'event';
+            return true;
+          });
+          const specialCount = CODEX_ENTRIES.filter((e) => e.role === 'Boss' || e.realm === 'event').length;
+          const set1Count = CODEX_ENTRIES.filter((e) => e.realm === 1).length;
+          const set2Count = CODEX_ENTRIES.filter((e) => e.realm === 2).length;
+
+          return (
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-pixel text-xl sm:text-2xl text-[#fbbf24]">Enemy Codex</h2>
+                  <p className="text-xs text-[#cbd5e1] mt-0.5">
+                    Study weaknesses, track elites &amp; bosses, and claim gold bounties.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 text-xs tabular-nums">
+                  <span className="bg-[#111622] border border-[#2b3449] px-2.5 py-1 text-[#e2e8f0]">
+                    <span className="font-pixel text-[#38bdf8]">{discoveredCount}/{CODEX_ENTRIES.length}</span> Discovered
+                  </span>
+                  <span className="bg-[#111622] border border-[#2b3449] px-2.5 py-1 text-[#cbd5e1]">
+                    {totalKillsLogged.toLocaleString()} Slain
+                  </span>
+                  {claimableCodex > 0 && (
+                    <span className="bg-[#0e2a1e] border border-[#10b981] px-2.5 py-1 font-pixel text-[10px] text-[#4ade80]">
+                      {claimableCodex} Ready
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Filter Chips */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: `All (${CODEX_ENTRIES.length})` },
+                    { id: '1', label: `Set I (${set1Count})` },
+                    { id: '2', label: `Set II (${set2Count})` },
+                    { id: 'special', label: `Bosses & Events (${specialCount})` },
+                  ] as const
+                ).map((f) => {
+                  const active = codexFilter === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setCodexFilter(f.id)}
+                      className={`min-h-[34px] px-3 py-1 border-2 font-pixel text-[10px] cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#22293d] border-[#fbbf24] text-[#fef3c7]'
+                          : 'bg-[#0e131e] border-[#263046] text-[#94a3b8] hover:text-[#f8fafc]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Elemental Combos Quick Guide */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                <div className="bg-[#111827] border border-[#38bdf8]/40 px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="font-pixel text-[10px] text-[#7dd3fc]">Thermal Shatter</span>
+                  <span className="text-[#94a3b8]">Frost + Fire · +Burst DMG</span>
+                </div>
+                <div className="bg-[#111827] border border-[#fde047]/40 px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="font-pixel text-[10px] text-[#fde047]">Conduct</span>
+                  <span className="text-[#94a3b8]">Wet/Shock + Bolt · Chain</span>
+                </div>
+                <div className="bg-[#111827] border border-[#4ade80]/40 px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="font-pixel text-[10px] text-[#86efac]">Toxic Flare</span>
+                  <span className="text-[#94a3b8]">Poison + Fire · Blast</span>
+                </div>
+              </div>
+
+              {/* Bestiary Cards Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {filteredEntries.map((entry) => {
+                  const kills = killsMap[entry.kind] ?? 0;
+                  const discovered = kills > 0;
+                  const claimed1 = claimedList.includes(`${entry.kind}_1`);
+                  const claimed2 = claimedList.includes(`${entry.kind}_2`);
+                  const ready1 = !claimed1 && kills >= entry.goal1;
+                  const ready2 = !claimed2 && kills >= entry.goal2;
+                  const goalPct = Math.min(100, Math.round((kills / entry.goal2) * 100));
+
+                  return (
+                    <div
+                      key={entry.kind}
+                      className={`p-3 border-2 flex flex-col justify-between gap-2.5 transition-colors ${
+                        ready1 || ready2
+                          ? 'bg-[#132028] border-[#10b981]'
+                          : entry.role === 'Boss'
+                          ? 'bg-[#1b1322] border-[#f43f5e]/55'
+                          : entry.realm === 'event'
+                          ? 'bg-[#1f1c12] border-[#fde047]/55'
+                          : 'bg-[#121826] border-[#293349]'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <div className="bg-[#0b0f18] border border-[#2a344c] p-1 shrink-0">
+                          <EnemySpritePreview
+                            kind={entry.kind}
+                            size={56}
+                            accent={entry.accent}
+                            discovered={discovered}
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <div
+                              className="font-pixel text-[11px] truncate"
+                              style={{ color: discovered ? entry.accent : '#94a3b8' }}
+                            >
+                              {discovered ? entry.name : 'Undiscovered'}
+                            </div>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1 text-[9px] font-semibold">
+                            <span
+                              className="px-1.5 py-0.5 bg-[#0c111d] border border-[#2b354d] text-[#cbd5e1]"
+                              style={{
+                                borderColor:
+                                  entry.role === 'Boss'
+                                    ? 'rgba(244,63,94,0.55)'
+                                    : entry.realm === 'event'
+                                    ? 'rgba(253,224,71,0.55)'
+                                    : undefined,
+                              }}
+                            >
+                              {entry.role}
+                            </span>
+                            <span className="px-1.5 py-0.5 bg-[#0c111d] border border-[#2b354d] text-[#94a3b8]">
+                              {entry.realm === 'event' ? 'Event' : entry.realm === 2 ? 'Set II' : 'Set I'}
+                            </span>
+                          </div>
+                          <div className="mt-1 text-[10px] text-[#94a3b8] truncate">{entry.biome}</div>
+                        </div>
+                      </div>
+
+                      <div className="text-[10px] leading-snug">
+                        <div className="text-[#fde68a] font-semibold truncate">
+                          Weakness: <span className="text-[#f8fafc] font-normal">{entry.weakness}</span>
+                        </div>
+                        <p className="text-[#94a3b8] mt-0.5 line-clamp-2">
+                          {discovered ? entry.lore : 'Defeat one in battle to reveal its entry.'}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between text-[10px] tabular-nums">
+                          <span className="text-[#cbd5e1]">Slain: {kills}</span>
+                          <span className="text-[#94a3b8]">Mastery {entry.goal2}</span>
+                        </div>
+                        <div className="h-1.5 bg-[#0b0f18] border border-[#253046] overflow-hidden">
+                          <div
+                            className="h-full transition-[width] duration-200"
+                            style={{ width: `${goalPct}%`, backgroundColor: entry.accent }}
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                          <button
+                            type="button"
+                            disabled={!ready1}
+                            onClick={() => onClaimCodexReward(entry.kind, 1)}
+                            className={`min-h-[30px] px-2 text-[9px] font-pixel border transition-colors ${
+                              claimed1
+                                ? 'bg-[#121927] border-[#263148] text-[#4ade80] cursor-default'
+                                : ready1
+                                ? 'bg-[#10b981] border-[#6ee7b7] text-[#052e16] font-bold cursor-pointer'
+                                : 'bg-[#0e131f] border-[#253046] text-[#64748b] cursor-not-allowed'
+                            }`}
+                          >
+                            {claimed1 ? 'DONE' : `${entry.goal1} → +${entry.reward1}g`}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!ready2}
+                            onClick={() => onClaimCodexReward(entry.kind, 2)}
+                            className={`min-h-[30px] px-2 text-[9px] font-pixel border transition-colors ${
+                              claimed2
+                                ? 'bg-[#121927] border-[#263148] text-[#4ade80] cursor-default'
+                                : ready2
+                                ? 'bg-[#f59e0b] border-[#fde047] text-[#11151f] font-bold cursor-pointer'
+                                : 'bg-[#0e131f] border-[#253046] text-[#64748b] cursor-not-allowed'
+                            }`}
+                          >
+                            {claimed2 ? 'DONE' : `${entry.goal2} → +${entry.reward2}g`}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         {tab === 'controls' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
