@@ -4,6 +4,7 @@ import {
   BountyProgress,
   CampUpgradeDef,
   DailyChallengeDef,
+  DailyDealDef,
   DifficultyDef,
   DifficultyId,
   FloorTheme,
@@ -17,6 +18,8 @@ import {
   RelicItem,
   RelicRarity,
   RelicSlot,
+  ShopBoosterDef,
+  ShopBoosterId,
   StageDef,
   UpgradeDef,
 } from './types';
@@ -169,26 +172,26 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
   starweaver: {
     id: 'starweaver',
     name: 'Starweaver',
-    role: 'Cosmic Voyager',
+    role: 'Cosmic Pilot',
     accent: '#67e8f9',
-    weaponName: 'Pulsar Lance',
-    skillName: 'Starfall Barrage',
-    skillDesc: '10 radiant star bolts in orbit',
-    skill2Name: 'Singularity',
-    skill2Desc: 'Gravity well pulls & crushes foes',
-    skill3Name: 'Phase Shift',
-    skill3Desc: 'Zero-G warp heal + clears all shots',
-    skill4Name: 'Supernova',
-    skill4Desc: 'Shockwave ring + chain plasma arcs',
+    weaponName: 'Pulsar Cannon',
+    skillName: 'Orbital Strike',
+    skillDesc: 'Calls down plasma comet blasts & star-ring',
+    skill2Name: 'Black Hole',
+    skill2Desc: 'Event-horizon vortex pulls & crushes foes',
+    skill3Name: 'Warp Shield',
+    skill3Desc: 'Hex force-field blink + clears all shots',
+    skill4Name: 'Hypernova',
+    skill4Desc: 'Star detonation + spiral shards & ion arcs',
     maxHp: 112,
-    damage: 23,
-    moveSpeed: 186,
-    attackCooldown: 0.42,
-    attackRange: 280,
-    critChance: 0.22,
+    damage: 24,
+    moveSpeed: 190,
+    attackCooldown: 0.4,
+    attackRange: 295,
+    critChance: 0.24,
     armor: 2,
-    skillCooldown: 6.0,
-    portraitNote: 'Orbital Realm hero · Gravity & plasma',
+    skillCooldown: 5.8,
+    portraitNote: 'Orbital Rift passive: +35% Credit Magnet · Faster Warp',
     unlockCost: 600,
     unlockNote: 'Unlock in Orbital Rift (Clear Stage 37) or 600g',
   },
@@ -1181,7 +1184,108 @@ export function defaultMeta(): MetaProgression {
     bestDuelStreak: 0,
     codexKills: {},
     codexClaimed: [],
+    boosterCharges: emptyBoosterCharges(),
+    activeBoosters: [],
+    dailyDealDate: today,
+    boughtDailyDeals: [],
   };
+}
+
+export function emptyBoosterCharges(): Record<ShopBoosterId, number> {
+  return {
+    gold_tonic: 0,
+    xp_surge: 0,
+    shield_cell: 0,
+    revive_feather: 0,
+    skill_core: 0,
+  };
+}
+
+export const SHOP_BOOSTERS: ShopBoosterDef[] = [
+  {
+    id: 'gold_tonic',
+    name: 'Midas Tonic',
+    shortLabel: '+50% Gold',
+    description: '+50% Gold & Stellar Credits earned for 1 run',
+    cost: 65,
+    accent: '#fbbf24',
+    maxStack: 10,
+  },
+  {
+    id: 'xp_surge',
+    name: 'XP Surge Cell',
+    shortLabel: '+50% XP',
+    description: '+50% XP gain to level up faster for 1 run',
+    cost: 60,
+    accent: '#38bdf8',
+    maxStack: 10,
+  },
+  {
+    id: 'shield_cell',
+    name: 'Aegis Shield',
+    shortLabel: '+65 Shield',
+    description: 'Start run with a 65 HP absorbable energy shield',
+    cost: 80,
+    accent: '#67e8f9',
+    maxStack: 10,
+  },
+  {
+    id: 'skill_core',
+    name: 'Overcharge Core',
+    shortLabel: '+1 Skill Pt',
+    description: 'Begin the run with +1 Skill Boost point ready',
+    cost: 95,
+    accent: '#c084fc',
+    maxStack: 10,
+  },
+  {
+    id: 'revive_feather',
+    name: 'Phoenix Core',
+    shortLabel: '1x Revive',
+    description: 'Auto-revive once at 50% HP with shockwave',
+    cost: 150,
+    accent: '#fb7185',
+    maxStack: 5,
+  },
+];
+
+export function getDailyShopDeals(dateKey = getTodayDateKey()): DailyDealDef[] {
+  let seed = 0;
+  for (let i = 0; i < dateKey.length; i++) {
+    seed = (seed * 31 + dateKey.charCodeAt(i)) % 100000;
+  }
+  const bundleCost = 145 + (seed % 3) * 15;
+  const relicCost = 240 + ((seed >> 2) % 3) * 20;
+  const creditCost = 110;
+  return [
+    {
+      id: 'deal_relic',
+      title: 'Smuggled Epic Relic',
+      subtitle: 'Guaranteed Epic Relic (22% Mythic chance)',
+      kind: 'epic_relic',
+      originalCost: 380,
+      cost: relicCost,
+      accent: '#c084fc',
+    },
+    {
+      id: 'deal_bundle',
+      title: 'Pilot Starter Pack',
+      subtitle: '1x Midas Tonic · 1x Aegis Shield · 1x XP Surge',
+      kind: 'booster_bundle',
+      originalCost: 205,
+      cost: bundleCost,
+      accent: '#67e8f9',
+    },
+    {
+      id: 'deal_credits',
+      title: 'Reserve Bounty Crate',
+      subtitle: '2x Overcharge Core · 1x Phoenix Core',
+      kind: 'credit_crate',
+      originalCost: 340,
+      cost: creditCost,
+      accent: '#fbbf24',
+    },
+  ];
 }
 
 export function normalizeBountyRollovers(meta: MetaProgression): MetaProgression {
@@ -1212,6 +1316,14 @@ export function normalizeBountyRollovers(meta: MetaProgression): MetaProgression
       ...next,
       dailyChallengeBestDate: today,
       dailyChallengeBestScore: 0,
+    };
+    changed = true;
+  }
+  if (meta.dailyDealDate !== today) {
+    next = {
+      ...next,
+      dailyDealDate: today,
+      boughtDailyDeals: [],
     };
     changed = true;
   }
@@ -1249,6 +1361,14 @@ export function loadMeta(): MetaProgression {
       duelElo: Math.max(800, Number(parsed.duelElo) || 1000),
       codexKills: parsed.codexKills && typeof parsed.codexKills === 'object' ? { ...parsed.codexKills } : {},
       codexClaimed: Array.isArray(parsed.codexClaimed) ? parsed.codexClaimed : [],
+      boosterCharges: { ...emptyBoosterCharges(), ...(parsed.boosterCharges ?? {}) },
+      activeBoosters: Array.isArray(parsed.activeBoosters)
+        ? Array.from(new Set(parsed.activeBoosters)).filter((id): id is ShopBoosterId =>
+            ['gold_tonic', 'xp_surge', 'shield_cell', 'revive_feather', 'skill_core'].includes(id)
+          )
+        : [],
+      dailyDealDate: typeof parsed.dailyDealDate === 'string' ? parsed.dailyDealDate : base.dailyDealDate,
+      boughtDailyDeals: Array.isArray(parsed.boughtDailyDeals) ? parsed.boughtDailyDeals : [],
     };
     return normalizeBountyRollovers(loaded);
   } catch {

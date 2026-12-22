@@ -50,6 +50,7 @@ import {
   RelicSlot,
   RoomLobbyState,
   RoomSummary,
+  ShopBoosterId,
   TouchControlMode,
   TouchControlSize,
 } from '../game/types';
@@ -71,6 +72,7 @@ import {
   getCampInvestedGold,
   getDailyBounties,
   getDailyChallengeDef,
+  getDailyShopDeals,
   getDuelRankInfo,
   getMasteryInfo,
   getNextDailyStreakDay,
@@ -85,6 +87,7 @@ import {
   isStageUnlocked,
   REALM_META,
   RELIC_RARITY_META,
+  SHOP_BOOSTERS,
 } from '../game/upgrades';
 import type {
   DailyLeaderboardEntry,
@@ -191,6 +194,9 @@ interface TitleOverlayProps {
   onClaimDailyBounty: (id: string) => void;
   onClaimWeeklyBounty: (id: string) => void;
   onClaimCodexReward: (kind: EnemyKind, tier: 1 | 2) => void;
+  onBuyBooster: (id: ShopBoosterId) => void;
+  onToggleBooster: (id: ShopBoosterId) => void;
+  onBuyDailyDeal: (dealId: string) => RelicItem | null;
   onStart: () => void;
 }
 
@@ -250,6 +256,9 @@ export function TitleOverlay({
   onClaimDailyBounty,
   onClaimWeeklyBounty,
   onClaimCodexReward,
+  onBuyBooster,
+  onToggleBooster,
+  onBuyDailyDeal,
   onStart,
 }: TitleOverlayProps) {
   const [tab, setTab] = useState<HubTab>('play');
@@ -302,7 +311,7 @@ export function TitleOverlay({
     { id: 'play', label: 'Play' },
     { id: 'levels', label: 'Levels' },
     { id: 'heroes', label: 'Heroes' },
-    { id: 'upgrades', label: 'Forge & Camp' },
+    { id: 'upgrades', label: 'Shop & Camp' },
     { id: 'ranks', label: 'Ranks' },
     { id: 'multi', label: '1v1 / Co-op', note: mpRoom ? `(${mpRoom.players.length}/2)` : undefined },
     { id: 'records', label: 'Quests', note: totalQuestsReady > 0 ? `(${totalQuestsReady})` : undefined },
@@ -1981,6 +1990,120 @@ export function TitleOverlay({
 
           return (
             <div className="flex flex-col gap-4">
+              {/* Rotating Daily Supply Deals & Run Boosters Shop */}
+              <div className="pixel-panel p-4 sm:p-6 flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-pixel text-xl sm:text-2xl text-[#67e8f9]">Supply Shop &amp; Daily Deals</h2>
+                    <p className="text-xs text-[#94a3b8] mt-0.5">
+                      Stock up on single-run boosters, energy shields, and daily discounted crates
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 font-pixel text-sm sm:text-base text-[#fbbf24] tabular-nums">
+                    <PixelCoin size={19} />
+                    {meta.gold.toLocaleString()}
+                  </div>
+                </div>
+
+                {/* Daily Deals Strip */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {getDailyShopDeals(meta.dailyDealDate).map((deal) => {
+                    const bought = (meta.boughtDailyDeals ?? []).includes(deal.id);
+                    const canBuy = !bought && meta.gold >= deal.cost;
+                    return (
+                      <div
+                        key={deal.id}
+                        className="p-3 bg-[#121726] border-2 flex flex-col justify-between gap-2"
+                        style={{ borderColor: bought ? '#263044' : deal.accent }}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-pixel text-xs" style={{ color: bought ? '#64748b' : deal.accent }}>
+                              {deal.title}
+                            </span>
+                            <span className="text-[10px] line-through text-[#64748b] tabular-nums">
+                              {deal.originalCost}g
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#cbd5e1] mt-1">{deal.subtitle}</p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!canBuy}
+                          onClick={() => {
+                            const r = onBuyDailyDeal(deal.id);
+                            if (r) setForgeNotice(r);
+                          }}
+                          className={`pixel-btn min-h-[38px] w-full font-pixel text-xs tabular-nums ${
+                            bought
+                              ? 'bg-[#1a2232] text-[#4ade80] cursor-default'
+                              : canBuy
+                              ? 'bg-[#f59e0b] text-[#11151f] font-bold cursor-pointer'
+                              : 'bg-[#1e2433] text-[#64748b] cursor-not-allowed opacity-70'
+                          }`}
+                        >
+                          {bought ? 'CLAIMED' : `BUY · ${deal.cost}g`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Consumable Run Boosters */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {SHOP_BOOSTERS.map((b) => {
+                    const count = meta.boosterCharges?.[b.id] ?? 0;
+                    const equipped = (meta.activeBoosters ?? []).includes(b.id) && count > 0;
+                    const canAfford = meta.gold >= b.cost && count < b.maxStack;
+                    return (
+                      <div
+                        key={b.id}
+                        className="p-3 bg-[#151b2b] border border-[#2d374e] flex flex-col justify-between gap-2"
+                        style={equipped ? { borderColor: b.accent } : undefined}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-pixel text-xs" style={{ color: b.accent }}>{b.name}</span>
+                            <span className="text-[11px] font-mono text-[#e2e8f0] tabular-nums">
+                              x{count}/{b.maxStack}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#cbd5e1] mt-0.5">{b.description}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={!canAfford}
+                            onClick={() => onBuyBooster(b.id)}
+                            className={`pixel-btn flex-1 min-h-[36px] text-[11px] font-pixel tabular-nums ${
+                              canAfford
+                                ? 'bg-[#f59e0b] text-[#11151f] font-bold cursor-pointer'
+                                : 'bg-[#1e2433] text-[#64748b] cursor-not-allowed opacity-70'
+                            }`}
+                          >
+                            Buy {b.cost}g
+                          </button>
+                          <button
+                            type="button"
+                            disabled={count <= 0}
+                            onClick={() => onToggleBooster(b.id)}
+                            className={`pixel-btn min-h-[36px] px-2.5 text-[10px] font-pixel ${
+                              equipped
+                                ? 'bg-[#0e3a46] border-[#67e8f9] text-[#67e8f9] cursor-pointer'
+                                : count > 0
+                                ? 'bg-[#1e2638] text-[#cbd5e1] cursor-pointer'
+                                : 'bg-[#161c2a] text-[#475569] cursor-not-allowed opacity-60'
+                            }`}
+                          >
+                            {equipped ? 'ON' : 'OFF'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Camp Upgrades & Ascension Prestige */}
               <div className="pixel-panel p-4 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-4">

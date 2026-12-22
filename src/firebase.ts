@@ -36,8 +36,9 @@ import {
   RoomLobbyState,
   RoomPlayerInfo,
   RoomSummary,
+  ShopBoosterId,
 } from './game/types';
-import { defaultMeta, emptyBountyProgress, normalizeBountyRollovers } from './game/upgrades';
+import { defaultMeta, emptyBoosterCharges, emptyBountyProgress, normalizeBountyRollovers } from './game/upgrades';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyBrw7x8MHnEi8ikNBUvkd_Mc8w-f8bLYuA',
@@ -224,6 +225,22 @@ function sanitizeMetaPayload(meta: MetaProgression): MetaProgression {
           )
         : {},
     codexClaimed: Array.isArray(normalized.codexClaimed) ? normalized.codexClaimed.slice(0, 80) : [],
+    boosterCharges: {
+      ...emptyBoosterCharges(),
+      ...Object.fromEntries(
+        (['gold_tonic', 'xp_surge', 'shield_cell', 'revive_feather', 'skill_core'] as ShopBoosterId[]).map((id) => [
+          id,
+          Math.max(0, Math.min(20, Math.floor(Number(normalized.boosterCharges?.[id]) || 0))),
+        ])
+      ),
+    } as Record<ShopBoosterId, number>,
+    activeBoosters: Array.isArray(normalized.activeBoosters)
+      ? Array.from(new Set(normalized.activeBoosters)).filter((id): id is ShopBoosterId =>
+          ['gold_tonic', 'xp_surge', 'shield_cell', 'revive_feather', 'skill_core'].includes(id)
+        )
+      : [],
+    dailyDealDate: typeof normalized.dailyDealDate === 'string' ? normalized.dailyDealDate : base.dailyDealDate,
+    boughtDailyDeals: Array.isArray(normalized.boughtDailyDeals) ? normalized.boughtDailyDeals.slice(0, 12) : [],
   };
 }
 
@@ -382,6 +399,23 @@ export function mergeMetaProgress(localMeta: MetaProgression, cloudMeta: Partial
     bestDuelStreak: Math.max(localMeta.bestDuelStreak, Number(cloudMeta.bestDuelStreak) || 0),
     codexKills: mergedCodexKills,
     codexClaimed: mergedCodexClaimed,
+    boosterCharges: {
+      ...emptyBoosterCharges(),
+      ...Object.fromEntries(
+        (['gold_tonic', 'xp_surge', 'shield_cell', 'revive_feather', 'skill_core'] as ShopBoosterId[]).map((id) => [
+          id,
+          Math.max(localMeta.boosterCharges?.[id] ?? 0, Number(cloudMeta.boosterCharges?.[id]) || 0),
+        ])
+      ),
+    } as Record<ShopBoosterId, number>,
+    activeBoosters: localMeta.activeBoosters ?? [],
+    dailyDealDate: today,
+    boughtDailyDeals: Array.from(
+      new Set([
+        ...(localMeta.dailyDealDate === today ? localMeta.boughtDailyDeals ?? [] : []),
+        ...(cloudMeta.dailyDealDate === today ? cloudMeta.boughtDailyDeals ?? [] : []),
+      ])
+    ),
   });
 }
 

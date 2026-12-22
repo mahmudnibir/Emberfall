@@ -26,6 +26,7 @@ import {
   MutatorFlags,
   RoomLobbyState,
   RoomSummary,
+  ShopBoosterId,
   TouchControlMode,
   TouchControlSize,
 } from './game/types';
@@ -141,6 +142,10 @@ function buildMetaSyncSig(m: MetaProgression): string {
     m.bestDuelStreak,
     m.codexKills,
     m.codexClaimed,
+    m.boosterCharges,
+    m.activeBoosters,
+    m.dailyDealDate,
+    m.boughtDailyDeals,
   ]);
 }
 
@@ -255,6 +260,9 @@ export default function App() {
           classMasteryXp: { ...m.classMasteryXp },
           codexKills: { ...(m.codexKills ?? {}) },
           codexClaimed: [...(m.codexClaimed ?? [])],
+          boosterCharges: { ...(m.boosterCharges ?? { gold_tonic: 0, xp_surge: 0, shield_cell: 0, revive_feather: 0, skill_core: 0 }) },
+          activeBoosters: [...(m.activeBoosters ?? [])],
+          boughtDailyDeals: [...(m.boughtDailyDeals ?? [])],
         });
       }
     });
@@ -281,6 +289,9 @@ export default function App() {
       classMasteryXp: { ...initialMeta.classMasteryXp },
       codexKills: { ...(initialMeta.codexKills ?? {}) },
       codexClaimed: [...(initialMeta.codexClaimed ?? [])],
+      boosterCharges: { ...(initialMeta.boosterCharges ?? { gold_tonic: 0, xp_surge: 0, shield_cell: 0, revive_feather: 0, skill_core: 0 }) },
+      activeBoosters: [...(initialMeta.activeBoosters ?? [])],
+      boughtDailyDeals: [...(initialMeta.boughtDailyDeals ?? [])],
     });
     engine.start();
 
@@ -330,7 +341,7 @@ export default function App() {
     };
 
     const onBlur = () => {
-      ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].forEach((k) =>
+      ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift'].forEach((k) =>
         engineRef.current?.setKey(k, false)
       );
     };
@@ -598,6 +609,9 @@ export default function App() {
   const handleClaimDailyBounty = (id: string) => engineRef.current?.claimDailyBounty(id);
   const handleClaimWeeklyBounty = (id: string) => engineRef.current?.claimWeeklyBounty(id);
   const handleClaimCodexReward = (kind: EnemyKind, tier: 1 | 2) => engineRef.current?.claimCodexReward(kind, tier);
+  const handleBuyBooster = (id: ShopBoosterId) => engineRef.current?.buyBooster(id);
+  const handleToggleBooster = (id: ShopBoosterId) => engineRef.current?.toggleActiveBooster(id);
+  const handleBuyDailyDeal = (dealId: string) => engineRef.current?.buyDailyDeal(dealId) ?? null;
   const handleAscendCamp = () => engineRef.current?.ascendCamp();
   const handleReturnTitle = () => engineRef.current?.returnToTitle();
   const handleTogglePause = () => engineRef.current?.togglePause();
@@ -768,6 +782,25 @@ export default function App() {
                   </span>
                 </div>
               )}
+              {hud.shieldHp > 0 && (
+                <div className="flex flex-col gap-0.5 pt-0.5">
+                  <div className="flex items-center justify-between text-[9px] sm:text-[10px] font-pixel text-[#67e8f9] tabular-nums">
+                    <span>SHIELD</span>
+                    <span>{hud.shieldHp}/{Math.max(hud.shieldHp, hud.maxShieldHp)}</span>
+                  </div>
+                  <div className="h-1.5 w-full bg-[#132433] overflow-hidden">
+                    <div
+                      className="h-full bg-[#67e8f9] transition-[width] duration-100"
+                      style={{ width: `${Math.min(100, (hud.shieldHp / Math.max(1, hud.maxShieldHp)) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+              {hud.reviveReady && (
+                <div className="text-[9px] font-pixel text-[#fb7185] pt-0.5">
+                  ✦ Phoenix Revive Ready
+                </div>
+              )}
               {hud.activeBuff && (
                 <div className="flex items-center justify-between text-[10px] font-semibold text-[#fb923c] tabular-nums">
                   <span className="inline-flex items-center gap-1">
@@ -821,9 +854,12 @@ export default function App() {
             {/* Right: Counters, Fullscreen, Minimap, Mute, Pause/Leave */}
             <div className="pointer-events-auto flex items-center gap-1 bg-[#0e131e]/86 border border-[#2b3449] px-1.5 sm:px-2.5 py-1">
               <div className="hidden lg:flex items-center gap-3 text-xs tabular-nums mr-1.5">
-                <span className="inline-flex items-center gap-1.5 text-[#fbbf24]">
+                <span className={`inline-flex items-center gap-1.5 ${hud.inSpaceRealm ? 'text-[#67e8f9]' : 'text-[#fbbf24]'}`}>
                   <PixelCoin size={16} />
                   {hud.gold}
+                  {hud.coinStreak >= 2 && (
+                    <span className="font-pixel text-[10px] text-[#fde047]">x{hud.coinMult.toFixed(1)}</span>
+                  )}
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-[#e2e8f0]">
                   <PixelSkull size={15} />
@@ -910,6 +946,13 @@ export default function App() {
           {hud.gameMode === 'duel_1v1' && hud.duelSuddenDeath && (
             <div className="mx-auto bg-[#36101b]/92 border border-[#f43f5e] px-3 py-0.5 text-[10px] font-pixel text-[#fecdd3] animate-pulse whitespace-nowrap">
               SUDDEN DEATH · RING {Math.round(hud.duelRingRadius)}px · STAY INSIDE
+            </div>
+          )}
+
+          {/* Zero-G Space Flight Controls Hint */}
+          {hud.inSpaceRealm && hud.state === 'PLAYING' && (
+            <div className="mx-auto bg-[#081226]/86 border border-[#67e8f9]/60 px-3 py-0.5 text-[10px] font-pixel text-[#a5f3fc] whitespace-nowrap">
+              {hud.braking ? 'RETRO-BRAKE ENGAGED' : 'ZERO-G · WASD THRUST · SHIFT WARP · SPACE BRAKE'}
             </div>
           )}
 
@@ -1021,8 +1064,8 @@ export default function App() {
             [
               {
                 slot: 'dash' as const,
-                label: 'Dash',
-                keyCap: 'Space',
+                label: hud.inSpaceRealm ? 'Warp' : 'Dash',
+                keyCap: hud.inSpaceRealm ? 'Shift' : 'Space',
                 boostKey: '1',
                 ratio: hud.dashReadyRatio,
                 activeCls: 'bg-gradient-to-b from-[#2563eb] to-[#1e3a8a] border-[#93c5fd] border-b-[#0f172a] text-[#eff6ff]',
@@ -1170,6 +1213,24 @@ export default function App() {
         />
       )}
 
+      {/* Touch Retro-Brake Button in Space Realm */}
+      {showMobileControls && hud?.inSpaceRealm && (
+        <button
+          type="button"
+          onPointerDown={() => engineRef.current?.setBrakeHeld(true)}
+          onPointerUp={() => engineRef.current?.setBrakeHeld(false)}
+          onPointerLeave={() => engineRef.current?.setBrakeHeld(false)}
+          onPointerCancel={() => engineRef.current?.setBrakeHeld(false)}
+          className={`fixed bottom-28 left-4 z-20 px-3 py-2 font-pixel text-[10px] border-2 ${
+            hud.braking
+              ? 'bg-[#fde047] text-[#11151f] border-[#fef9c3]'
+              : 'bg-[#0b162c]/90 text-[#67e8f9] border-[#67e8f9]/80'
+          }`}
+        >
+          BRAKE
+        </button>
+      )}
+
       {/* State Overlays */}
       {hud?.state === 'TITLE_MENU' && (
         <TitleOverlay
@@ -1232,6 +1293,9 @@ export default function App() {
           onClaimDailyBounty={handleClaimDailyBounty}
           onClaimWeeklyBounty={handleClaimWeeklyBounty}
           onClaimCodexReward={handleClaimCodexReward}
+          onBuyBooster={handleBuyBooster}
+          onToggleBooster={handleToggleBooster}
+          onBuyDailyDeal={handleBuyDailyDeal}
           onStart={handleStart}
         />
       )}

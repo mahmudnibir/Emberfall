@@ -36,6 +36,7 @@ import {
   RingEffect,
   RoomLobbyState,
   RoomPlayerInfo,
+  ShopBoosterId,
   SkillRanks,
   SkillSlotId,
   SlashEffect,
@@ -51,11 +52,13 @@ import {
   computeEquippedRelicBonuses,
   DAILY_STREAK_REWARDS,
   DIFFICULTIES,
+  emptyBoosterCharges,
   FLOOR_THEMES,
   getCampCost,
   getCampInvestedGold,
   getDailyBounties,
   getDailyChallengeDef,
+  getDailyShopDeals,
   getFloorTheme,
   getMasteryInfo,
   getNextDailyStreakDay,
@@ -73,6 +76,7 @@ import {
   RELIC_RARITY_META,
   rollRelicItem,
   saveMeta,
+  SHOP_BOOSTERS,
   UPGRADE_CATALOG,
 } from './upgrades';
 
@@ -97,6 +101,7 @@ export interface InputState {
   mouseWorldX: number;
   mouseWorldY: number;
   mouseActive: boolean;
+  brake: boolean;
 }
 
 export class GameEngine {
@@ -165,6 +170,16 @@ export class GameEngine {
   private cameraY = ARENA_H / 2;
   private worldTime = 0;
   private ambientEmbers: Array<{ x: number; y: number; vx: number; vy: number; s: number; a: number }> = [];
+  private spaceStars: Array<{ x: number; y: number; size: number; parallax: number; alpha: number; color: string; twinkle: number }> = [];
+  private spaceComet: { x: number; y: number; vx: number; vy: number; life: number; maxLife: number } | null = null;
+  private spaceCometTimer = 4.5;
+  private coinStreak = 0;
+  private coinStreakTimer = 0;
+  private hasGoldTonic = false;
+  private hasXpSurge = false;
+  private hasReviveFeather = false;
+  private energyShield = 0;
+  private maxEnergyShield = 0;
 
   private upgradeLevels = new Map<string, number>();
   private mysteryChoices: MysteryChoice[] = [];
@@ -207,6 +222,7 @@ export class GameEngine {
     mouseWorldX: ARENA_W / 2,
     mouseWorldY: ARENA_H / 2,
     mouseActive: false,
+    brake: false,
   };
 
   private tilePatternCanvas: HTMLCanvasElement | null = null;
@@ -480,7 +496,8 @@ export class GameEngine {
 
   private getTotalGoldMultiplier(): number {
     const relicBonus = computeEquippedRelicBonuses(this.meta);
-    return 1 + this.meta.campRanks.greed * 0.2 + this.meta.prestigeLevel * 0.2 + relicBonus.goldPct / 100;
+    const tonicBonus = this.hasGoldTonic ? 0.5 : 0;
+    return 1 + this.meta.campRanks.greed * 0.2 + this.meta.prestigeLevel * 0.2 + relicBonus.goldPct / 100 + tonicBonus;
   }
 
   private insertRelicIntoBag(relic: RelicItem): boolean {
@@ -613,6 +630,75 @@ export class GameEngine {
       this.resetWorld(this.meta.selectedClass, true);
     }
     this.pushHud();
+  }
+
+  buyBooster(id: ShopBoosterId): boolean {
+    const def = SHOP_BOOSTERS.find((b) => b.id === id);
+    if (!def) return false;
+    const charges = this.meta.boosterCharges ?? emptyBoosterCharges();
+    const cur = charges[id] ?? 0;
+    if (cur >= def.maxStack || this.meta.gold < def.cost) return false;
+    this.meta.gold -= def.cost;
+    this.meta.boosterCharges = { ...charges, [id]: cur + 1 };
+    if (!this.meta.activeBoosters.includes(id)) {
+      this.meta.activeBoosters = [...this.meta.activeBoosters, id];
+    }
+    saveMeta(this.meta);
+    sound.playPickup('gold');
+    this.showToast(`Bought ${def.name}`, `${def.shortLabel} equipped for next run`, def.accent);
+    this.pushHud();
+    return true;
+  }
+
+  toggleActiveBooster(id: ShopBoosterId) {
+    const charges = this.meta.boosterCharges ?? emptyBoosterCharges();
+    const has = (charges[id] ?? 0) > 0;
+    const active = this.meta.activeBoosters.includes(id);
+    if (active) {
+      this.meta.activeBoosters = this.meta.activeBoosters.filter((b) => b !== id);
+      sound.playClick();
+    } else if (has) {
+      this.meta.activeBoosters = [...this.meta.activeBoosters, id];
+      sound.playClick();
+    }
+    saveMeta(this.meta);
+    this.pushHud();
+  }
+
+  buyDailyDeal(dealId: string): RelicItem | null {
+    this.meta = normalizeBountyRollovers(this.meta);
+    if (this.meta.boughtDailyDeals.includes(dealId)) return null;
+    const deal = getDailyShopDeals(this.meta.dailyDealDate).find((d) => d.id === dealId);
+    if (!deal || this.meta.gold < deal.cost) return null;
+    this.meta.gold -= deal.cost;
+    this.meta.boughtDailyDeals = [...this.meta.boughtDailyDeals, dealId];
+    let grantedRelic: RelicItem | null = null;
+    const charges = { ...emptyBoosterCharges(), ...(this.meta.boosterCharges ?? {}) };
+    const equipSet = new Set(this.meta.activeBoosters);
+    if (deal.kind === 'epic_relic') {
+      const rarity: RelicRarity = Math.random() < 0.22 ? 'mythic' : 'epic';
+      grantedRelic = rollRelicItem(rarity);
+      this.insertRelicIntoBag(grantedRelic);
+    } else if (deal.kind === 'booster_bundle') {
+      charges.gold_tonic = Math.min(10, charges.gold_tonic + 1);
+      charges.shield_cell = Math.min(10, charges.shield_cell + 1);
+      charges.xp_surge = Math.min(10, charges.xp_surge + 1);
+      equipSet.add('gold_tonic');
+      equipSet.add('shield_cell');
+      equipSet.add('xp_surge');
+    } else if (deal.kind === 'credit_crate') {
+      charges.skill_core = Math.min(10, charges.skill_core + 2);
+      charges.revive_feather = Math.min(5, charges.revive_feather + 1);
+      equipSet.add('skill_core');
+      equipSet.add('revive_feather');
+    }
+    this.meta.boosterCharges = charges;
+    this.meta.activeBoosters = Array.from(equipSet);
+    saveMeta(this.meta);
+    sound.playChest();
+    this.showToast('Daily Supply Claimed!', deal.title, deal.accent);
+    this.pushHud();
+    return grantedRelic;
   }
 
   fuseRelics(rarity: 'common' | 'rare' | 'epic'): RelicItem | null {
@@ -1260,13 +1346,24 @@ export class GameEngine {
     this.player.attackAnimTimer = 0.24;
   }
 
+  setBrakeHeld(held: boolean) {
+    this.input.brake = held;
+  }
+
   setKey(key: string, pressed: boolean) {
     const k = key.toLowerCase();
     if (k === 'w' || k === 'arrowup') this.input.up = pressed;
     if (k === 's' || k === 'arrowdown') this.input.down = pressed;
     if (k === 'a' || k === 'arrowleft') this.input.left = pressed;
     if (k === 'd' || k === 'arrowright') this.input.right = pressed;
-    if (pressed && (k === ' ' || k === 'shift')) {
+    if (k === ' ') {
+      this.input.brake = pressed;
+      // In Realms I & II, Space still dashes immediately; in Space Realm (III), Space is Retro-Brake & Shift is Warp Dash
+      if (pressed && getFloorTheme(this.themeFloor).realm !== 3) {
+        this.input.dashQueued = true;
+      }
+    }
+    if (pressed && k === 'shift') {
       this.input.dashQueued = true;
     }
     if (pressed && k === 'e') {
@@ -1347,6 +1444,20 @@ export class GameEngine {
         vy: -14 - Math.random() * 20,
         s: Math.random() > 0.7 ? 3 : 2,
         a: 0.35 + Math.random() * 0.5,
+      });
+    }
+    this.spaceStars = [];
+    const starPalette = ['#f8fafc', '#e0f2fe', '#a5f3fc', '#e9d5ff', '#fef08a'];
+    for (let i = 0; i < 160; i++) {
+      const layer = i < 90 ? 0.14 : i < 135 ? 0.32 : 0.62;
+      this.spaceStars.push({
+        x: Math.random() * 1800,
+        y: Math.random() * 1200,
+        size: layer > 0.5 ? 3 : layer > 0.25 ? 2 : 1.5,
+        parallax: layer,
+        alpha: 0.35 + Math.random() * 0.65,
+        color: starPalette[Math.floor(Math.random() * starPalette.length)],
+        twinkle: Math.random() * Math.PI * 2,
       });
     }
   }
@@ -1496,6 +1607,56 @@ export class GameEngine {
     this.frostTimer = 3.2;
     this.emberTimer = 2.4;
 
+    this.hasGoldTonic = false;
+    this.hasXpSurge = false;
+    this.hasReviveFeather = false;
+    this.energyShield = 0;
+    this.maxEnergyShield = 0;
+    this.coinStreak = 0;
+    this.coinStreakTimer = 0;
+
+    // Consume equipped Run Boosters from Shop on real run start (never in preview or 1v1 PvP)
+    if (!isPreview && this.mpMode !== 'duel_1v1' && this.meta.activeBoosters?.length) {
+      const charges = { ...emptyBoosterCharges(), ...(this.meta.boosterCharges ?? {}) };
+      const stillActive: ShopBoosterId[] = [];
+      const consumedLabels: string[] = [];
+      for (const bId of this.meta.activeBoosters) {
+        if ((charges[bId] ?? 0) > 0) {
+          charges[bId] -= 1;
+          if (bId === 'gold_tonic') {
+            this.hasGoldTonic = true;
+            consumedLabels.push('+50% Gold');
+          } else if (bId === 'xp_surge') {
+            this.hasXpSurge = true;
+            consumedLabels.push('+50% XP');
+          } else if (bId === 'shield_cell') {
+            this.energyShield = 65;
+            this.maxEnergyShield = 65;
+            consumedLabels.push('+65 Shield');
+          } else if (bId === 'revive_feather') {
+            this.hasReviveFeather = true;
+            consumedLabels.push('Revive Core');
+          } else if (bId === 'skill_core') {
+            this.skillPoints += 1;
+            consumedLabels.push('+1 Skill Pt');
+          }
+          if (charges[bId] > 0) stillActive.push(bId);
+        }
+      }
+      this.meta.boosterCharges = charges;
+      this.meta.activeBoosters = stillActive;
+      saveMeta(this.meta);
+      if (consumedLabels.length > 0) {
+        this.showToast('Boosters Active!', consumedLabels.join(' · '), '#67e8f9');
+      }
+    }
+
+    // Starweaver Space Realm passive: wider Stellar Credit magnet & faster thruster warp recharge
+    if (heroId === 'starweaver' && getFloorTheme(this.themeFloor).realm === 3) {
+      this.player.magnetRadius = Math.round(this.player.magnetRadius * 1.35);
+      this.player.dashCooldown = Math.max(0.62, this.player.dashCooldown * 0.82);
+    }
+
     this.setupFloorProps();
     this.setupBiomeHazards();
     this.cachedThemeKey = '';
@@ -1503,7 +1664,12 @@ export class GameEngine {
     this.cameraY = this.player.y;
 
     if (isPreview) {
-      if (getFloorTheme(this.themeFloor).realm === 2) {
+      const pRealm = getFloorTheme(this.themeFloor).realm;
+      if (pRealm === 3) {
+        this.spawnEnemy('drone', ARENA_W / 2 - 210, ARENA_H / 2 + 110);
+        this.spawnEnemy('rift_stalker', ARENA_W / 2 + 225, ARENA_H / 2 - 55);
+        this.spawnEnemy('plasma_core', ARENA_W / 2 - 185, ARENA_H / 2 - 135);
+      } else if (pRealm === 2) {
         this.spawnEnemy('scorpion', ARENA_W / 2 - 220, ARENA_H / 2 + 120);
         this.spawnEnemy('jelly', ARENA_W / 2 + 230, ARENA_H / 2 - 60);
         this.spawnEnemy('treant', ARENA_W / 2 - 190, ARENA_H / 2 - 140);
@@ -1760,6 +1926,33 @@ export class GameEngine {
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) this.combo = 0;
+    }
+    if (this.coinStreakTimer > 0) {
+      this.coinStreakTimer -= dt;
+      if (this.coinStreakTimer <= 0) this.coinStreak = 0;
+    }
+
+    // Space Realm comet streaks
+    if (getFloorTheme(this.themeFloor).realm === 3) {
+      if (this.spaceComet) {
+        this.spaceComet.life -= dt;
+        this.spaceComet.x += this.spaceComet.vx * dt;
+        this.spaceComet.y += this.spaceComet.vy * dt;
+        if (this.spaceComet.life <= 0) this.spaceComet = null;
+      } else {
+        this.spaceCometTimer -= dt;
+        if (this.spaceCometTimer <= 0) {
+          this.spaceCometTimer = 5 + Math.random() * 6;
+          this.spaceComet = {
+            x: -80,
+            y: 40 + Math.random() * (this.viewH * 0.55),
+            vx: 520 + Math.random() * 240,
+            vy: 140 + Math.random() * 120,
+            life: 2.2,
+            maxLife: 2.2,
+          };
+        }
+      }
     }
 
     // Dramatic boss death multi-stage shockwave & gate unlock delay
@@ -2076,13 +2269,13 @@ export class GameEngine {
     const isReef = curTheme.tileStyle === 'reef';
     const isSand = curTheme.tileStyle === 'sand';
 
-    // Trigger Dash (Space Realm has longer zero-G thruster dash!)
+    // Trigger Dash / Space Afterburner Warp
     if (this.input.dashQueued) {
       this.input.dashQueued = false;
       if (p.dashTimer <= 0 && p.dashActiveTimer <= 0) {
         p.dashTimer = p.dashCooldown;
-        p.dashActiveTimer = isSpace ? 0.25 : 0.19;
-        p.invulnTimer = Math.max(p.invulnTimer, isSpace ? 0.3 : 0.25);
+        p.dashActiveTimer = isSpace ? 0.28 : 0.19;
+        p.invulnTimer = Math.max(p.invulnTimer, isSpace ? 0.34 : 0.25);
         if (this.mpMode === 'duel_1v1') {
           this.netClient?.sendDashInvuln();
         }
@@ -2094,7 +2287,10 @@ export class GameEngine {
           p.dashDirY = 0;
         }
         sound.playDash();
-        this.spawnDustBurst(p.x, p.y + 10, isSpace ? 10 : 7, isSpace ? '#67e8f9' : '#cbd5e1');
+        if (isSpace) {
+          this.spawnRing(p.x, p.y, 6, 48, 0.28, '#67e8f9', 3);
+        }
+        this.spawnDustBurst(p.x, p.y + 10, isSpace ? 12 : 7, isSpace ? '#67e8f9' : '#cbd5e1');
       }
     }
 
@@ -2124,24 +2320,24 @@ export class GameEngine {
       }
     }
 
-    // Movement integration with Realm-specific traction/momentum
+    // Movement integration with Realm-specific flight/traction physics
     if (p.dashActiveTimer > 0) {
       p.dashActiveTimer -= dt;
-      const dashSpeed = p.moveSpeed * (isSpace ? 3.25 : isSand ? 2.72 : 2.95);
+      const dashSpeed = p.moveSpeed * (isSpace ? 3.55 : isSand ? 2.72 : 2.95);
       p.vx = p.dashDirX * dashSpeed;
       p.vy = p.dashDirY * dashSpeed;
-      if (isSpace && Math.random() < 0.7) {
+      if (isSpace && Math.random() < 0.85) {
         this.particles.push({
-          x: p.x - p.dashDirX * 10 + (Math.random() - 0.5) * 8,
-          y: p.y + 4 - p.dashDirY * 10,
+          x: p.x - p.dashDirX * 14 + (Math.random() - 0.5) * 10,
+          y: p.y + 4 - p.dashDirY * 14,
           z: 4,
-          vx: -p.dashDirX * 90,
-          vy: -p.dashDirY * 90,
-          vz: 10,
+          vx: -p.dashDirX * 140,
+          vy: -p.dashDirY * 140,
+          vz: 8,
           size: 4,
           color: Math.random() < 0.5 ? '#67e8f9' : '#e879f9',
-          life: 0.25,
-          maxLife: 0.25,
+          life: 0.3,
+          maxLife: 0.3,
           gravity: 0,
           fade: true,
         });
@@ -2156,10 +2352,61 @@ export class GameEngine {
           frame: 0,
         });
       }
+    } else if (isSpace) {
+      // Realm III: True Zero-G Newtonian RCS Thruster Flight + Space Retro-Brake Stabilizer!
+      const braking = this.input.brake;
+      const topSpeed = p.moveSpeed * 1.16;
+      const thrust = braking ? 0 : topSpeed * 4.2;
+      if (!braking && len > 0.08) {
+        p.vx += mx * thrust * dt;
+        p.vy += my * thrust * dt;
+        // Emit opposite-direction ion thruster exhaust
+        if (Math.random() < 0.65) {
+          this.particles.push({
+            x: p.x - mx * 14 + (Math.random() - 0.5) * 6,
+            y: p.y + 2 - my * 14 + (Math.random() - 0.5) * 6,
+            z: 2,
+            vx: -mx * (95 + Math.random() * 65) + (Math.random() - 0.5) * 28,
+            vy: -my * (95 + Math.random() * 65) + (Math.random() - 0.5) * 28,
+            vz: 0,
+            size: Math.random() < 0.5 ? 3 : 4,
+            color: Math.random() < 0.6 ? '#67e8f9' : '#a855f7',
+            life: 0.24,
+            maxLife: 0.24,
+            gravity: 0,
+            fade: true,
+          });
+        }
+      }
+      // Low drift damping while coasting; crisp retro-brake damping while holding Space
+      const damp = braking ? 13.5 : len > 0.08 ? 2.1 : 1.45;
+      p.vx *= Math.exp(-damp * dt);
+      p.vy *= Math.exp(-damp * dt);
+      const curSpd = Math.hypot(p.vx, p.vy);
+      if (curSpd > topSpeed) {
+        p.vx = (p.vx / curSpd) * topSpeed;
+        p.vy = (p.vy / curSpd) * topSpeed;
+      }
+      if (braking && curSpd > 24 && Math.random() < 0.5) {
+        this.particles.push({
+          x: p.x + (Math.random() - 0.5) * 14,
+          y: p.y + 4 + (Math.random() - 0.5) * 10,
+          z: 3,
+          vx: (p.vx / curSpd) * 70,
+          vy: (p.vy / curSpd) * 70,
+          vz: 0,
+          size: 3,
+          color: '#fde047',
+          life: 0.18,
+          maxLife: 0.18,
+          gravity: 0,
+          fade: true,
+        });
+      }
     } else {
-      // Realm III: low-G momentum drift · Realm II Reef: slick slide · Sand: heavy footing · Realm I: crisp stone
-      const damping = isSpace ? 5.2 : isReef ? 7.8 : isSand ? 13.5 : 19;
-      const speedMult = isSand ? 0.92 : isSpace ? 1.05 : 1;
+      // Realm II Reef: slick slide · Sand: heavy footing · Realm I: crisp stone
+      const damping = isReef ? 7.8 : isSand ? 13.5 : 19;
+      const speedMult = isSand ? 0.92 : 1;
       const accel = 1 - Math.exp(-damping * dt);
       p.vx += (mx * p.moveSpeed * speedMult - p.vx) * accel;
       p.vy += (my * p.moveSpeed * speedMult - p.vy) * accel;
@@ -2742,30 +2989,39 @@ export class GameEngine {
     }
 
     if (heroId === 'starweaver') {
-      // Starfall Barrage: 10+ cosmic plasma bolts + shock ring
-      const r = Math.round(145 * radiusBonus);
-      this.spawnRing(p.x, p.y, 16, r, 0.36, '#67e8f9', 5, true);
-      this.spawnRing(p.x, p.y, 10, r * 0.65, 0.28, '#e879f9', 3);
-      this.spawnBurst(p.x, p.y, 24, '#a5f3fc', 240);
-      for (const e of this.enemies) {
-        if (Math.hypot(e.x - p.x, e.y - p.y) <= r + e.radius) {
-          this.damageEnemy(e, p.damage * 2.2 * skillMult, Math.atan2(e.y - p.y, e.x - p.x), 240, true, false, 'shock');
+      // Orbital Strike: calls down targeted plasma comet blasts + expanding star-ring around nearby foes!
+      sound.playLightning();
+      const r = Math.round(155 * radiusBonus);
+      this.spawnRing(p.x, p.y, 16, r, 0.4, '#67e8f9', 5, true);
+      this.spawnRing(p.x, p.y, 8, r * 0.65, 0.3, '#e879f9', 3);
+      const strikes = [...this.enemies]
+        .filter((e) => e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) <= 340)
+        .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))
+        .slice(0, 4 + s1Bonus);
+      for (const target of strikes) {
+        this.spawnLightningArc(target.x + 26, target.y - 260, target.x, target.y, '#67e8f9');
+        this.spawnRing(target.x, target.y, 8, 68, 0.34, '#e879f9', 4, true);
+        this.spawnBurst(target.x, target.y, 14, '#a5f3fc', 210);
+        for (const e of [...this.enemies]) {
+          if (Math.hypot(e.x - target.x, e.y - target.y) <= 72 + e.radius) {
+            this.damageEnemy(e, p.damage * 2.55 * skillMult, Math.atan2(e.y - target.y, e.x - target.x), 210, true, false, 'shock');
+          }
         }
       }
-      const starCount = 10 + s1Bonus * 2;
+      const starCount = 8 + s1Bonus * 2;
       for (let i = 0; i < starCount; i++) {
         const ang = (i / starCount) * Math.PI * 2 + p.aimAngle;
         const proj: ProjectileEntity = {
-          x: p.x + Math.cos(ang) * 16,
-          y: p.y + Math.sin(ang) * 16,
-          vx: Math.cos(ang) * 510,
-          vy: Math.sin(ang) * 510,
+          x: p.x + Math.cos(ang) * 18,
+          y: p.y + Math.sin(ang) * 18,
+          vx: Math.cos(ang) * 535,
+          vy: Math.sin(ang) * 535,
           radius: 7,
           damage: p.damage * 1.45 * skillMult,
-          life: 0.9,
-          maxLife: 0.9,
+          life: 0.92,
+          maxLife: 0.92,
           fromPlayer: true,
-          color: i % 2 === 0 ? '#67e8f9' : '#c084fc',
+          color: i % 2 === 0 ? '#67e8f9' : '#e879f9',
           coreColor: '#ffffff',
           pierce: 3,
           hitIds: new Set(),
@@ -2934,22 +3190,23 @@ export class GameEngine {
     }
 
     if (heroId === 'starweaver') {
-      // Singularity: pulls all enemies toward target point & crushes them!
+      // Black Hole: deploys swirling event-horizon pull vortex crushing foes inward!
       sound.playShatter();
-      const tx = Math.max(WALL_PAD + 60, Math.min(ARENA_W - WALL_PAD - 60, p.x + Math.cos(p.aimAngle) * 165));
-      const ty = Math.max(WALL_PAD + 60, Math.min(ARENA_H - WALL_PAD - 60, p.y + Math.sin(p.aimAngle) * 165));
-      const r = 165 + lvl * 22;
-      const dmg = p.damage * (2.4 + lvl * 0.58) * dmgMult;
-      this.spawnRing(tx, ty, r, 10, 0.52, '#c084fc', 6, true);
-      this.spawnRing(tx, ty, 12, r * 0.72, 0.44, '#67e8f9', 4);
-      this.spawnBurst(tx, ty, 24, '#e879f9', 200);
+      const tx = Math.max(WALL_PAD + 60, Math.min(ARENA_W - WALL_PAD - 60, p.x + Math.cos(p.aimAngle) * 175));
+      const ty = Math.max(WALL_PAD + 60, Math.min(ARENA_H - WALL_PAD - 60, p.y + Math.sin(p.aimAngle) * 175));
+      const r = 180 + lvl * 24;
+      const dmg = p.damage * (2.6 + lvl * 0.62) * dmgMult;
+      this.spawnRing(tx, ty, r, 10, 0.58, '#a855f7', 7, true);
+      this.spawnRing(tx, ty, r * 0.68, 6, 0.48, '#67e8f9', 4);
+      this.spawnBurst(tx, ty, 28, '#e879f9', 220);
+      this.texts.push({ x: tx, y: ty - 28, vy: -36, text: 'BLACK HOLE!', color: '#e879f9', life: 0.72, maxLife: 0.72, scale: 1.1 });
       for (const e of [...this.enemies]) {
         const d = Math.hypot(e.x - tx, e.y - ty);
         if (d <= r + e.radius) {
           const pullAng = Math.atan2(ty - e.y, tx - e.x);
-          e.knockX += Math.cos(pullAng) * 280;
-          e.knockY += Math.sin(pullAng) * 280;
-          e.slowTimer = Math.max(e.slowTimer, 2.2);
+          e.knockX += Math.cos(pullAng) * 340;
+          e.knockY += Math.sin(pullAng) * 340;
+          e.slowTimer = Math.max(e.slowTimer, 2.5);
           this.damageEnemy(e, dmg, pullAng, 0, true, false, 'shock');
         }
       }
@@ -3026,9 +3283,13 @@ export class GameEngine {
       p.x = Math.max(WALL_PAD + 20, Math.min(ARENA_W - WALL_PAD - 20, p.x - Math.cos(p.aimAngle) * 110));
       p.y = Math.max(WALL_PAD + 24, Math.min(ARENA_H - WALL_PAD - 20, p.y - Math.sin(p.aimAngle) * 110));
     } else if (heroId === 'starweaver') {
-      // Phase Shift: warp forward in zero-G
-      p.x = Math.max(WALL_PAD + 20, Math.min(ARENA_W - WALL_PAD - 20, p.x + Math.cos(p.aimAngle) * 130));
-      p.y = Math.max(WALL_PAD + 24, Math.min(ARENA_H - WALL_PAD - 20, p.y + Math.sin(p.aimAngle) * 130));
+      // Warp Shield: hex force-field blink forward + temporary energy shield
+      this.spawnRing(p.x, p.y, 6, 48, 0.25, '#67e8f9', 3);
+      p.x = Math.max(WALL_PAD + 20, Math.min(ARENA_W - WALL_PAD - 20, p.x + Math.cos(p.aimAngle) * 140));
+      p.y = Math.max(WALL_PAD + 24, Math.min(ARENA_H - WALL_PAD - 20, p.y + Math.sin(p.aimAngle) * 140));
+      const shieldAdd = 32 + wardLvl * 10;
+      this.energyShield = Math.min(Math.max(this.maxEnergyShield, shieldAdd + 35), this.energyShield + shieldAdd);
+      this.maxEnergyShield = Math.max(this.maxEnergyShield, this.energyShield);
     }
 
     const ringCol =
@@ -3162,17 +3423,41 @@ export class GameEngine {
     }
 
     if (heroId === 'starweaver') {
-      // Supernova: cosmic shockwave + chain lightning to all caught foes!
+      // Hypernova: golden-violet star detonation + 12 spiral star-shards + chain plasma arcs!
       sound.playBossEnrage();
-      const r = 205 + lvl * 25;
-      this.spawnRing(p.x, p.y, 20, r, 0.48, '#e879f9', 7, true);
-      this.spawnRing(p.x, p.y, 10, r * 0.72, 0.36, '#67e8f9', 4);
-      this.spawnBurst(p.x, p.y, 32, '#67e8f9', 270);
+      const r = 215 + lvl * 26;
+      this.shakeMag = Math.max(this.shakeMag, 12);
+      this.spawnRing(p.x, p.y, 20, r, 0.52, '#fde047', 7, true);
+      this.spawnRing(p.x, p.y, 10, r * 0.78, 0.4, '#e879f9', 5);
+      this.spawnRing(p.x, p.y, 6, r * 0.5, 0.3, '#67e8f9', 3);
+      this.spawnBurst(p.x, p.y, 36, '#fef08a', 290);
+      this.texts.push({ x: p.x, y: p.y - 38, vy: -42, text: 'HYPERNOVA!', color: '#fde047', life: 0.85, maxLife: 0.85, scale: 1.25 });
       for (const e of [...this.enemies]) {
         if (Math.hypot(e.x - p.x, e.y - p.y) <= r + e.radius) {
           this.spawnLightningArc(p.x, p.y, e.x, e.y, '#67e8f9');
-          this.damageEnemy(e, p.damage * (2.65 + lvl * 0.62) * dmgMult, Math.atan2(e.y - p.y, e.x - p.x), 340, true, false, 'shock');
+          this.damageEnemy(e, p.damage * (2.85 + lvl * 0.65) * dmgMult, Math.atan2(e.y - p.y, e.x - p.x), 360, true, false, 'shock');
         }
+      }
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2 + p.aimAngle * 0.5;
+        this.projectiles.push({
+          x: p.x + Math.cos(ang) * 16,
+          y: p.y + Math.sin(ang) * 16,
+          vx: Math.cos(ang) * 460,
+          vy: Math.sin(ang) * 460,
+          radius: 6,
+          damage: p.damage * (1.25 + lvl * 0.25) * dmgMult,
+          life: 0.85,
+          maxLife: 0.85,
+          fromPlayer: true,
+          color: i % 3 === 0 ? '#fde047' : i % 3 === 1 ? '#67e8f9' : '#e879f9',
+          coreColor: '#ffffff',
+          pierce: 2,
+          hitIds: new Set(),
+          kind: 'bolt',
+          isCrit: true,
+          angle: ang,
+        });
       }
       return;
     }
@@ -4401,7 +4686,12 @@ export class GameEngine {
       this.spawnBurst(e.x, e.y, 28, '#fde047', 230);
       const rewardMult = DIFFICULTIES[this.getActiveDifficulty()].rewardMult * this.getTotalGoldMultiplier();
       for (let g = 0; g < 10; g++) {
-        this.spawnPickup(e.x + (Math.random() - 0.5) * 56, e.y + (Math.random() - 0.5) * 44, 'gold', Math.max(4, Math.round(12 * rewardMult)));
+        this.spawnPickup(
+          e.x + (Math.random() - 0.5) * 56,
+          e.y + (Math.random() - 0.5) * 44,
+          g % 3 === 0 ? 'gold_lg' : 'gold',
+          Math.max(4, Math.round((g % 3 === 0 ? 32 : 12) * rewardMult))
+        );
       }
       this.spawnPickup(e.x, e.y, 'potion', 38);
       if (this.mpMode === 'solo' && Math.random() < 0.65) {
@@ -4508,7 +4798,12 @@ export class GameEngine {
       const rewardMult = DIFFICULTIES[this.getActiveDifficulty()].rewardMult * this.getTotalGoldMultiplier();
       for (let i = 0; i < 6; i++) {
         this.spawnPickup(e.x + (Math.random() - 0.5) * 44, e.y + (Math.random() - 0.5) * 44, 'xp_lg', Math.round(e.xpValue / 6));
-        this.spawnPickup(e.x + (Math.random() - 0.5) * 44, e.y + (Math.random() - 0.5) * 44, 'gold', Math.round(10 * rewardMult));
+        this.spawnPickup(
+          e.x + (Math.random() - 0.5) * 44,
+          e.y + (Math.random() - 0.5) * 44,
+          i < 3 ? 'gold_lg' : 'gold',
+          Math.round((i < 3 ? 28 : 10) * rewardMult)
+        );
       }
       this.spawnPickup(e.x, e.y, 'potion', 38);
       this.pushHud();
@@ -4534,7 +4829,9 @@ export class GameEngine {
       const greedMult = this.getTotalGoldMultiplier();
       const diffMult = DIFFICULTIES[this.getActiveDifficulty()].rewardMult;
       const mutMult = this.getMutatorRewardMult();
-      this.spawnPickup(e.x + 8, e.y + 4, 'gold', Math.max(1, Math.round((2 + this.floor * 0.6) * greedMult * diffMult * mutMult)));
+      const isBigDrop = Boolean(e.eliteAffix) || getFloorTheme(this.themeFloor).realm === 3 && Math.random() < 0.22;
+      const baseVal = (isBigDrop ? 7 + this.floor * 1.4 : 2 + this.floor * 0.6) * greedMult * diffMult * mutMult;
+      this.spawnPickup(e.x + 8, e.y + 4, isBigDrop ? 'gold_lg' : 'gold', Math.max(1, Math.round(baseVal)));
     }
     if (Math.random() < 0.045) {
       this.spawnPickup(e.x - 8, e.y + 4, 'potion', 28);
@@ -4639,27 +4936,71 @@ export class GameEngine {
     const p = this.player;
     if (p.invulnTimer > 0 || this.state !== 'PLAYING' || this.mpDown) return;
     const dmg = Math.max(3, Math.round(rawAmount - p.armor));
-    p.hp -= dmg;
+    // Energy shield absorbs incoming damage first
+    let remaining = dmg;
+    if (this.energyShield > 0) {
+      const absorbed = Math.min(this.energyShield, remaining);
+      this.energyShield -= absorbed;
+      remaining -= absorbed;
+      this.spawnRing(p.x, p.y, 10, 42, 0.22, '#67e8f9', 3);
+      if (absorbed > 0) {
+        this.texts.push({
+          x: p.x,
+          y: p.y - 34,
+          vy: -44,
+          text: `SHIELD -${absorbed}`,
+          color: '#67e8f9',
+          life: 0.55,
+          maxLife: 0.55,
+          scale: 0.95,
+        });
+      }
+    }
+    p.hp -= remaining;
     p.invulnTimer = 0.65;
     p.hurtTimer = 0.26;
-    this.shakeMag = Math.max(this.shakeMag, 8);
-    this.hitStop = 0.04;
+    this.shakeMag = Math.max(this.shakeMag, remaining > 0 ? 8 : 4);
+    this.hitStop = remaining > 0 ? 0.04 : 0.02;
     this.lastRunCause = cause;
     sound.playHurt();
 
-    this.texts.push({
-      x: p.x,
-      y: p.y - 24,
-      vy: -52,
-      text: `-${dmg}`,
-      color: '#f43f5e',
-      life: 0.65,
-      maxLife: 0.65,
-      scale: 1.15,
-    });
-    this.spawnBurst(p.x, p.y, 10, '#f43f5e', 140);
+    if (remaining > 0) {
+      this.texts.push({
+        x: p.x,
+        y: p.y - 24,
+        vy: -52,
+        text: `-${remaining}`,
+        color: '#f43f5e',
+        life: 0.65,
+        maxLife: 0.65,
+        scale: 1.15,
+      });
+      this.spawnBurst(p.x, p.y, 10, '#f43f5e', 140);
+    }
 
     if (p.hp <= 0) {
+      // Phoenix Core auto-revive booster
+      if (this.hasReviveFeather && this.mpMode === 'solo') {
+        this.hasReviveFeather = false;
+        p.hp = Math.round(p.maxHp * 0.5);
+        p.invulnTimer = 2.4;
+        this.shakeMag = 14;
+        sound.playLevelUp();
+        this.spawnRing(p.x, p.y, 12, 180, 0.6, '#fde047', 6, true);
+        this.spawnBurst(p.x, p.y, 32, '#fb7185', 260);
+        for (const e of this.enemies) {
+          const d = Math.hypot(e.x - p.x, e.y - p.y);
+          if (d <= 200) {
+            const ang = Math.atan2(e.y - p.y, e.x - p.x);
+            e.knockX += Math.cos(ang) * 420;
+            e.knockY += Math.sin(ang) * 420;
+          }
+        }
+        this.showToast('Phoenix Core!', 'Revived at 50% HP!', '#fde047');
+        this.pushHud();
+        return;
+      }
+
       p.hp = 0;
       p.animState = 'death';
       p.deathTimer = 0;
@@ -4730,7 +5071,12 @@ export class GameEngine {
     this.spawnBurst(prop.x, prop.y, 14, '#fde047', 150);
     const greedMult = this.getTotalGoldMultiplier();
     for (let i = 0; i < 3; i++) {
-      this.spawnPickup(prop.x + (Math.random() - 0.5) * 32, prop.y + (Math.random() - 0.5) * 28, 'gold', Math.round((8 + this.floor * 3) * greedMult));
+      this.spawnPickup(
+        prop.x + (Math.random() - 0.5) * 32,
+        prop.y + (Math.random() - 0.5) * 28,
+        i === 0 ? 'gold_lg' : 'gold',
+        Math.round(((i === 0 ? 22 : 8) + this.floor * (i === 0 ? 5 : 3)) * greedMult)
+      );
     }
     this.spawnPickup(prop.x, prop.y + 10, 'xp_lg', 32 + this.floor * 6);
     if (this.player.hp < this.player.maxHp * 0.8) {
@@ -4851,10 +5197,27 @@ export class GameEngine {
       pk.y += pk.vy * dt;
 
       if (dist < p.radius + 14) {
-        if (pk.kind === 'gold') {
-          this.runGold += pk.value;
-          this.score += pk.value * 2;
+        if (pk.kind === 'gold' || pk.kind === 'gold_lg') {
+          this.coinStreak = Math.min(10, this.coinStreak + 1);
+          this.coinStreakTimer = 3.2;
+          const mult = 1 + Math.max(0, this.coinStreak - 1) * 0.1;
+          const gained = Math.max(1, Math.round(pk.value * mult));
+          this.runGold += gained;
+          this.score += gained * 2;
           sound.playPickup('gold');
+          const inSpace = getFloorTheme(this.themeFloor).realm === 3;
+          if (pk.kind === 'gold_lg' || this.coinStreak >= 3) {
+            this.texts.push({
+              x: pk.x,
+              y: pk.y - 16,
+              vy: -36,
+              text: this.coinStreak >= 2 ? `+${gained}${inSpace ? 'c' : 'g'} x${mult.toFixed(1)}` : `+${gained}${inSpace ? 'c' : 'g'}`,
+              color: inSpace ? '#67e8f9' : '#fde047',
+              life: 0.65,
+              maxLife: 0.65,
+              scale: pk.kind === 'gold_lg' ? 1.05 : 0.85,
+            });
+          }
         } else if (pk.kind === 'potion') {
           this.healPlayer(pk.value);
           sound.playPickup('potion');
@@ -4869,7 +5232,7 @@ export class GameEngine {
 
   private gainXp(amount: number) {
     const p = this.player;
-    p.xp += amount;
+    p.xp += this.hasXpSurge ? Math.round(amount * 1.5) : amount;
     let leveled = false;
     while (p.xp >= p.xpToNext) {
       p.xp -= p.xpToNext;
@@ -5718,9 +6081,64 @@ export class GameEngine {
     const theme = getFloorTheme(this.themeFloor);
     ctx.imageSmoothingEnabled = false;
 
-    // Clear outer frame
-    ctx.fillStyle = theme.wallTop;
-    ctx.fillRect(0, 0, this.viewW, this.viewH);
+    // Clear outer frame (Deep Space Parallax Starfield + Nebulae in Realm III!)
+    if (theme.realm === 3) {
+      const bg = ctx.createLinearGradient(0, 0, this.viewW, this.viewH);
+      bg.addColorStop(0, '#040614');
+      bg.addColorStop(0.55, '#0b0e28');
+      bg.addColorStop(1, '#120829');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
+
+      // Soft drifting nebula clouds
+      const neb1X = this.viewW * 0.25 - (this.cameraX - ARENA_W / 2) * 0.08;
+      const neb1Y = this.viewH * 0.3 - (this.cameraY - ARENA_H / 2) * 0.08;
+      const g1 = ctx.createRadialGradient(neb1X, neb1Y, 20, neb1X, neb1Y, this.viewW * 0.42);
+      g1.addColorStop(0, 'rgba(56, 189, 248, 0.14)');
+      g1.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = g1;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
+
+      const neb2X = this.viewW * 0.78 - (this.cameraX - ARENA_W / 2) * 0.12;
+      const neb2Y = this.viewH * 0.72 - (this.cameraY - ARENA_H / 2) * 0.12;
+      const g2 = ctx.createRadialGradient(neb2X, neb2Y, 20, neb2X, neb2Y, this.viewW * 0.4);
+      g2.addColorStop(0, 'rgba(192, 132, 252, 0.14)');
+      g2.addColorStop(1, 'rgba(192, 132, 252, 0)');
+      ctx.fillStyle = g2;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
+
+      // Multi-layer scrolling starfield
+      for (const st of this.spaceStars) {
+        const sx2 = ((st.x - this.cameraX * st.parallax - this.worldTime * st.parallax * 14) % (this.viewW + 120) + (this.viewW + 120)) % (this.viewW + 120) - 60;
+        const sy2 = ((st.y - this.cameraY * st.parallax) % (this.viewH + 120) + (this.viewH + 120)) % (this.viewH + 120) - 60;
+        const tw = 0.7 + Math.sin(this.worldTime * 3.5 + st.twinkle) * 0.3;
+        ctx.globalAlpha = st.alpha * tw;
+        ctx.fillStyle = st.color;
+        ctx.fillRect(Math.round(sx2), Math.round(sy2), st.size, st.size);
+      }
+      ctx.globalAlpha = 1;
+
+      // Occasional streaking comet
+      if (this.spaceComet) {
+        const c = this.spaceComet;
+        const alpha = Math.min(1, c.life / 0.5);
+        ctx.save();
+        ctx.strokeStyle = `rgba(103, 232, 249, ${alpha * 0.85})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(c.x, c.y);
+        ctx.lineTo(c.x - c.vx * 0.16, c.y - c.vy * 0.16);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    } else {
+      ctx.fillStyle = theme.wallTop;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
+    }
 
     // Camera transform with responsive landscape zoom & micro screen shake
     const sx = (Math.random() - 0.5) * this.shakeMag;
@@ -5732,7 +6150,17 @@ export class GameEngine {
 
     // 1. Pre-baked arena floor, lingering death decals & living biome hazards
     if (this.tilePatternCanvas) {
-      ctx.drawImage(this.tilePatternCanvas, 0, 0);
+      if (theme.realm === 3) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.38)';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(WALL_PAD - 18, WALL_PAD - 18, ARENA_W - (WALL_PAD - 18) * 2, ARENA_H - (WALL_PAD - 18) * 2);
+        ctx.globalAlpha = 0.88;
+        ctx.drawImage(this.tilePatternCanvas, 0, 0);
+        ctx.restore();
+      } else {
+        ctx.drawImage(this.tilePatternCanvas, 0, 0);
+      }
     }
     this.drawFloorDecals(ctx);
     this.drawBiomeHazards(ctx);
@@ -6645,10 +7073,45 @@ export class GameEngine {
 
   private drawPlayer(ctx: CanvasRenderingContext2D) {
     const p = this.player;
-    ctx.fillStyle = p.animState === 'death' ? 'rgba(0,0,0,0.62)' : 'rgba(0,0,0,0.48)';
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y + 14, p.animState === 'death' ? 22 : 15, p.animState === 'death' ? 8 : 6, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const inSpace = getFloorTheme(this.themeFloor).realm === 3;
+    const spd = Math.hypot(p.vx, p.vy);
+    const hoverBob = inSpace && p.animState !== 'death' ? Math.sin(this.worldTime * 4.6) * 4.5 : 0;
+
+    if (inSpace && p.animState !== 'death') {
+      // Subtle holographic aim vector ring + zero-G thruster glow instead of flat ground shadow
+      ctx.save();
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y + 4, 21, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#67e8f9';
+      ctx.beginPath();
+      ctx.arc(p.x + Math.cos(p.aimAngle) * 24, p.y + 4 + Math.sin(p.aimAngle) * 24, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      if (spd > 28) {
+        const backX = -p.vx / spd;
+        const backY = -p.vy / spd;
+        const plumeLen = Math.min(26, 10 + spd * 0.08);
+        ctx.strokeStyle = this.input.brake ? '#fde047' : '#67e8f9';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.globalAlpha = 0.72;
+        ctx.beginPath();
+        ctx.moveTo(p.x + backX * 8, p.y + hoverBob + backY * 8);
+        ctx.lineTo(p.x + backX * (8 + plumeLen), p.y + hoverBob + backY * (8 + plumeLen));
+        ctx.stroke();
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else {
+      ctx.fillStyle = p.animState === 'death' ? 'rgba(0,0,0,0.62)' : 'rgba(0,0,0,0.48)';
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + 14, p.animState === 'death' ? 22 : 15, p.animState === 'death' ? 8 : 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     let frame = 0;
     if (p.animState === 'idle') frame = Math.floor(p.animTime * 4.5);
@@ -6666,10 +7129,27 @@ export class GameEngine {
     if (p.invulnTimer > 0 && p.animState !== 'death' && Math.floor(this.worldTime * 20) % 2 === 0) {
       ctx.globalAlpha = 0.65;
     }
-    ctx.translate(Math.round(p.x), Math.round(p.y - 10));
+    ctx.translate(Math.round(p.x), Math.round(p.y - 10 + hoverBob));
+    if (inSpace && p.animState !== 'death') {
+      // Bank/tilt hero subtly into thruster velocity
+      ctx.rotate(Math.max(-0.26, Math.min(0.26, p.vx * 0.0012)));
+    }
     ctx.scale(p.facing, 1);
     ctx.drawImage(sprite, Math.round(-w / 2), Math.round(-h / 2), w, h);
     ctx.restore();
+
+    // Energy Shield force-field dome when Aegis Shield or Warp Shield is active
+    if (this.energyShield > 0 && p.animState !== 'death') {
+      ctx.save();
+      ctx.strokeStyle = '#67e8f9';
+      ctx.fillStyle = 'rgba(103, 232, 249, 0.1)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y - 8 + hoverBob, 25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Translucent rising spirit silhouette during hero collapse / defeat
     if (p.animState === 'death' && p.deathTimer > 0.18) {
@@ -6819,13 +7299,25 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // Contact shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.42)';
-    ctx.beginPath();
-    ctx.ellipse(e.x, e.y + (isBoss ? 24 : 11), e.radius, e.radius * 0.44, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const inSpace = getFloorTheme(this.themeFloor).realm === 3;
+    const hoverY = inSpace ? Math.sin(this.worldTime * 3.8 + e.id * 1.3) * 4 : 0;
+    if (inSpace) {
+      // Zero-G thruster glow instead of ground shadow
+      ctx.save();
+      ctx.fillStyle = isBoss ? 'rgba(232, 121, 249, 0.35)' : 'rgba(103, 232, 249, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(e.x, e.y + (isBoss ? 22 : 10) + hoverY, e.radius * 0.72, e.radius * 0.26, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else {
+      // Contact shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.42)';
+      ctx.beginPath();
+      ctx.ellipse(e.x, e.y + (isBoss ? 24 : 11), e.radius, e.radius * 0.44, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    ctx.translate(Math.round(e.x), Math.round(e.y - (isBoss ? 14 : 6) - (isGoblin ? Math.abs(bounce) * 4 : 0)));
+    ctx.translate(Math.round(e.x), Math.round(e.y + hoverY - (isBoss ? 14 : 6) - (isGoblin ? Math.abs(bounce) * 4 : 0)));
     ctx.scale(e.facing * sx, sy);
     if (e.telegraphTimer > 0) {
       ctx.translate((Math.random() - 0.5) * 2.5, 0);
@@ -7005,12 +7497,40 @@ export class GameEngine {
   }
 
   private drawPickups(ctx: CanvasRenderingContext2D) {
+    const inSpace = getFloorTheme(this.themeFloor).realm === 3;
     for (const pk of this.pickups) {
       const bob = Math.sin(this.worldTime * 6 + pk.bobOffset) * 3;
       const py = pk.y + bob;
-      if (pk.kind === 'gold') {
-        const img = sprites.getProp('gold');
-        if (img) ctx.drawImage(img, Math.round(pk.x - 8), Math.round(py - 8), 16, 16);
+      if (pk.kind === 'gold' || pk.kind === 'gold_lg') {
+        if (inSpace) {
+          // Glowing cyan/violet Stellar Credit shard in Space Realm
+          const sz = pk.kind === 'gold_lg' ? 8.5 : 6;
+          ctx.save();
+          ctx.translate(pk.x, py);
+          ctx.rotate(this.worldTime * 2.5 + pk.bobOffset);
+          ctx.fillStyle = pk.kind === 'gold_lg' ? 'rgba(232,121,249,0.38)' : 'rgba(103,232,249,0.32)';
+          ctx.beginPath();
+          ctx.arc(0, 0, sz + 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = pk.kind === 'gold_lg' ? '#e879f9' : '#67e8f9';
+          ctx.fillRect(-sz * 0.7, -sz * 0.7, sz * 1.4, sz * 1.4);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(-sz * 0.3, -sz * 0.3, sz * 0.6, sz * 0.6);
+          ctx.restore();
+        } else if (pk.kind === 'gold_lg') {
+          ctx.save();
+          ctx.translate(pk.x, py);
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 12, 0, Math.PI * 2);
+          ctx.fill();
+          const img = sprites.getProp('gold');
+          if (img) ctx.drawImage(img, -10, -10, 20, 20);
+          ctx.restore();
+        } else {
+          const img = sprites.getProp('gold');
+          if (img) ctx.drawImage(img, Math.round(pk.x - 8), Math.round(py - 8), 16, 16);
+        }
       } else if (pk.kind === 'potion') {
         const img = sprites.getProp('potion');
         if (img) ctx.drawImage(img, Math.round(pk.x - 10), Math.round(py - 10), 20, 20);
@@ -7230,6 +7750,13 @@ export class GameEngine {
       mpCountdown: this.mpCountdown,
       duelRingRadius: this.duelRingRadius,
       duelSuddenDeath: this.mpMode === 'duel_1v1' && this.timeSeconds >= 90,
+      inSpaceRealm: theme.realm === 3,
+      coinStreak: this.coinStreak,
+      coinMult: Number((1 + Math.max(0, this.coinStreak - 1) * 0.1).toFixed(1)),
+      reviveReady: this.hasReviveFeather,
+      shieldHp: Math.round(this.energyShield),
+      maxShieldHp: Math.round(this.maxEnergyShield),
+      braking: this.input.brake,
     });
   }
 }

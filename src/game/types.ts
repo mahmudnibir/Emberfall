@@ -261,6 +261,33 @@ export interface CampUpgradeDef {
   perRankLabel: string;
 }
 
+export type ShopBoosterId =
+  | 'gold_tonic'
+  | 'xp_surge'
+  | 'shield_cell'
+  | 'revive_feather'
+  | 'skill_core';
+
+export interface ShopBoosterDef {
+  id: ShopBoosterId;
+  name: string;
+  shortLabel: string;
+  description: string;
+  cost: number;
+  accent: string;
+  maxStack: number;
+}
+
+export interface DailyDealDef {
+  id: string;
+  title: string;
+  subtitle: string;
+  kind: 'epic_relic' | 'booster_bundle' | 'credit_crate';
+  originalCost: number;
+  cost: number;
+  accent: string;
+}
+
 export type DifficultyId = 'normal' | 'veteran' | 'nightmare' | 'torment' | 'abyssal';
 
 export interface DifficultyDef {
@@ -346,6 +373,11 @@ export interface MetaProgression {
   // Bestiary / Enemy Codex
   codexKills: Record<string, number>;
   codexClaimed: string[];
+  // Shop Boosters & Rotating Daily Deals
+  boosterCharges: Record<ShopBoosterId, number>;
+  activeBoosters: ShopBoosterId[];
+  dailyDealDate: string;
+  boughtDailyDeals: string[];
 }
 
 export interface FloorTheme {
@@ -448,6 +480,14 @@ export interface HudSnapshot {
   mpCountdown: number;
   duelRingRadius: number;
   duelSuddenDeath: boolean;
+  // Space flight, coin combo & booster HUD state
+  inSpaceRealm: boolean;
+  coinStreak: number;
+  coinMult: number;
+  reviveReady: boolean;
+  shieldHp: number;
+  maxShieldHp: number;
+  braking: boolean;
 }
 
 export interface RoomPlayerInfo {
@@ -737,7 +777,7 @@ export interface PickupEntity {
   y: number;
   vx: number;
   vy: number;
-  kind: 'xp_sm' | 'xp_md' | 'xp_lg' | 'gold' | 'potion';
+  kind: 'xp_sm' | 'xp_md' | 'xp_lg' | 'gold' | 'gold_lg' | 'potion';
   value: number;
   life: number;
   bobOffset: number;
