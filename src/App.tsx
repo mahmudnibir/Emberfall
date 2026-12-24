@@ -168,21 +168,6 @@ export default function App() {
   const [isPortraitMobile, setIsPortraitMobile] = useState(false);
   const [rotateHintDismissed, setRotateHintDismissed] = useState(false);
   const [dismissedToastId, setDismissedToastId] = useState<number | null>(null);
-  const [upgradeTrayOpen, setUpgradeTrayOpen] = useState(false);
-
-  const handleSetUpgradeTrayOpen = useCallback((open: boolean) => {
-    setUpgradeTrayOpen(open);
-    engineRef.current?.setUpgradeTrayOpen(open);
-  }, []);
-
-  useEffect(() => {
-    if (!hud || hud.state !== 'PLAYING' || hud.skillPoints <= 0) {
-      if (upgradeTrayOpen) {
-        setUpgradeTrayOpen(false);
-        engineRef.current?.setUpgradeTrayOpen(false);
-      }
-    }
-  }, [hud, upgradeTrayOpen]);
 
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
@@ -819,13 +804,15 @@ export default function App() {
               {hud.skillPoints > 0 && (
                 <button
                   type="button"
-                  onClick={() => handleSetUpgradeTrayOpen(!upgradeTrayOpen)}
+                  onClick={() => engineRef.current?.autoUpgradeSkill()}
+                  title="Auto-upgrade lowest-rank skill (U)"
                   className="pointer-events-auto flex items-center justify-between text-[10px] font-pixel text-[#fde047] hover:text-[#fef9c3] pt-0.5 cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-1">
                     <ArrowUp className="h-3 w-3" />
-                    +{hud.skillPoints} Upgrade
+                    +{hud.skillPoints} Skill Boost
                   </span>
+                  <span className="font-mono text-[9px] text-[#fef08a]/80">U</span>
                 </button>
               )}
               {hud.shieldHp > 0 && (
@@ -1201,143 +1188,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Desktop Quick-Upgrade Strip (replaces cramped -top-7 pills above individual buttons) */}
-      {hud && hud.state === 'PLAYING' && !showMobileControls && hud.skillPoints > 0 && (
-        <div className="pointer-events-auto fixed bottom-[84px] left-1/2 -translate-x-1/2 z-20 hidden sm:flex flex-col items-center gap-1.5">
-          {upgradeTrayOpen ? (
-            <div className="bg-[#0b101b]/95 backdrop-blur-md border-2 border-[#fbbf24] rounded-xl px-3 py-2 shadow-[0_10px_28px_rgba(0,0,0,0.8)]">
-              <div className="flex items-center justify-between gap-4 pb-1.5 mb-1.5 border-b border-[#253047]">
-                <div className="flex items-center gap-2">
-                  <span className="font-pixel text-[11px] text-[#fde047] whitespace-nowrap">
-                    +{hud.skillPoints} Skill Point{hud.skillPoints > 1 ? 's' : ''}
-                  </span>
-                  {hud.gameMode !== 'duel_1v1' && hud.gameMode !== 'team_2v2' && hud.gameMode !== 'coop' && (
-                    <span className="text-[10px] text-[#94a3b8] whitespace-nowrap">· Slow-Mo Active</span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.autoUpgradeSkill()}
-                    className="px-2.5 py-1 rounded-md bg-[#f59e0b] hover:bg-[#fbbf24] border border-[#fef08a] text-[#11151f] font-pixel text-[10px] font-bold cursor-pointer whitespace-nowrap"
-                  >
-                    Auto [U]
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSetUpgradeTrayOpen(false)}
-                    aria-label="Hide upgrade bar"
-                    className="h-6 w-6 rounded-md bg-[#1a2234] hover:bg-[#243048] border border-[#334155] text-[#cbd5e1] flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-              <div className="flex items-stretch gap-1.5">
-                {(
-                  [
-                    {
-                      slot: 'dash' as const,
-                      name: hud.inSpaceRealm ? 'Jetpack' : hud.dashShortLabel,
-                      key: '1',
-                      gain: hud.inSpaceRealm ? '+Fuel · +Spd' : '-14% CD · +Spd',
-                      color: hud.inSpaceRealm ? '#fb923c' : '#60a5fa',
-                      icon: hud.inSpaceRealm ? <JetpackEmblem className="h-4 w-4 shrink-0" /> : <DashEmblem className="h-4 w-4 shrink-0" />,
-                    },
-                    {
-                      slot: 'skill1' as const,
-                      name: hud.skillShortLabel,
-                      key: '2',
-                      gain: '-11% CD · +DMG',
-                      color: '#fbbf24',
-                      icon: <HeroSkillEmblem className="h-4 w-4 shrink-0" />,
-                    },
-                    {
-                      slot: 'skill2' as const,
-                      name: hud.skill2ShortLabel,
-                      key: '3',
-                      gain: '-11% CD · +Arc',
-                      color: '#38bdf8',
-                      icon: <ArcNovaEmblem className="h-4 w-4 shrink-0" />,
-                    },
-                    {
-                      slot: 'skill3' as const,
-                      name: hud.skill3ShortLabel,
-                      key: '4',
-                      gain: '-10% CD · +Ward',
-                      color: '#34d399',
-                      icon: <AegisEmblem className="h-4 w-4 shrink-0" />,
-                    },
-                    {
-                      slot: 'skill4' as const,
-                      name: hud.skill4ShortLabel,
-                      key: '5',
-                      gain: '-11% CD · +Frost',
-                      color: '#67e8f9',
-                      icon: <FrostWrathEmblem className="h-4 w-4 shrink-0" />,
-                    },
-                    {
-                      slot: 'shield' as const,
-                      name: 'Shield',
-                      key: '6',
-                      gain: '-10% CD · +Block',
-                      color: '#22d3ee',
-                      icon: <ShieldEmblem className="h-4 w-4 shrink-0" />,
-                    },
-                  ] as const
-                ).map((item) => {
-                  const rank = hud.skillRanks[item.slot];
-                  const maxed = rank >= hud.skillMaxRank;
-                  return (
-                    <button
-                      key={item.slot}
-                      type="button"
-                      disabled={maxed}
-                      onClick={() => engineRef.current?.upgradeSkill(item.slot)}
-                      className={`min-w-[96px] flex flex-col justify-between gap-1 rounded-lg border px-2 py-1.5 text-left transition-colors ${
-                        maxed
-                          ? 'bg-[#101622] border-[#1e293b] opacity-45 cursor-default'
-                          : 'bg-[#161f32] hover:bg-[#1e2a42] border-[#334155] hover:border-[#fbbf24] cursor-pointer'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="flex items-center gap-1 min-w-0">
-                          {item.icon}
-                          <span className="text-[11px] font-semibold text-[#f8fafc] whitespace-nowrap">{item.name}</span>
-                        </span>
-                        <span className="font-mono text-[9px] px-1 rounded bg-[#090d16] text-[#cbd5e1]">{item.key}</span>
-                      </div>
-                      <div className="flex items-center justify-between gap-1 text-[9px] whitespace-nowrap">
-                        <span style={{ color: maxed ? '#64748b' : item.color }}>{maxed ? 'MAX' : item.gain}</span>
-                        <span className="font-mono tabular-nums text-[#fde047]">{maxed ? '5/5' : `${rank}→${rank + 1}`}</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => handleSetUpgradeTrayOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-b from-[#fde047] via-[#f59e0b] to-[#d97706] border-2 border-[#fef9c3] border-b-[3px] border-b-[#78350f] text-[#11151f] font-pixel text-[10px] font-bold shadow-[0_4px_16px_rgba(251,191,36,0.5)] cursor-pointer whitespace-nowrap"
-              >
-                <ArrowUp className="h-3.5 w-3.5 stroke-[3]" />
-                <span>+{hud.skillPoints} Upgrade</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => engineRef.current?.autoUpgradeSkill()}
-                className="px-2.5 py-1.5 rounded-full bg-[#161f32]/95 hover:bg-[#1e2a42] border border-[#fbbf24]/70 text-[#fde047] font-pixel text-[10px] cursor-pointer whitespace-nowrap"
-              >
-                Auto [U]
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Desktop Bottom Multi-Skill Action Bar (hidden when mobile touch controls are active so nothing overlaps) */}
       {hud && hud.state === 'PLAYING' && !showMobileControls && (
         <div className="pointer-events-none fixed bottom-3 left-1/2 -translate-x-1/2 z-10 hidden sm:flex items-end gap-2 bg-[#090d16]/92 border-2 border-[#2b3449] border-b-4 border-b-[#04060b] px-2.5 py-2 shadow-[0_8px_20px_rgba(0,0,0,0.65)]">
@@ -1457,6 +1307,19 @@ export default function App() {
             const canBoost = hud.skillPoints > 0 && rank < hud.skillMaxRank;
             return (
               <div key={sk.slot} className="relative flex flex-col items-center">
+                {canBoost && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.upgradeSkill(sk.slot)}
+                    aria-label={`Upgrade ${sk.label}`}
+                    title={`Upgrade ${sk.label} (${rank}→${rank + 1}) · Press ${sk.boostKey}`}
+                    className="pointer-events-auto absolute -top-8 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1 h-6 px-2.5 rounded-full bg-gradient-to-b from-[#fde047] via-[#f59e0b] to-[#d97706] border border-[#fef9c3] border-b-[3px] border-b-[#78350f] text-[#11151f] font-pixel text-[9px] font-bold shadow-[0_3px_10px_rgba(0,0,0,0.55),0_0_12px_rgba(251,191,36,0.8)] cursor-pointer whitespace-nowrap transition-transform duration-150 hover:-translate-y-0.5 active:scale-95 active:translate-y-[1px]"
+                  >
+                    <ArrowUp className="h-3 w-3 stroke-[3]" />
+                    <span>+1</span>
+                    <span className="font-mono text-[8px] opacity-80">[{sk.boostKey}]</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={'holdable' in sk && sk.holdable ? undefined : sk.onCast}
@@ -1465,7 +1328,7 @@ export default function App() {
                   onPointerLeave={'holdable' in sk && sk.holdable ? () => engineRef.current?.setJetpackHeld(false) : undefined}
                   onPointerCancel={'holdable' in sk && sk.holdable ? () => engineRef.current?.setJetpackHeld(false) : undefined}
                   className={`pointer-events-auto relative overflow-hidden flex flex-col gap-1 px-2 py-1.5 rounded-md border-2 border-b-4 active:border-b-2 active:translate-y-[2px] text-xs cursor-pointer transition-all ${
-                    canBoost ? 'ring-1 ring-[#fde047]/80 shadow-[0_0_10px_rgba(251,191,36,0.35)] ' : ''
+                    canBoost ? 'ring-1 ring-[#fde047]/65 ' : ''
                   }${
                     ('holdable' in sk && sk.holdable ? !hud.jetpackOverheated && sk.ratio > 0.05 : sk.ratio >= 0.999)
                       ? sk.activeCls
@@ -1552,10 +1415,6 @@ export default function App() {
           skillPoints={hud.skillPoints}
           skillRanks={hud.skillRanks}
           skillMaxRank={hud.skillMaxRank}
-          isSoloMode={hud.gameMode !== 'duel_1v1' && hud.gameMode !== 'team_2v2' && hud.gameMode !== 'coop'}
-          upgradeTrayOpen={upgradeTrayOpen}
-          onSetUpgradeTrayOpen={handleSetUpgradeTrayOpen}
-          onAutoUpgradeSkill={() => engineRef.current?.autoUpgradeSkill()}
           onMoveVector={(x, y) => engineRef.current?.setJoystick(x, y)}
           onAttack={() => engineRef.current?.triggerAttack()}
           onAttackHold={(held) => engineRef.current?.setAttackHeld(held)}
@@ -1579,7 +1438,7 @@ export default function App() {
           onPointerUp={() => engineRef.current?.setBrakeHeld(false)}
           onPointerLeave={() => engineRef.current?.setBrakeHeld(false)}
           onPointerCancel={() => engineRef.current?.setBrakeHeld(false)}
-          className={`fixed bottom-[140px] left-4 z-20 min-h-[36px] px-3 py-1.5 font-pixel text-[9px] border-2 rounded-full ${
+          className={`fixed bottom-3 left-[138px] z-20 px-2.5 py-1.5 font-pixel text-[9px] border-2 rounded-full ${
             hud.braking
               ? 'bg-[#fde047] text-[#11151f] border-[#fef9c3]'
               : 'bg-[#0b162c]/86 text-[#67e8f9] border-[#67e8f9]/75'

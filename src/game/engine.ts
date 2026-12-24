@@ -213,7 +213,6 @@ export class GameEngine {
   private slayBoostStep = 0;
   private skillPoints = 0;
   private skillRanks: SkillRanks = { dash: 1, skill1: 1, skill2: 1, skill3: 1, skill4: 1, shield: 1 };
-  private upgradeTrayOpen = false;
   private jetpackFuel = 100;
   private jetpackMaxFuel = 100;
   private jetpackActive = false;
@@ -1694,14 +1693,7 @@ export class GameEngine {
       maxLife: 0.95,
       scale: 1.15,
     });
-    if (this.skillPoints <= 0) {
-      this.upgradeTrayOpen = false;
-    }
     this.pushHud();
-  }
-
-  setUpgradeTrayOpen(open: boolean) {
-    this.upgradeTrayOpen = open && this.state === 'PLAYING' && this.skillPoints > 0;
   }
 
   autoUpgradeSkill() {
@@ -1723,7 +1715,7 @@ export class GameEngine {
     const hasOpenSlot = (Object.values(this.skillRanks) as number[]).some((r) => r < 5);
     if (hasOpenSlot) {
       this.skillPoints += 1;
-      this.showToast(sourceLabel, 'Tap Upgrade or press 1–6 / U (Auto)', '#fde047');
+      this.showToast(sourceLabel, 'Tap + above a skill (or press 1–6 / U)', '#fde047');
     } else {
       const p = this.player;
       p.maxHp += 20;
@@ -2065,7 +2057,6 @@ export class GameEngine {
     this.slayBoostStep = 0;
     this.skillPoints = 0;
     this.skillRanks = { dash: 1, skill1: 1, skill2: 1, skill3: 1, skill4: 1, shield: 1 };
-    this.upgradeTrayOpen = false;
     this.jetpackMaxFuel = 100;
     this.jetpackFuel = 100;
     this.jetpackActive = false;
@@ -2452,10 +2443,6 @@ export class GameEngine {
       this.hitStop -= dt;
       this.shakeMag = Math.max(0, this.shakeMag - dt * 20);
       return;
-    }
-
-    if (this.upgradeTrayOpen && this.mpMode === 'solo' && this.skillPoints > 0) {
-      dt *= 0.14;
     }
 
     this.timeSeconds += dt;
