@@ -66,6 +66,9 @@ import {
   HeroSkillEmblem,
   JetpackEmblem,
   MobileControls,
+  ReviveEmblem,
+  ShieldEmblem,
+  SwordEmblem,
 } from './components/MobileControls';
 import { PixelCoin, PixelSkull } from './components/PixelIcons';
 
@@ -165,6 +168,21 @@ export default function App() {
   const [isPortraitMobile, setIsPortraitMobile] = useState(false);
   const [rotateHintDismissed, setRotateHintDismissed] = useState(false);
   const [dismissedToastId, setDismissedToastId] = useState<number | null>(null);
+  const [upgradeTrayOpen, setUpgradeTrayOpen] = useState(false);
+
+  const handleSetUpgradeTrayOpen = useCallback((open: boolean) => {
+    setUpgradeTrayOpen(open);
+    engineRef.current?.setUpgradeTrayOpen(open);
+  }, []);
+
+  useEffect(() => {
+    if (!hud || hud.state !== 'PLAYING' || hud.skillPoints <= 0) {
+      if (upgradeTrayOpen) {
+        setUpgradeTrayOpen(false);
+        engineRef.current?.setUpgradeTrayOpen(false);
+      }
+    }
+  }, [hud, upgradeTrayOpen]);
 
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
@@ -343,9 +361,11 @@ export default function App() {
     };
 
     const onBlur = () => {
-      ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift'].forEach((k) =>
+      ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift', 'j', 'r', 'v', '6'].forEach((k) =>
         engineRef.current?.setKey(k, false)
       );
+      engineRef.current?.setAttackHeld(false);
+      engineRef.current?.setReviveHeld(false);
     };
 
     window.addEventListener('keydown', onKeyDown, { passive: false });
@@ -394,14 +414,18 @@ export default function App() {
         engineRef.current?.startMultiplayerMatch(room, client.playerId);
       },
       onRemotePlayer: (player) => engineRef.current?.syncRemotePlayer(player),
-      onCombatEvent: (_fromId, ev) => engineRef.current?.applyRemoteCombatEvent(ev),
+      onCombatEvent: (fromId, ev) => engineRef.current?.applyRemoteCombatEvent(ev, fromId),
       onHpSync: (matchTime, players) => engineRef.current?.applyMpHpSync(matchTime, players),
       onPvpDamageTaken: (damage, knockX, knockY, isCrit) =>
         engineRef.current?.applyPvpDamageTaken(damage, knockX, knockY, isCrit),
       onCoopWorld: (world) => engineRef.current?.applyCoopWorld(world),
       onCoopEnemyHit: (enemyId, damage, knockAngle, knockForce, isCrit) =>
         engineRef.current?.applyCoopEnemyHit(enemyId, damage, knockAngle, knockForce, isCrit),
+      onCoopPlayerDown: (playerId, bleedout) => engineRef.current?.applyCoopPlayerDown(playerId, bleedout),
+      onCoopEliminated: (playerId) => engineRef.current?.applyCoopEliminated(playerId),
       onCoopRevived: (hp) => engineRef.current?.applyCoopRevived(hp),
+      onRoundOver: (payload) => engineRef.current?.applyRoundOver(payload),
+      onRoundStart: (payload) => engineRef.current?.applyRoundStart(payload),
       onMatchOver: (payload) => engineRef.current?.handleMpMatchOver(payload),
       onError: (msg) => setMpError(msg),
     });
@@ -660,7 +684,7 @@ export default function App() {
 
   const activePlayerName = (authUser?.displayName || guestName || 'Wanderer').trim() || 'Wanderer';
 
-  const handleCreateRoom = (mode: MultiplayerMode, mapTheme: number, isPublic: boolean) => {
+  const handleCreateRoom = (mode: MultiplayerMode, mapTheme: number, isPublic: boolean, roundsToWin = 3) => {
     setMpError(null);
     void mpClientRef.current?.createRoom({
       name: activePlayerName,
@@ -669,6 +693,7 @@ export default function App() {
       mode,
       mapTheme,
       isPublic,
+      roundsToWin,
     });
   };
 
@@ -694,6 +719,8 @@ export default function App() {
   };
 
   const handleToggleReady = () => mpClientRef.current?.toggleReady();
+  const handleSwapTeam = () => mpClientRef.current?.swapTeam();
+  const handleSetRounds = (roundsToWin: number) => mpClientRef.current?.setRounds(roundsToWin);
   const handleStartMpMatch = () => mpClientRef.current?.startMatch();
   const handleRematch = () => {
     setMpError(null);
@@ -714,6 +741,19 @@ export default function App() {
         ref={canvasRef}
         className="block w-full h-full pixelated"
         onMouseMove={(e) => engineRef.current?.setMouseClient(e.clientX, e.clientY)}
+        onPointerDown={(e) => {
+          if (e.pointerType === 'mouse' && e.button === 0) {
+            engineRef.current?.setMouseClient(e.clientX, e.clientY);
+            engineRef.current?.setAttackHeld(true);
+          }
+        }}
+        onPointerUp={(e) => {
+          if (e.pointerType === 'mouse') {
+            engineRef.current?.setAttackHeld(false);
+          }
+        }}
+        onPointerLeave={() => engineRef.current?.setAttackHeld(false)}
+        onPointerCancel={() => engineRef.current?.setAttackHeld(false)}
       />
 
       {/* Mute button neatly placed bottom-right on Title Screen */}
@@ -777,12 +817,16 @@ export default function App() {
                 />
               </div>
               {hud.skillPoints > 0 && (
-                <div className="flex items-center justify-between text-[10px] font-pixel text-[#fde047] pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => handleSetUpgradeTrayOpen(!upgradeTrayOpen)}
+                  className="pointer-events-auto flex items-center justify-between text-[10px] font-pixel text-[#fde047] hover:text-[#fef9c3] pt-0.5 cursor-pointer"
+                >
                   <span className="inline-flex items-center gap-1">
                     <ArrowUp className="h-3 w-3" />
-                    +{hud.skillPoints} Skill Boost
+                    +{hud.skillPoints} Upgrade
                   </span>
-                </div>
+                </button>
               )}
               {hud.shieldHp > 0 && (
                 <div className="flex flex-col gap-0.5 pt-0.5">
@@ -817,18 +861,43 @@ export default function App() {
             {/* Center: Stage / Floor / Multiplayer Info */}
             <div className="flex flex-col items-center gap-0.5 sm:gap-1 bg-[#0e131e]/86 border border-[#2b3449] px-2.5 sm:px-4 py-1.5 sm:py-2 min-w-[130px] sm:min-w-[230px]">
               <div className="flex items-center gap-1.5 text-[10px] sm:text-xs font-pixel whitespace-nowrap">
-                <span className={hud.gameMode === 'duel_1v1' ? 'text-[#f43f5e]' : hud.gameMode === 'daily' ? 'text-[#c084fc]' : hud.gameMode === 'campaign' && hud.stageNumber > 36 ? 'text-[#67e8f9]' : hud.gameMode === 'campaign' && hud.stageNumber > 18 ? 'text-[#2dd4bf]' : 'text-[#fbbf24]'}>
+                <span
+                  className={
+                    hud.gameMode === 'duel_1v1'
+                      ? 'text-[#f43f5e]'
+                      : hud.gameMode === 'team_2v2'
+                      ? 'text-[#38bdf8]'
+                      : hud.gameMode === 'daily'
+                      ? 'text-[#c084fc]'
+                      : hud.gameMode === 'campaign' && hud.stageNumber > 36
+                      ? 'text-[#67e8f9]'
+                      : hud.gameMode === 'campaign' && hud.stageNumber > 18
+                      ? 'text-[#2dd4bf]'
+                      : 'text-[#fbbf24]'
+                  }
+                >
                   {hud.gameMode === 'duel_1v1'
-                    ? `1v1 Duel · ${formatTime(Math.max(0, 180 - hud.timeSeconds))}`
+                    ? `1v1 · R${hud.mpRoundNumber} · ${formatTime(Math.max(0, 150 - hud.timeSeconds))}`
+                    : hud.gameMode === 'team_2v2'
+                    ? `2v2 · R${hud.mpRoundNumber} · ${formatTime(Math.max(0, 150 - hud.timeSeconds))}`
                     : hud.gameMode === 'coop'
                     ? `2P Co-op · F${hud.floor}`
                     : hud.gameMode === 'daily'
                     ? `Daily Trial · F${hud.floor}`
                     : hud.gameMode === 'campaign'
-                    ? hud.stageNumber > 36 ? `Orbital ${hud.stageNumber - 36}` : hud.stageNumber > 18 ? `Wilds ${hud.stageNumber - 18}` : `Stage ${hud.stageNumber}`
+                    ? hud.stageNumber > 36
+                      ? `Orbital ${hud.stageNumber - 36}`
+                      : hud.stageNumber > 18
+                      ? `Wilds ${hud.stageNumber - 18}`
+                      : `Stage ${hud.stageNumber}`
                     : `Floor ${hud.floor}`}
                 </span>
-                {hud.gameMode !== 'duel_1v1' && (
+                {hud.isBossRound && hud.gameMode !== 'duel_1v1' && hud.gameMode !== 'team_2v2' && (
+                  <span className="px-1 py-0.2 bg-[#4c0519] border border-[#fb7185] text-[#fecdd3] text-[9px] font-pixel">
+                    BOSS
+                  </span>
+                )}
+                {hud.gameMode !== 'duel_1v1' && hud.gameMode !== 'team_2v2' && (
                   <>
                     <span className="hidden md:inline text-[#475569]" aria-hidden="true">·</span>
                     <span className="hidden md:inline text-[#e2e8f0] font-sans font-semibold truncate max-w-[160px]">
@@ -837,7 +906,7 @@ export default function App() {
                   </>
                 )}
               </div>
-              {hud.gameMode !== 'duel_1v1' && hud.altarPhase === 'charging' && (
+              {hud.gameMode !== 'duel_1v1' && hud.gameMode !== 'team_2v2' && hud.altarPhase === 'charging' && (
                 <div className="w-full h-1.5 bg-[#1f2636] mt-0.5 overflow-hidden">
                   <div
                     className="h-full bg-[#f59e0b] transition-[width] duration-150"
@@ -845,11 +914,11 @@ export default function App() {
                   />
                 </div>
               )}
-              {hud.gameMode !== 'duel_1v1' && hud.altarPhase === 'portal' && (
-                <div className="text-[10px] font-pixel text-[#fde047] whitespace-nowrap">▲ Stairs Open</div>
+              {hud.gameMode !== 'duel_1v1' && hud.gameMode !== 'team_2v2' && hud.altarPhase === 'portal' && (
+                <div className="text-[10px] font-pixel text-[#fde047] whitespace-nowrap">▲ Portal Open</div>
               )}
-              {hud.gameMode !== 'duel_1v1' && hud.altarPhase === 'boss' && (
-                <div className="text-[10px] font-pixel text-[#fb7185] whitespace-nowrap">Warden Active</div>
+              {hud.gameMode !== 'duel_1v1' && hud.gameMode !== 'team_2v2' && hud.altarPhase === 'boss' && (
+                <div className="text-[10px] font-pixel text-[#fb7185] whitespace-nowrap">Boss Active</div>
               )}
             </div>
 
@@ -895,7 +964,7 @@ export default function App() {
               >
                 {hud.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
-              {hud.gameMode === 'duel_1v1' || hud.gameMode === 'coop' ? (
+              {hud.gameMode === 'duel_1v1' || hud.gameMode === 'team_2v2' || hud.gameMode === 'coop' ? (
                 <button
                   type="button"
                   onClick={handleLeaveRoom}
@@ -917,6 +986,27 @@ export default function App() {
               )}
             </div>
           </div>
+
+          {/* PvP Round Scoreboard */}
+          {(hud.gameMode === 'duel_1v1' || hud.gameMode === 'team_2v2') && (
+            <div className="mx-auto flex items-center gap-2.5 sm:gap-3 bg-[#0e131e]/92 border border-[#2b3449] px-3 py-1 text-[10px] sm:text-[11px] font-pixel tabular-nums">
+              <span className="text-[#38bdf8]">
+                BLUE {hud.mpBlueWins}
+                {hud.gameMode === 'team_2v2' && (
+                  <span className="text-[#93c5fd] ml-1">({hud.mpTeamBlueAlive}/{hud.mpTeamBlueTotal})</span>
+                )}
+              </span>
+              <span className="px-1.5 py-0.5 bg-[#1b2436] border border-[#334155] text-[#fde68a] text-[9px]">
+                FT{hud.mpRoundsToWin}
+              </span>
+              <span className="text-[#f43f5e]">
+                {hud.gameMode === 'team_2v2' && (
+                  <span className="text-[#fda4af] mr-1">({hud.mpTeamRedAlive}/{hud.mpTeamRedTotal})</span>
+                )}
+                {hud.mpRedWins} RED
+              </span>
+            </div>
+          )}
 
           {/* 1v1 Opponent / Co-op Teammate HP Bar */}
           {(hud.gameMode === 'duel_1v1' || hud.gameMode === 'coop') && hud.oppName && hud.oppMaxHp > 0 && (
@@ -944,8 +1034,41 @@ export default function App() {
             </div>
           )}
 
-          {/* 1v1 Sudden Death Ring Warning */}
-          {hud.gameMode === 'duel_1v1' && hud.duelSuddenDeath && (
+          {/* Inter-Round Result Banner */}
+          {hud.mpRoundBanner && (
+            <div className="mx-auto bg-[#0f172a]/95 border-2 border-[#fbbf24] px-4 py-1.5 text-center shadow-lg">
+              <div className="font-pixel text-[11px] sm:text-xs text-[#fde68a]">
+                ROUND {hud.mpRoundBanner.round} · {hud.mpRoundBanner.winnerName.toUpperCase()}
+              </div>
+              <div className="font-pixel text-[9px] sm:text-[10px] text-[#e2e8f0] mt-0.5 tabular-nums">
+                <span className="text-[#38bdf8]">{hud.mpRoundBanner.blueWins}</span>
+                <span className="text-[#64748b] mx-1.5">-</span>
+                <span className="text-[#f43f5e]">{hud.mpRoundBanner.redWins}</span>
+                <span className="text-[#94a3b8] ml-2">
+                  NEXT IN {Math.max(1, Math.ceil(hud.mpRoundBanner.countdown))}S
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Knocked Down / Revive Progress Banner */}
+          {hud.mpDown && (
+            <div className="mx-auto bg-[#3b0f1b]/95 border-2 border-[#f43f5e] px-3 py-1 text-[10px] sm:text-xs font-pixel text-[#fecdd3] animate-pulse whitespace-nowrap">
+              {hud.downedBleedout > 0
+                ? `KNOCKED DOWN (${hud.downedBleedout.toFixed(1)}s) · STAY NEAR ALLY TO REVIVE`
+                : 'ELIMINATED · SPECTATING TEAMMATE'}
+            </div>
+          )}
+          {!hud.mpDown && hud.canReviveTeammate && (
+            <div className="mx-auto bg-[#0b291e]/95 border-2 border-[#4ade80] px-3 py-1 text-[10px] sm:text-xs font-pixel text-[#bbf7d0] whitespace-nowrap">
+              {hud.reviveProgress > 0
+                ? `REVIVING ${hud.reviveTargetName ?? 'ALLY'} · ${Math.round(hud.reviveProgress * 100)}%`
+                : `HOLD [R] REVIVE NEAR ${hud.reviveTargetName ?? 'ALLY'} (2.0s)`}
+            </div>
+          )}
+
+          {/* PvP Sudden Death Ring Warning */}
+          {(hud.gameMode === 'duel_1v1' || hud.gameMode === 'team_2v2') && hud.duelSuddenDeath && !hud.mpRoundBanner && (
             <div className="mx-auto bg-[#36101b]/92 border border-[#f43f5e] px-3 py-0.5 text-[10px] font-pixel text-[#fecdd3] animate-pulse whitespace-nowrap">
               SUDDEN DEATH · RING {Math.round(hud.duelRingRadius)}px · STAY INSIDE
             </div>
@@ -1078,15 +1201,189 @@ export default function App() {
         </div>
       )}
 
+      {/* Desktop Quick-Upgrade Strip (replaces cramped -top-7 pills above individual buttons) */}
+      {hud && hud.state === 'PLAYING' && !showMobileControls && hud.skillPoints > 0 && (
+        <div className="pointer-events-auto fixed bottom-[84px] left-1/2 -translate-x-1/2 z-20 hidden sm:flex flex-col items-center gap-1.5">
+          {upgradeTrayOpen ? (
+            <div className="bg-[#0b101b]/95 backdrop-blur-md border-2 border-[#fbbf24] rounded-xl px-3 py-2 shadow-[0_10px_28px_rgba(0,0,0,0.8)]">
+              <div className="flex items-center justify-between gap-4 pb-1.5 mb-1.5 border-b border-[#253047]">
+                <div className="flex items-center gap-2">
+                  <span className="font-pixel text-[11px] text-[#fde047] whitespace-nowrap">
+                    +{hud.skillPoints} Skill Point{hud.skillPoints > 1 ? 's' : ''}
+                  </span>
+                  {hud.gameMode !== 'duel_1v1' && hud.gameMode !== 'team_2v2' && hud.gameMode !== 'coop' && (
+                    <span className="text-[10px] text-[#94a3b8] whitespace-nowrap">· Slow-Mo Active</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.autoUpgradeSkill()}
+                    className="px-2.5 py-1 rounded-md bg-[#f59e0b] hover:bg-[#fbbf24] border border-[#fef08a] text-[#11151f] font-pixel text-[10px] font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    Auto [U]
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSetUpgradeTrayOpen(false)}
+                    aria-label="Hide upgrade bar"
+                    className="h-6 w-6 rounded-md bg-[#1a2234] hover:bg-[#243048] border border-[#334155] text-[#cbd5e1] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-stretch gap-1.5">
+                {(
+                  [
+                    {
+                      slot: 'dash' as const,
+                      name: hud.inSpaceRealm ? 'Jetpack' : hud.dashShortLabel,
+                      key: '1',
+                      gain: hud.inSpaceRealm ? '+Fuel · +Spd' : '-14% CD · +Spd',
+                      color: hud.inSpaceRealm ? '#fb923c' : '#60a5fa',
+                      icon: hud.inSpaceRealm ? <JetpackEmblem className="h-4 w-4 shrink-0" /> : <DashEmblem className="h-4 w-4 shrink-0" />,
+                    },
+                    {
+                      slot: 'skill1' as const,
+                      name: hud.skillShortLabel,
+                      key: '2',
+                      gain: '-11% CD · +DMG',
+                      color: '#fbbf24',
+                      icon: <HeroSkillEmblem className="h-4 w-4 shrink-0" />,
+                    },
+                    {
+                      slot: 'skill2' as const,
+                      name: hud.skill2ShortLabel,
+                      key: '3',
+                      gain: '-11% CD · +Arc',
+                      color: '#38bdf8',
+                      icon: <ArcNovaEmblem className="h-4 w-4 shrink-0" />,
+                    },
+                    {
+                      slot: 'skill3' as const,
+                      name: hud.skill3ShortLabel,
+                      key: '4',
+                      gain: '-10% CD · +Ward',
+                      color: '#34d399',
+                      icon: <AegisEmblem className="h-4 w-4 shrink-0" />,
+                    },
+                    {
+                      slot: 'skill4' as const,
+                      name: hud.skill4ShortLabel,
+                      key: '5',
+                      gain: '-11% CD · +Frost',
+                      color: '#67e8f9',
+                      icon: <FrostWrathEmblem className="h-4 w-4 shrink-0" />,
+                    },
+                    {
+                      slot: 'shield' as const,
+                      name: 'Shield',
+                      key: '6',
+                      gain: '-10% CD · +Block',
+                      color: '#22d3ee',
+                      icon: <ShieldEmblem className="h-4 w-4 shrink-0" />,
+                    },
+                  ] as const
+                ).map((item) => {
+                  const rank = hud.skillRanks[item.slot];
+                  const maxed = rank >= hud.skillMaxRank;
+                  return (
+                    <button
+                      key={item.slot}
+                      type="button"
+                      disabled={maxed}
+                      onClick={() => engineRef.current?.upgradeSkill(item.slot)}
+                      className={`min-w-[96px] flex flex-col justify-between gap-1 rounded-lg border px-2 py-1.5 text-left transition-colors ${
+                        maxed
+                          ? 'bg-[#101622] border-[#1e293b] opacity-45 cursor-default'
+                          : 'bg-[#161f32] hover:bg-[#1e2a42] border-[#334155] hover:border-[#fbbf24] cursor-pointer'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="flex items-center gap-1 min-w-0">
+                          {item.icon}
+                          <span className="text-[11px] font-semibold text-[#f8fafc] whitespace-nowrap">{item.name}</span>
+                        </span>
+                        <span className="font-mono text-[9px] px-1 rounded bg-[#090d16] text-[#cbd5e1]">{item.key}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1 text-[9px] whitespace-nowrap">
+                        <span style={{ color: maxed ? '#64748b' : item.color }}>{maxed ? 'MAX' : item.gain}</span>
+                        <span className="font-mono tabular-nums text-[#fde047]">{maxed ? '5/5' : `${rank}→${rank + 1}`}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleSetUpgradeTrayOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-b from-[#fde047] via-[#f59e0b] to-[#d97706] border-2 border-[#fef9c3] border-b-[3px] border-b-[#78350f] text-[#11151f] font-pixel text-[10px] font-bold shadow-[0_4px_16px_rgba(251,191,36,0.5)] cursor-pointer whitespace-nowrap"
+              >
+                <ArrowUp className="h-3.5 w-3.5 stroke-[3]" />
+                <span>+{hud.skillPoints} Upgrade</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.autoUpgradeSkill()}
+                className="px-2.5 py-1.5 rounded-full bg-[#161f32]/95 hover:bg-[#1e2a42] border border-[#fbbf24]/70 text-[#fde047] font-pixel text-[10px] cursor-pointer whitespace-nowrap"
+              >
+                Auto [U]
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Desktop Bottom Multi-Skill Action Bar (hidden when mobile touch controls are active so nothing overlaps) */}
       {hud && hud.state === 'PLAYING' && !showMobileControls && (
         <div className="pointer-events-none fixed bottom-3 left-1/2 -translate-x-1/2 z-10 hidden sm:flex items-end gap-2 bg-[#090d16]/92 border-2 border-[#2b3449] border-b-4 border-b-[#04060b] px-2.5 py-2 shadow-[0_8px_20px_rgba(0,0,0,0.65)]">
+          {/* Manual Attack Primary Hold Button */}
+          <button
+            type="button"
+            onPointerDown={() => engineRef.current?.setAttackHeld(true)}
+            onPointerUp={() => engineRef.current?.setAttackHeld(false)}
+            onPointerLeave={() => engineRef.current?.setAttackHeld(false)}
+            onPointerCancel={() => engineRef.current?.setAttackHeld(false)}
+            className="pointer-events-auto relative flex flex-col items-center justify-center gap-0.5 px-3.5 py-2 rounded-md border-2 border-b-4 active:border-b-2 active:translate-y-[2px] bg-gradient-to-b from-[#dc2626] to-[#7f1d1d] border-[#fca5a5] border-b-[#450a0a] text-[#fff1f2] text-xs cursor-pointer shadow-[0_0_14px_rgba(244,63,94,0.4)]"
+          >
+            <div className="flex items-center gap-1.5">
+              <SwordEmblem className="h-5 w-5 shrink-0" />
+              <span className="font-pixel text-xs font-bold whitespace-nowrap">Attack</span>
+            </div>
+            <span className="font-mono text-[9px] text-[#fecdd3]/90">Click / J</span>
+          </button>
+
+          {hud.canReviveTeammate && (
+            <button
+              type="button"
+              onPointerDown={() => engineRef.current?.setReviveHeld(true)}
+              onPointerUp={() => engineRef.current?.setReviveHeld(false)}
+              onPointerLeave={() => engineRef.current?.setReviveHeld(false)}
+              onPointerCancel={() => engineRef.current?.setReviveHeld(false)}
+              className="pointer-events-auto relative overflow-hidden flex flex-col items-center gap-0.5 px-3 py-2 rounded-md border-2 border-b-4 bg-gradient-to-b from-[#16a34a] to-[#065f46] border-[#86efac] border-b-[#022c22] text-[#ecfdf5] text-xs cursor-pointer animate-pulse"
+            >
+              <div
+                className="absolute inset-y-0 left-0 bg-[#4ade80]/35"
+                style={{ width: `${Math.round(hud.reviveProgress * 100)}%` }}
+              />
+              <div className="relative flex items-center gap-1.5">
+                <ReviveEmblem className="h-4 w-4 shrink-0" />
+                <span className="font-pixel text-xs font-bold whitespace-nowrap">Revive</span>
+              </div>
+              <span className="relative font-mono text-[9px]">Hold R (2s)</span>
+            </button>
+          )}
+
           {(
             [
               {
                 slot: 'dash' as const,
                 label: hud.dashSkillName,
-                keyCap: hud.inSpaceRealm ? 'Hold Shift' : 'Space',
+                keyCap: hud.inSpaceRealm ? 'Shift' : 'Space',
                 boostKey: '1',
                 ratio: hud.dashReadyRatio,
                 activeCls: hud.inSpaceRealm
@@ -1141,24 +1438,25 @@ export default function App() {
                 icon: <FrostWrathEmblem className="relative h-4 w-4 shrink-0" />,
                 onCast: () => engineRef.current?.triggerSkill4(),
               },
+              {
+                slot: 'shield' as const,
+                label: 'Aegis Shield',
+                keyCap: 'V',
+                boostKey: '6',
+                ratio: hud.shieldReadyRatio,
+                activeCls: hud.shieldActive
+                  ? 'bg-gradient-to-b from-[#22d3ee] to-[#0284c7] border-[#ecfeff] border-b-[#083344] text-[#ecfeff] shadow-[0_0_12px_rgba(34,211,238,0.65)]'
+                  : 'bg-gradient-to-b from-[#0284c7] to-[#1e3a8a] border-[#67e8f9] border-b-[#0f172a] text-[#e0f2fe]',
+                fillCls: 'bg-[#22d3ee]/30',
+                icon: <ShieldEmblem className="relative h-4 w-4 shrink-0" />,
+                onCast: () => engineRef.current?.triggerShield(),
+              },
             ] as const
           ).map((sk) => {
             const rank = hud.skillRanks[sk.slot];
             const canBoost = hud.skillPoints > 0 && rank < hud.skillMaxRank;
             return (
               <div key={sk.slot} className="relative flex flex-col items-center">
-                {canBoost && (
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.upgradeSkill(sk.slot)}
-                    aria-label={`Upgrade ${sk.label}`}
-                    className="pointer-events-auto absolute -top-7 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-gradient-to-b from-[#fde047] to-[#d97706] border border-[#fef9c3] border-b-2 border-b-[#78350f] text-[#11151f] font-pixel text-[9px] font-bold shadow-[0_0_12px_rgba(251,191,36,0.85)] cursor-pointer whitespace-nowrap active:translate-y-[1px]"
-                  >
-                    <ArrowUp className="h-3 w-3 stroke-[3]" />
-                    <span>+1</span>
-                    <span className="font-mono text-[8px] opacity-80">[{sk.boostKey}]</span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={'holdable' in sk && sk.holdable ? undefined : sk.onCast}
@@ -1166,7 +1464,9 @@ export default function App() {
                   onPointerUp={'holdable' in sk && sk.holdable ? () => engineRef.current?.setJetpackHeld(false) : undefined}
                   onPointerLeave={'holdable' in sk && sk.holdable ? () => engineRef.current?.setJetpackHeld(false) : undefined}
                   onPointerCancel={'holdable' in sk && sk.holdable ? () => engineRef.current?.setJetpackHeld(false) : undefined}
-                  className={`pointer-events-auto relative overflow-hidden flex flex-col gap-1 px-2.5 py-1.5 rounded-md border-2 border-b-4 active:border-b-2 active:translate-y-[2px] text-xs cursor-pointer transition-all ${
+                  className={`pointer-events-auto relative overflow-hidden flex flex-col gap-1 px-2 py-1.5 rounded-md border-2 border-b-4 active:border-b-2 active:translate-y-[2px] text-xs cursor-pointer transition-all ${
+                    canBoost ? 'ring-1 ring-[#fde047]/80 shadow-[0_0_10px_rgba(251,191,36,0.35)] ' : ''
+                  }${
                     ('holdable' in sk && sk.holdable ? !hud.jetpackOverheated && sk.ratio > 0.05 : sk.ratio >= 0.999)
                       ? sk.activeCls
                       : 'holdable' in sk && sk.holdable && hud.jetpackOverheated
@@ -1178,7 +1478,7 @@ export default function App() {
                     className={`absolute inset-y-0 left-0 ${sk.fillCls} transition-[width] duration-75`}
                     style={{ width: `${Math.round(sk.ratio * 100)}%` }}
                   />
-                  <div className="relative flex items-center gap-2">
+                  <div className="relative flex items-center gap-1.5">
                     {sk.icon}
                     <span className="font-semibold whitespace-nowrap">{sk.label}</span>
                     <span className="font-mono text-[9px] px-1 rounded bg-[#090d16]/75 text-[#cbd5e1]">
@@ -1221,7 +1521,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile Touch Controls (Joystick or D-Pad + deep beveled logo action buttons + MLBB boost marks) */}
+      {/* Mobile Touch Controls (Joystick or D-Pad + tiered action buttons + Shield + Revive) */}
       {showMobileControls && hud && (
         <MobileControls
           mode={hud.touchMode}
@@ -1244,17 +1544,29 @@ export default function App() {
           skill4ReadyRatio={hud.skill4ReadyRatio}
           skill4Label={hud.skill4ShortLabel}
           skill4FullName={hud.skill4Name}
+          shieldReadyRatio={hud.shieldReadyRatio}
+          shieldActive={hud.shieldActive}
+          canReviveTeammate={hud.canReviveTeammate}
+          reviveProgress={hud.reviveProgress}
+          reviveTargetName={hud.reviveTargetName}
           skillPoints={hud.skillPoints}
           skillRanks={hud.skillRanks}
           skillMaxRank={hud.skillMaxRank}
+          isSoloMode={hud.gameMode !== 'duel_1v1' && hud.gameMode !== 'team_2v2' && hud.gameMode !== 'coop'}
+          upgradeTrayOpen={upgradeTrayOpen}
+          onSetUpgradeTrayOpen={handleSetUpgradeTrayOpen}
+          onAutoUpgradeSkill={() => engineRef.current?.autoUpgradeSkill()}
           onMoveVector={(x, y) => engineRef.current?.setJoystick(x, y)}
           onAttack={() => engineRef.current?.triggerAttack()}
+          onAttackHold={(held) => engineRef.current?.setAttackHeld(held)}
           onDash={() => engineRef.current?.triggerDash()}
           onJetpackHold={(held) => engineRef.current?.setJetpackHeld(held)}
           onSkill={() => engineRef.current?.triggerSkill()}
           onSkill2={() => engineRef.current?.triggerSkill2()}
           onSkill3={() => engineRef.current?.triggerSkill3()}
           onSkill4={() => engineRef.current?.triggerSkill4()}
+          onShield={() => engineRef.current?.triggerShield()}
+          onReviveHold={(held) => engineRef.current?.setReviveHeld(held)}
           onUpgradeSkill={(slot) => engineRef.current?.upgradeSkill(slot)}
         />
       )}
@@ -1267,7 +1579,7 @@ export default function App() {
           onPointerUp={() => engineRef.current?.setBrakeHeld(false)}
           onPointerLeave={() => engineRef.current?.setBrakeHeld(false)}
           onPointerCancel={() => engineRef.current?.setBrakeHeld(false)}
-          className={`fixed bottom-3 left-[138px] z-20 px-2.5 py-1.5 font-pixel text-[9px] border-2 rounded-full ${
+          className={`fixed bottom-[140px] left-4 z-20 min-h-[36px] px-3 py-1.5 font-pixel text-[9px] border-2 rounded-full ${
             hud.braking
               ? 'bg-[#fde047] text-[#11151f] border-[#fef9c3]'
               : 'bg-[#0b162c]/86 text-[#67e8f9] border-[#67e8f9]/75'
@@ -1311,6 +1623,8 @@ export default function App() {
           onJoinRoom={handleJoinRoom}
           onLeaveRoom={handleLeaveRoom}
           onToggleReady={handleToggleReady}
+          onSwapTeam={handleSwapTeam}
+          onSetRounds={handleSetRounds}
           onStartMpMatch={handleStartMpMatch}
           onSelectClass={handleSelectClass}
           onUnlockHero={handleUnlockHero}

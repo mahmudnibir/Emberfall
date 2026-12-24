@@ -8,11 +8,11 @@ export type GameState =
   | 'GAME_OVER'
   | 'MP_MATCH_OVER';
 
-export type SkillSlotId = 'dash' | 'skill1' | 'skill2' | 'skill3' | 'skill4';
+export type SkillSlotId = 'dash' | 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'shield';
 export type SkillRanks = Record<SkillSlotId, number>;
 
-export type GameMode = 'campaign' | 'endless' | 'daily' | 'duel_1v1' | 'coop';
-export type MultiplayerMode = 'duel_1v1' | 'coop';
+export type GameMode = 'campaign' | 'endless' | 'daily' | 'duel_1v1' | 'coop' | 'team_2v2';
+export type MultiplayerMode = 'duel_1v1' | 'coop' | 'team_2v2';
 export type TouchControlMode = 'joystick' | 'dpad';
 export type TouchControlSize = 'compact' | 'large';
 
@@ -495,7 +495,7 @@ export interface HudSnapshot {
   mpCountdown: number;
   duelRingRadius: number;
   duelSuddenDeath: boolean;
-  // Space flight, coin combo & booster HUD state
+  // Space flight, coin combo, shield, boss round & MP knockdown/revive HUD state
   inSpaceRealm: boolean;
   coinStreak: number;
   coinMult: number;
@@ -503,11 +503,39 @@ export interface HudSnapshot {
   shieldHp: number;
   maxShieldHp: number;
   braking: boolean;
+  shieldReadyRatio: number;
+  shieldActive: boolean;
+  tempShieldHp: number;
+  isBossRound: boolean;
+  mpDown: boolean;
+  downedBleedout: number;
+  canReviveTeammate: boolean;
+  reviveProgress: number;
+  reviveTargetName: string | null;
+  mpTeamBlueAlive: number;
+  mpTeamRedAlive: number;
+  mpTeamBlueTotal: number;
+  mpTeamRedTotal: number;
+  mpRoundsToWin: number;
+  mpRoundNumber: number;
+  mpBlueWins: number;
+  mpRedWins: number;
+  mpRoundBanner: {
+    round: number;
+    winnerName: string;
+    blueWins: number;
+    redWins: number;
+    roundsToWin: number;
+    countdown: number;
+    isMyWin: boolean;
+    isDraw: boolean;
+  } | null;
 }
 
 export interface RoomPlayerInfo {
   id: string;
-  slot: 0 | 1;
+  slot: number;
+  team?: 'blue' | 'red';
   name: string;
   heroClass: HeroClassId;
   heroSkin: HeroSkinId;
@@ -517,6 +545,9 @@ export interface RoomPlayerInfo {
   kills: number;
   score: number;
   alive: boolean;
+  downed?: boolean;
+  bleedout?: number;
+  eliminated?: boolean;
 }
 
 export interface RoomSummary {
@@ -524,6 +555,7 @@ export interface RoomSummary {
   mode: MultiplayerMode;
   hostName: string;
   mapTheme: number;
+  roundsToWin?: number;
   playerCount: number;
   status: 'waiting' | 'countdown' | 'playing';
 }
@@ -532,6 +564,10 @@ export interface RoomLobbyState {
   code: string;
   mode: MultiplayerMode;
   mapTheme: number;
+  roundsToWin?: number;
+  roundNumber?: number;
+  blueWins?: number;
+  redWins?: number;
   isPublic: boolean;
   hostId: string;
   status: 'waiting' | 'countdown' | 'playing' | 'ended';
@@ -544,7 +580,8 @@ export interface RoomLobbyState {
 
 export interface RemotePlayerSync {
   id: string;
-  slot: 0 | 1;
+  slot: number;
+  team?: 'blue' | 'red';
   name: string;
   heroClass: HeroClassId;
   heroSkin: HeroSkinId;
@@ -559,6 +596,11 @@ export interface RemotePlayerSync {
   hp: number;
   maxHp: number;
   alive: boolean;
+  downed?: boolean;
+  bleedout?: number;
+  eliminated?: boolean;
+  reviveProgress?: number;
+  shieldHp?: number;
 }
 
 export interface MultiplayerMatchResult {
@@ -569,6 +611,9 @@ export interface MultiplayerMatchResult {
   myKills: number;
   oppName: string;
   oppKills: number;
+  roundsToWin?: number;
+  myWins?: number;
+  oppWins?: number;
   score: number;
   goldEarned: number;
   timeSeconds: number;
@@ -684,6 +729,8 @@ export interface PlayerEntity {
   skill3Timer: number;
   skill4Cooldown: number;
   skill4Timer: number;
+  shieldCooldown: number;
+  shieldTimer: number;
   invulnTimer: number;
   hurtTimer: number;
   attackAnimTimer: number;
@@ -802,7 +849,8 @@ export interface PickupEntity {
 export interface PropEntity {
   x: number;
   y: number;
-  kind: 'pillar' | 'brazier' | 'crate' | 'chest' | 'shrine_frenzy' | 'shrine_magnet' | 'mystery_box';
+  kind: 'pillar' | 'cover' | 'brazier' | 'crate' | 'chest' | 'shrine_frenzy' | 'shrine_magnet' | 'mystery_box';
+  coverStyle?: 'wall_h' | 'wall_v' | 'boulder' | 'bulkhead' | 'crystal';
   radius: number;
   hp: number;
   maxHp: number;

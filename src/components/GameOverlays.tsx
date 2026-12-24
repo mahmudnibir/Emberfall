@@ -113,7 +113,8 @@ function formatTime(sec: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-type HubTab = 'play' | 'levels' | 'heroes' | 'upgrades' | 'ranks' | 'multi' | 'records' | 'codex' | 'controls';
+type HubTab = 'play' | 'levels' | 'heroes' | 'upgrades' | 'multi' | 'ranks' | 'records' | 'codex' | 'controls';
+type TopNavId = 'play' | 'levels' | 'heroes' | 'upgrades' | 'more';
 
 function StarRow({ earned, size = 14 }: { earned: number; size?: number }) {
   return (
@@ -162,10 +163,12 @@ interface TitleOverlayProps {
   openRooms: RoomSummary[];
   mpError: string | null;
   onRefreshRooms: () => void;
-  onCreateRoom: (mode: MultiplayerMode, mapTheme: number, isPublic: boolean) => void;
+  onCreateRoom: (mode: MultiplayerMode, mapTheme: number, isPublic: boolean, roundsToWin?: number) => void;
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
   onToggleReady: () => void;
+  onSwapTeam: () => void;
+  onSetRounds: (roundsToWin: number) => void;
   onStartMpMatch: () => void;
   onSelectClass: (id: HeroClassId) => void;
   onUnlockHero: (id: HeroClassId) => void;
@@ -228,6 +231,8 @@ export function TitleOverlay({
   onJoinRoom,
   onLeaveRoom,
   onToggleReady,
+  onSwapTeam,
+  onSetRounds,
   onStartMpMatch,
   onSelectClass,
   onUnlockHero,
@@ -262,7 +267,7 @@ export function TitleOverlay({
   onStart,
 }: TitleOverlayProps) {
   const [tab, setTab] = useState<HubTab>('play');
-  const [playType, setPlayType] = useState<'campaign' | 'endless' | 'daily' | 'duel_1v1' | 'coop'>(() =>
+  const [playType, setPlayType] = useState<'campaign' | 'endless' | 'daily' | 'duel_1v1' | 'team_2v2' | 'coop'>(() =>
     meta.selectedMode === 'daily' ? 'daily' : meta.selectedMode === 'endless' ? 'endless' : 'campaign'
   );
   const [rankSubTab, setRankSubTab] = useState<'endless' | 'daily' | 'duel'>('endless');
@@ -272,9 +277,12 @@ export function TitleOverlay({
   const [profileOpen, setProfileOpen] = useState<boolean>(false);
   const [mpCreateMode, setMpCreateMode] = useState<MultiplayerMode>('duel_1v1');
   const [mpMapTheme, setMpMapTheme] = useState<number>(1);
+  const [mpRoundsToWin, setMpRoundsToWin] = useState<number>(3);
   const [mpPublic, setMpPublic] = useState<boolean>(true);
   const [joinCodeInput, setJoinCodeInput] = useState<string>('');
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
+  const [showModifiers, setShowModifiers] = useState<boolean>(false);
+  const [shopSubTab, setShopSubTab] = useState<'items' | 'camp' | 'relics'>('items');
 
   const classIds: HeroClassId[] = ['vanguard', 'arcanist', 'ranger', 'shadowblade', 'paladin', 'pyromancer', 'starweaver'];
   const skinIds: HeroSkinId[] = ['classic', 'ember', 'frost', 'royal', 'abyssal', 'champion'];
@@ -307,16 +315,24 @@ export function TitleOverlay({
     (meta.mutators.glassCannon ? 1 : 0) + (meta.mutators.swarmFrenzy ? 1 : 0) + (meta.mutators.turboArena ? 1 : 0);
   const totalRewardMult = Number((selectedDiff.rewardMult * (1 + activeMutatorCount * 0.25)).toFixed(2));
 
-  const navItems: Array<{ id: HubTab; label: string; note?: string }> = [
-    { id: 'play', label: 'Play' },
-    { id: 'levels', label: 'Levels' },
-    { id: 'heroes', label: 'Heroes' },
-    { id: 'upgrades', label: 'Shop & Camp' },
-    { id: 'ranks', label: 'Ranks' },
-    { id: 'multi', label: '1v1 / Co-op', note: mpRoom ? `(${mpRoom.players.length}/2)` : undefined },
-    { id: 'records', label: 'Quests', note: totalQuestsReady > 0 ? `(${totalQuestsReady})` : undefined },
-    { id: 'codex', label: 'Codex', note: claimableCodex > 0 ? `(${claimableCodex})` : undefined },
-    { id: 'controls', label: 'Controls' },
+  const moreBadgeCount = totalQuestsReady + claimableCodex;
+  const activeTopNav: TopNavId =
+    tab === 'play' || tab === 'multi'
+      ? 'play'
+      : tab === 'levels'
+      ? 'levels'
+      : tab === 'heroes'
+      ? 'heroes'
+      : tab === 'upgrades'
+      ? 'upgrades'
+      : 'more';
+
+  const navItems: Array<{ id: TopNavId; targetTab: HubTab; label: string; note?: string }> = [
+    { id: 'play', targetTab: 'play', label: 'Play' },
+    { id: 'levels', targetTab: 'levels', label: 'Stages' },
+    { id: 'heroes', targetTab: 'heroes', label: 'Heroes' },
+    { id: 'upgrades', targetTab: 'upgrades', label: 'Shop' },
+    { id: 'more', targetTab: 'records', label: 'More', note: moreBadgeCount > 0 ? `(${moreBadgeCount})` : undefined },
   ];
 
   const mutatorList: Array<{ key: keyof MutatorFlags; label: string; hint: string }> = [
@@ -356,17 +372,17 @@ export function TitleOverlay({
           EMBERFALL
         </button>
 
-        <nav className="flex items-center gap-0.5 sm:gap-1.5 overflow-x-auto custom-scroll">
+        <nav className="flex items-center gap-1 sm:gap-3 overflow-x-auto custom-scroll">
           {navItems.map((item) => {
-            const active = tab === item.id;
+            const active = activeTopNav === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  setTab(item.id);
-                  if (item.id === 'ranks') onRefreshLeaderboard();
-                  if (item.id === 'multi') onRefreshRooms();
+                  setTab(item.targetTab);
+                  if (item.targetTab === 'ranks') onRefreshLeaderboard();
+                  if (item.targetTab === 'multi') onRefreshRooms();
                 }}
                 className={`landscape-btn-compact min-h-[36px] sm:min-h-[40px] px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
@@ -381,12 +397,8 @@ export function TitleOverlay({
           })}
         </nav>
 
-        {/* Right Header Cluster: Stars (lg+), Pixel Coin Gold, and Profile Popover Trigger */}
+        {/* Right Header Cluster: Gold & Profile */}
         <div className="relative flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <div className="hidden lg:inline-flex items-center gap-1.5 bg-[#0c101a] border-2 border-[#2a344b] px-2 py-1 font-pixel text-[11px] text-[#fde047] tabular-nums">
-            <PixelStar size={14} filled />
-            <span>{totalStars}/{CAMPAIGN_STAGES.length * 3}</span>
-          </div>
 
           <div
             className="inline-flex items-center gap-1.5 bg-[#0c101a] border-2 border-[#3a2f18] px-2 sm:px-2.5 py-1 font-pixel text-[11px] sm:text-xs text-[#fbbf24] tabular-nums"
@@ -526,6 +538,37 @@ export function TitleOverlay({
 
       {/* Main Content Stage */}
       <main className="flex-1 w-full max-w-5xl mx-auto flex flex-col px-3 sm:px-6 py-4 sm:py-6">
+        {/* Clean Sub-Navigation for More section (Quests / Ranks / Codex / Controls) */}
+        {activeTopNav === 'more' && (
+          <div className="flex items-center gap-1.5 mb-4 border-b border-[#253046] pb-2 overflow-x-auto custom-scroll">
+            {(
+              [
+                { id: 'records', label: 'Quests', note: totalQuestsReady > 0 ? `(${totalQuestsReady})` : undefined },
+                { id: 'ranks', label: 'Ranks' },
+                { id: 'codex', label: 'Codex', note: claimableCodex > 0 ? `(${claimableCodex})` : undefined },
+                { id: 'controls', label: 'Controls' },
+              ] as Array<{ id: HubTab; label: string; note?: string }>
+            ).map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => {
+                  setTab(sub.id);
+                  if (sub.id === 'ranks') onRefreshLeaderboard();
+                }}
+                className={`min-h-[36px] px-3.5 text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                  tab === sub.id
+                    ? 'bg-[#222b40] text-[#fbbf24]'
+                    : 'text-[#94a3b8] hover:text-[#f8fafc]'
+                }`}
+              >
+                {sub.label}
+                {sub.note && <span className="ml-1 text-[#4ade80] tabular-nums">{sub.note}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+
         {tab === 'play' && (
           <div className="my-auto flex flex-col items-center justify-center gap-3">
             {authError && !profileOpen && (
@@ -534,314 +577,155 @@ export function TitleOverlay({
               </div>
             )}
 
-            {/* Compact Daily Login Chest Prompt when claimable */}
-            {streakClaimable && (
-              <div className="w-full max-w-3xl bg-[#181f30] border-2 border-[#fbbf24]/80 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs">
-                  <Gift className="h-4 w-4 text-[#fbbf24] shrink-0" />
-                  <span className="font-pixel text-[11px] text-[#fde047]">Day {nextStreakDay}/7 Chest Ready</span>
-                  <span className="text-[#cbd5e1] hidden sm:inline">· {nextStreakReward.label}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={onClaimDailyStreak}
-                    className="pixel-btn min-h-[32px] bg-[#f59e0b] text-[#11151f] font-pixel text-[10px] font-bold px-3 cursor-pointer"
-                  >
-                    Claim {nextStreakReward.label}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTab('records')}
-                    className="text-[11px] text-[#38bdf8] hover:underline cursor-pointer"
-                  >
-                    Bounties
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Clean Centered Play Launcher Card */}
-            <div className="landscape-compact-panel w-full max-w-3xl pixel-panel p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
-              {/* Hero Showcase Column */}
-              <div className="flex flex-row sm:flex-col items-center gap-3 sm:gap-2 shrink-0 sm:w-40">
+            {/* Simple, Scannable Centered Play Card */}
+            <div className="landscape-compact-panel w-full max-w-3xl pixel-panel p-4 sm:p-6 flex flex-col sm:flex-row items-center gap-5 sm:gap-7">
+              {/* Hero Preview */}
+              <div className="flex flex-row sm:flex-col items-center gap-3 sm:gap-2 shrink-0 sm:w-36">
                 <button
                   type="button"
                   onClick={() => setTab('heroes')}
                   className="bg-[#0e121c] border-2 border-[#313c54] hover:border-[#fbbf24] p-2 transition-colors cursor-pointer"
-                  title="Customize Hero & Skin"
+                  title="Change hero"
                 >
                   <SpritePreview hero={meta.selectedClass} skin={meta.selectedSkin} active={true} size={92} />
                 </button>
                 <div className="text-left sm:text-center">
-                  <div className="font-pixel text-sm sm:text-base text-[#f8fafc]">{selected.name}</div>
-                  <div className="text-[11px] font-medium" style={{ color: selected.accent }}>
-                    {selected.role}
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center sm:justify-center gap-1 text-[9px] font-pixel">
-                    <span className="px-1.5 py-0.5 bg-[#152034] border border-[#38bdf8]/50 text-[#7dd3fc]">
-                      M{selectedMastery.level}
-                    </span>
-                    {meta.prestigeLevel > 0 && (
-                      <span className="px-1.5 py-0.5 bg-[#2b1e10] border border-[#fbbf24]/60 text-[#fde047]">
-                        P{meta.prestigeLevel}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setTab('heroes')}
-                      className="text-[10px] font-sans hover:underline cursor-pointer"
-                      style={{ color: selectedSkin.accent }}
-                    >
-                      {selectedSkin.name}
-                    </button>
-                  </div>
-                  <div className="mt-1.5 hidden sm:flex items-center justify-center gap-2 text-[10px] text-[#94a3b8] tabular-nums">
-                    <span>Best F{meta.bestFloor}</span>
-                    <span>·</span>
-                    <span className="inline-flex items-center gap-1 text-[#fde047]">
-                      <PixelStar size={11} filled />
-                      {totalStars}
-                    </span>
-                  </div>
+                  <div className="font-pixel text-sm text-[#f8fafc]">{selected.name}</div>
+                  <div className="text-xs text-[#94a3b8] mt-0.5">{selected.role}</div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('heroes')}
+                    className="mt-1 text-[11px] text-[#fbbf24] hover:underline cursor-pointer"
+                  >
+                    Change Hero
+                  </button>
                 </div>
               </div>
 
-              {/* Play Type & Launch Controls */}
-              <div className="flex-1 w-full text-left flex flex-col gap-3">
-                {/* 5 Play Type Options */}
-                <div>
-                  <div className="flex items-center justify-between text-[11px] text-[#94a3b8] mb-1.5">
-                    <span className="font-semibold text-[#cbd5e1]">Play Type</span>
-                    {(playType === 'campaign' || playType === 'endless') && (
+              {/* Mode Selection & Play Button */}
+              <div className="flex-1 w-full text-left flex flex-col gap-3.5">
+                <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+                  {(
+                    [
+                      { id: 'campaign', label: 'Campaign', accent: '#fbbf24', bg: '#22293d', onPick: () => onSelectMode('campaign') },
+                      { id: 'endless', label: 'Endless', accent: '#38bdf8', bg: '#142538', onPick: () => onSelectMode('endless') },
+                      { id: 'daily', label: 'Daily', accent: '#c084fc', bg: '#241638', onPick: () => onSelectMode('daily') },
+                      { id: 'duel_1v1', label: '1v1', accent: '#f43f5e', bg: '#2b1521', onPick: () => setMpCreateMode('duel_1v1') },
+                      { id: 'team_2v2', label: '2v2', accent: '#38bdf8', bg: '#172540', onPick: () => setMpCreateMode('team_2v2') },
+                      { id: 'coop', label: 'Co-op', accent: '#10b981', bg: '#122926', onPick: () => setMpCreateMode('coop') },
+                    ] as const
+                  ).map((m) => {
+                    const active = playType === m.id;
+                    return (
                       <button
+                        key={m.id}
                         type="button"
-                        onClick={() => setTab('levels')}
-                        className="text-[#fbbf24] hover:underline font-medium cursor-pointer truncate max-w-[210px]"
+                        onClick={() => {
+                          setPlayType(m.id);
+                          m.onPick();
+                        }}
+                        className={`min-h-[46px] px-2 py-2 border-2 font-pixel text-xs cursor-pointer transition-colors ${
+                          active ? 'text-[#f8fafc]' : 'bg-[#0e131e] border-[#263046] text-[#94a3b8] hover:text-[#e2e8f0]'
+                        }`}
+                        style={active ? { backgroundColor: m.bg, borderColor: m.accent, color: m.accent } : undefined}
                       >
-                        {playType === 'campaign'
-                          ? `${selectedStage.realm === 2 ? `Wilds ${selectedStage.realmStageIndex}` : `Stage ${selectedStage.id}`}: ${selectedStage.name}`
-                          : meta.selectedMap > 0
-                          ? FLOOR_THEMES[meta.selectedMap - 1]?.floorName
-                          : `All ${FLOOR_THEMES.length} Tower Maps`}
+                        {m.label}
                       </button>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlayType('campaign');
-                        onSelectMode('campaign');
-                      }}
-                      className={`min-h-[54px] p-2 border-2 flex flex-col justify-between text-left transition-colors cursor-pointer ${
-                        playType === 'campaign'
-                          ? 'bg-[#22293d] border-[#fbbf24] text-[#fef3c7]'
-                          : 'bg-[#0e131e] border-[#263046] text-[#94a3b8] hover:text-[#e2e8f0]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-pixel text-[10px]">Campaign</span>
-                        <PixelSword size={13} />
-                      </div>
-                      <span className="text-[10px] opacity-80 truncate">
-                        {selectedStage.realm === 2 ? `Wilds ${selectedStage.realmStageIndex}/18` : `Stage ${selectedStage.id}/18`}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlayType('endless');
-                        onSelectMode('endless');
-                      }}
-                      className={`min-h-[54px] p-2 border-2 flex flex-col justify-between text-left transition-colors cursor-pointer ${
-                        playType === 'endless'
-                          ? 'bg-[#142538] border-[#38bdf8] text-[#e0f2fe]'
-                          : 'bg-[#0e131e] border-[#263046] text-[#94a3b8] hover:text-[#e2e8f0]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-pixel text-[10px]">Endless</span>
-                        <PixelTower size={13} />
-                      </div>
-                      <span className="text-[10px] opacity-80 truncate">Ranked Climb</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlayType('daily');
-                        onSelectMode('daily');
-                      }}
-                      className={`min-h-[54px] p-2 border-2 flex flex-col justify-between text-left transition-colors cursor-pointer ${
-                        playType === 'daily'
-                          ? 'bg-[#241638] border-[#c084fc] text-[#f3e8ff]'
-                          : 'bg-[#0e131e] border-[#263046] text-[#94a3b8] hover:text-[#e2e8f0]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-pixel text-[10px]">Daily</span>
-                        <Calendar className="h-3.5 w-3.5 text-[#c084fc]" />
-                      </div>
-                      <span className="text-[10px] opacity-80 truncate">24h Trial</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlayType('duel_1v1');
-                        setMpCreateMode('duel_1v1');
-                      }}
-                      className={`min-h-[54px] p-2 border-2 flex flex-col justify-between text-left transition-colors cursor-pointer ${
-                        playType === 'duel_1v1'
-                          ? 'bg-[#2b1521] border-[#f43f5e] text-[#ffe4e6]'
-                          : 'bg-[#0e131e] border-[#263046] text-[#94a3b8] hover:text-[#e2e8f0]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-pixel text-[10px]">1v1 Duel</span>
-                        <PixelSwords size={13} />
-                      </div>
-                      <span className="text-[10px] opacity-80 truncate">{duelRank.tier} ({meta.duelElo})</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlayType('coop');
-                        setMpCreateMode('coop');
-                      }}
-                      className={`col-span-2 sm:col-span-1 min-h-[54px] p-2 border-2 flex flex-col justify-between text-left transition-colors cursor-pointer ${
-                        playType === 'coop'
-                          ? 'bg-[#122926] border-[#10b981] text-[#d1fae5]'
-                          : 'bg-[#0e131e] border-[#263046] text-[#94a3b8] hover:text-[#e2e8f0]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-pixel text-[10px]">2P Co-op</span>
-                        <PixelShield size={13} />
-                      </div>
-                      <span className="text-[10px] opacity-80 truncate">Team Survival</span>
-                    </button>
-                  </div>
+                    );
+                  })}
                 </div>
 
-                {/* Hero & Difficulty Strip */}
-                <div className={`grid gap-2 ${playType === 'campaign' || playType === 'endless' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
-                  <div>
-                    <div className="flex items-center justify-between text-[11px] text-[#94a3b8] mb-1">
-                      <span>Hero</span>
-                      <button type="button" onClick={() => setTab('heroes')} className="text-[#fbbf24] hover:underline cursor-pointer">
-                        Skins &amp; Mastery
+                {/* Contextual compact controls — only show what matters for the selected mode */}
+                {(playType === 'campaign' || playType === 'endless') && (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2 text-xs text-[#94a3b8]">
+                      <span>
+                        {playType === 'campaign'
+                          ? `${selectedStage.realm === 3 ? `Orbital ${selectedStage.realmStageIndex}` : selectedStage.realm === 2 ? `Wilds ${selectedStage.realmStageIndex}` : `Stage ${selectedStage.id}`} · ${selectedStage.name}`
+                          : meta.selectedMap > 0
+                          ? FLOOR_THEMES[meta.selectedMap - 1]?.floorName
+                          : 'Tower Climb'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowModifiers((v) => !v)}
+                        className="text-[#cbd5e1] hover:text-[#fbbf24] cursor-pointer whitespace-nowrap"
+                      >
+                        {showModifiers ? 'Hide Extras' : `Extras${activeMutatorCount > 0 ? ` (${activeMutatorCount})` : ''}`}
                       </button>
                     </div>
-                    <div className="grid grid-cols-4 sm:grid-cols-7 md:grid-cols-4 gap-1 bg-[#0e131e] p-1 border border-[#2a3348]">
-                      {classIds.map((id) => {
-                        const cls = HERO_CLASSES[id];
-                        const unlocked = isHeroUnlocked(meta, id);
-                        const active = meta.selectedClass === id;
+                    <div className="grid grid-cols-5 gap-1 bg-[#0e131e] p-1 border border-[#2a3348]">
+                      {diffIds.map((id) => {
+                        const d = DIFFICULTIES[id];
+                        const active = meta.difficulty === id;
                         return (
                           <button
                             key={id}
                             type="button"
-                            onClick={() => (unlocked ? onSelectClass(id) : setTab('heroes'))}
-                            className={`min-h-[34px] text-[10px] font-pixel cursor-pointer truncate px-1 inline-flex items-center justify-center gap-0.5 ${
-                              active ? 'bg-[#232c42] text-[#fbbf24]' : unlocked ? 'text-[#94a3b8] hover:text-[#f8fafc]' : 'text-[#64748b] hover:text-[#67e8f9]'
+                            onClick={() => onSelectDifficulty(id)}
+                            className={`min-h-[34px] text-[10px] font-semibold cursor-pointer truncate px-0.5 ${
+                              active ? 'bg-[#232c42]' : 'text-[#94a3b8] hover:text-[#e2e8f0]'
                             }`}
-                            style={active ? { color: cls.accent } : undefined}
-                            title={unlocked ? cls.name : `${cls.name} (Locked — click to unlock)`}
+                            style={active ? { color: d.accent } : undefined}
                           >
-                            {!unlocked && <Lock className="h-2.5 w-2.5 shrink-0" />}
-                            {cls.name.slice(0, 5)}
+                            {d.name.slice(0, 4)}
                           </button>
                         );
                       })}
                     </div>
-                  </div>
-
-                  {(playType === 'campaign' || playType === 'endless') && (
-                    <div>
-                      <div className="text-[11px] text-[#94a3b8] mb-1 truncate">
-                        <span style={{ color: selectedDiff.accent }}>{selectedDiff.name}</span> · {totalRewardMult}× Gold
-                      </div>
-                      <div className="grid grid-cols-5 gap-1 bg-[#0e131e] p-1 border border-[#2a3348]">
-                        {diffIds.map((id) => {
-                          const d = DIFFICULTIES[id];
-                          const active = meta.difficulty === id;
+                    {showModifiers && (
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {mutatorList.map((m) => {
+                          const on = meta.mutators[m.key];
                           return (
                             <button
-                              key={id}
+                              key={m.key}
                               type="button"
-                              onClick={() => onSelectDifficulty(id)}
-                              className={`min-h-[34px] text-[10px] font-semibold cursor-pointer truncate px-0.5 ${
-                                active ? 'bg-[#232c42]' : 'text-[#94a3b8] hover:text-[#e2e8f0]'
+                              onClick={() => onToggleMutator(m.key)}
+                              className={`min-h-[34px] px-2 py-1 border text-left cursor-pointer ${
+                                on
+                                  ? 'bg-[#271b2e] border-[#c084fc] text-[#f3e8ff]'
+                                  : 'bg-[#0e131e] border-[#2a3348] text-[#94a3b8] hover:text-[#e2e8f0]'
                               }`}
-                              style={active ? { color: d.accent } : undefined}
-                              title={d.name}
                             >
-                              {d.name.slice(0, 4)}
+                              <div className="text-[10px] font-semibold truncate">{m.label}</div>
+                              <div className="text-[9px] opacity-80 truncate">{m.hint}</div>
                             </button>
                           );
                         })}
                       </div>
-                    </div>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
 
-                {/* Compact Mutators for Solo / Daily Briefing / Room Info */}
-                {playType === 'campaign' || playType === 'endless' ? (
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {mutatorList.map((m) => {
-                      const on = meta.mutators[m.key];
-                      return (
+                {playType === 'daily' && (
+                  <div className="flex items-center justify-between text-xs text-[#cbd5e1] bg-[#161228] border border-[#c084fc]/50 px-3 py-2">
+                    <span className="truncate">{dailyDef.title} · {FLOOR_THEMES[dailyDef.mapTheme - 1]?.floorName}</span>
+                    <span className="font-pixel text-[11px] text-[#fde047] tabular-nums shrink-0 ml-2">
+                      Best {meta.dailyChallengeBestScore > 0 ? meta.dailyChallengeBestScore.toLocaleString() : '—'}
+                    </span>
+                  </div>
+                )}
+
+                {(playType === 'duel_1v1' || playType === 'team_2v2') && (
+                  <div className="flex items-center justify-between gap-2 bg-[#0e131e] border border-[#2a3348] px-3 py-2">
+                    <span className="text-xs text-[#cbd5e1]">Rounds to win</span>
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 5].map((r) => (
                         <button
-                          key={m.key}
+                          key={r}
                           type="button"
-                          onClick={() => onToggleMutator(m.key)}
-                          className={`min-h-[36px] px-2 py-1 border text-left transition-colors cursor-pointer ${
-                            on
-                              ? 'bg-[#271b2e] border-[#c084fc] text-[#f3e8ff]'
-                              : 'bg-[#0e131e] border-[#2a3348] text-[#94a3b8] hover:text-[#e2e8f0]'
+                          onClick={() => setMpRoundsToWin(r)}
+                          className={`min-h-[32px] min-w-[34px] px-2 font-pixel text-[11px] cursor-pointer ${
+                            mpRoundsToWin === r
+                              ? 'bg-[#fbbf24] text-[#11151f] font-bold'
+                              : 'bg-[#1a2232] text-[#cbd5e1] hover:text-white'
                           }`}
                         >
-                          <div className="text-[10px] font-semibold truncate">{m.label}</div>
-                          <div className="text-[9px] opacity-80 truncate">{m.hint}</div>
+                          {r}
                         </button>
-                      );
-                    })}
-                  </div>
-                ) : playType === 'daily' ? (
-                  <div className="bg-[#161228] border border-[#c084fc]/60 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-pixel text-[11px] text-[#e879f9]">
-                        {dailyDef.title} · {FLOOR_THEMES[dailyDef.mapTheme - 1]?.floorName}
-                      </div>
-                      <div className="text-[10px] text-[#cbd5e1] mt-0.5">
-                        <span style={{ color: DIFFICULTIES[dailyDef.difficulty].accent }}>
-                          {DIFFICULTIES[dailyDef.difficulty].name}
-                        </span>
-                        {dailyDef.mutators.glassCannon ? ' · Glass Cannon' : ''}
-                        {dailyDef.mutators.swarmFrenzy ? ' · Swarm Frenzy' : ''}
-                        {dailyDef.mutators.turboArena ? ' · Turbo Arena' : ''}
-                      </div>
+                      ))}
                     </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-[9px] text-[#94a3b8]">Today&apos;s Best</div>
-                      <div className="font-pixel text-xs text-[#fde047] tabular-nums">
-                        {meta.dailyChallengeBestScore > 0 ? meta.dailyChallengeBestScore.toLocaleString() : '—'}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="bg-[#0e131e] border border-[#2a3348] px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                    <span className="text-[#cbd5e1]">
-                      {mpRoom
-                        ? `Active Room: ${mpRoom.code} (${mpRoom.players.length}/2)`
-                        : playType === 'duel_1v1'
-                        ? `Ranked 1v1 (${duelRank.tier} · ${meta.duelWins}W-${meta.duelLosses}L) · Sudden Death at 90s.`
-                        : 'Survive endless floors with a friend — stand near fallen ally to revive.'}
-                    </span>
                   </div>
                 )}
 
@@ -852,66 +736,49 @@ export function TitleOverlay({
                       <button
                         type="button"
                         onClick={onStart}
-                        className="pixel-btn min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 bg-[#f59e0b] hover:bg-[#fbbf24] text-[#11151f] font-pixel text-sm sm:text-base font-bold px-5 py-2.5 cursor-pointer whitespace-nowrap"
+                        className="pixel-btn min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 bg-[#f59e0b] hover:bg-[#fbbf24] text-[#11151f] font-pixel text-sm font-bold px-5 cursor-pointer whitespace-nowrap"
                       >
-                        <Play className="h-4 w-4 sm:h-5 sm:w-5 fill-current" />
-                        {playType === 'campaign'
-                          ? `Play ${selectedStage.realm === 3 ? `Orbital ${selectedStage.realmStageIndex}` : selectedStage.realm === 2 ? `Wilds ${selectedStage.realmStageIndex}` : `Stage ${selectedStage.id}`}`
-                          : 'Play Endless'}
+                        <Play className="h-4 w-4 fill-current" />
+                        Play
                       </button>
                       <button
                         type="button"
                         onClick={() => setTab('levels')}
-                        className="pixel-btn min-h-[48px] bg-[#1e2638] text-[#e2e8f0] text-xs sm:text-sm font-semibold px-3.5 cursor-pointer whitespace-nowrap"
+                        className="pixel-btn min-h-[48px] bg-[#1e2638] text-[#e2e8f0] text-xs font-semibold px-4 cursor-pointer whitespace-nowrap"
                       >
                         Stages
                       </button>
                     </>
                   ) : playType === 'daily' ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={onPlayDailyChallenge}
-                        className="pixel-btn min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 bg-[#c084fc] hover:bg-[#d8b4fe] text-[#1a0b2e] font-pixel text-sm sm:text-base font-bold px-5 py-2.5 cursor-pointer whitespace-nowrap"
-                      >
-                        <Calendar className="h-4 w-4 sm:h-5 sm:w-5" />
-                        Play Daily Trial
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRankSubTab('daily');
-                          setTab('ranks');
-                          onRefreshLeaderboard();
-                        }}
-                        className="pixel-btn min-h-[48px] bg-[#1e2638] text-[#e2e8f0] text-xs sm:text-sm font-semibold px-3.5 cursor-pointer whitespace-nowrap"
-                      >
-                        Daily Ranks
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={onPlayDailyChallenge}
+                      className="pixel-btn min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 bg-[#c084fc] hover:bg-[#d8b4fe] text-[#1a0b2e] font-pixel text-sm font-bold px-5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Calendar className="h-4 w-4" />
+                      Play Daily
+                    </button>
                   ) : (
                     <>
                       <button
                         type="button"
                         onClick={() => {
                           if (!mpRoom) {
-                            onCreateRoom(playType, mpMapTheme, true);
+                            onCreateRoom(playType, mpMapTheme, true, mpRoundsToWin);
                           }
                           setTab('multi');
                           onRefreshRooms();
                         }}
-                        className={`pixel-btn min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 font-pixel text-xs sm:text-sm font-bold px-5 py-2.5 cursor-pointer whitespace-nowrap ${
+                        className={`pixel-btn min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 font-pixel text-xs sm:text-sm font-bold px-5 cursor-pointer whitespace-nowrap ${
                           playType === 'duel_1v1'
                             ? 'bg-[#f43f5e] text-[#fff1f2]'
+                            : playType === 'team_2v2'
+                            ? 'bg-[#38bdf8] text-[#082f49]'
                             : 'bg-[#10b981] text-[#052e16]'
                         }`}
                       >
                         <Swords className="h-4 w-4" />
-                        {mpRoom
-                          ? `Open Room (${mpRoom.code})`
-                          : playType === 'duel_1v1'
-                          ? 'Create 1v1 Room'
-                          : 'Create Co-op Room'}
+                        {mpRoom ? `Room ${mpRoom.code}` : `Create ${playType === 'duel_1v1' ? '1v1' : playType === 'team_2v2' ? '2v2' : 'Co-op'}`}
                       </button>
                       <button
                         type="button"
@@ -919,21 +786,38 @@ export function TitleOverlay({
                           setTab('multi');
                           onRefreshRooms();
                         }}
-                        className="pixel-btn min-h-[48px] bg-[#1e2638] text-[#e2e8f0] text-xs sm:text-sm font-semibold px-3.5 cursor-pointer whitespace-nowrap"
+                        className="pixel-btn min-h-[48px] bg-[#1e2638] text-[#e2e8f0] text-xs font-semibold px-4 cursor-pointer whitespace-nowrap"
                       >
-                        Join / Browse
+                        Join
                       </button>
                     </>
                   )}
                   <button
                     type="button"
                     onClick={onRequestLandscapeFullscreen}
-                    aria-label="Fullscreen landscape mode"
+                    aria-label="Fullscreen"
                     className="pixel-btn min-h-[48px] min-w-[48px] inline-flex items-center justify-center bg-[#1e2638] text-[#cbd5e1] hover:text-[#fbbf24] cursor-pointer"
                   >
                     <Maximize2 className="h-4 w-4" />
                   </button>
                 </div>
+
+                {/* Quiet inline shortcut when daily reward is ready */}
+                {streakClaimable && (
+                  <div className="flex items-center justify-between text-xs pt-1 border-t border-[#253046]">
+                    <span className="text-[#fde047] inline-flex items-center gap-1.5">
+                      <Gift className="h-3.5 w-3.5" />
+                      Day {nextStreakDay} Reward: {nextStreakReward.label}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onClaimDailyStreak}
+                      className="text-[#fbbf24] font-semibold hover:underline cursor-pointer"
+                    >
+                      Claim
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1124,12 +1008,7 @@ export function TitleOverlay({
         {tab === 'heroes' && (
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-pixel text-xl sm:text-2xl text-[#fbbf24]">Heroes & Skins</h2>
-                <p className="text-xs sm:text-sm text-[#cbd5e1] mt-0.5">
-                  6 distinct hero classes with unlockable armor skins
-                </p>
-              </div>
+              <h2 className="font-pixel text-xl sm:text-2xl text-[#fbbf24]">Heroes</h2>
               <div className="flex items-center gap-1.5 font-pixel text-sm text-[#fbbf24] tabular-nums">
                 <PixelCoin size={18} />
                 {meta.gold.toLocaleString()}
@@ -1595,11 +1474,15 @@ export function TitleOverlay({
         {tab === 'multi' && (
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-pixel text-xl sm:text-2xl text-[#fbbf24]">Multiplayer &amp; 1v1 Arena</h2>
-                <p className="text-xs text-[#cbd5e1] mt-0.5">
-                  Ranked 1v1 with Sudden Death Ring (90s) &amp; Power Runes, or 2-Player Co-op Survival
-                </p>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setTab('play')}
+                  className="text-xs text-[#94a3b8] hover:text-[#fbbf24] cursor-pointer"
+                >
+                  ← Back
+                </button>
+                <h2 className="font-pixel text-lg sm:text-2xl text-[#fbbf24]">Online Match</h2>
               </div>
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold">
                 {mpConnected ? (
@@ -1672,30 +1555,42 @@ export function TitleOverlay({
 
                   <div>
                     <div className="text-xs text-[#94a3b8] mb-1.5">Battle Mode</div>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-3 gap-2">
                       <button
                         type="button"
                         onClick={() => setMpCreateMode('duel_1v1')}
-                        className={`min-h-[48px] p-2.5 border-2 text-left cursor-pointer ${
+                        className={`min-h-[48px] p-2 border-2 text-left cursor-pointer ${
                           mpCreateMode === 'duel_1v1'
                             ? 'bg-[#2a1822] border-[#f43f5e] text-[#ffe4e6]'
                             : 'bg-[#121723] border-[#29344b] text-[#94a3b8]'
                         }`}
                       >
-                        <div className="font-pixel text-xs">1v1 Duel</div>
-                        <div className="text-[10px] opacity-85 mt-0.5">PvP Arena Combat</div>
+                        <div className="font-pixel text-[11px]">1v1 Duel</div>
+                        <div className="text-[10px] opacity-85 mt-0.5">Solo PvP Arena</div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMpCreateMode('team_2v2')}
+                        className={`min-h-[48px] p-2 border-2 text-left cursor-pointer ${
+                          mpCreateMode === 'team_2v2'
+                            ? 'bg-[#172540] border-[#38bdf8] text-[#e0f2fe]'
+                            : 'bg-[#121723] border-[#29344b] text-[#94a3b8]'
+                        }`}
+                      >
+                        <div className="font-pixel text-[11px]">2v2 Team</div>
+                        <div className="text-[10px] opacity-85 mt-0.5">2v2 + 3s Revive</div>
                       </button>
                       <button
                         type="button"
                         onClick={() => setMpCreateMode('coop')}
-                        className={`min-h-[48px] p-2.5 border-2 text-left cursor-pointer ${
+                        className={`min-h-[48px] p-2 border-2 text-left cursor-pointer ${
                           mpCreateMode === 'coop'
-                            ? 'bg-[#152836] border-[#38bdf8] text-[#e0f2fe]'
+                            ? 'bg-[#132922] border-[#10b981] text-[#d1fae5]'
                             : 'bg-[#121723] border-[#29344b] text-[#94a3b8]'
                         }`}
                       >
-                        <div className="font-pixel text-xs">2P Co-op</div>
-                        <div className="text-[10px] opacity-85 mt-0.5">Shared Survival + Revive</div>
+                        <div className="font-pixel text-[11px]">2P Co-op</div>
+                        <div className="text-[10px] opacity-85 mt-0.5">Shared Survival</div>
                       </button>
                     </div>
                   </div>
@@ -1726,26 +1621,48 @@ export function TitleOverlay({
                     </div>
                   </div>
 
+                  {(mpCreateMode === 'duel_1v1' || mpCreateMode === 'team_2v2') && (
+                    <div className="flex items-center justify-between bg-[#121723] border border-[#273147] px-3 py-2 text-xs">
+                      <span className="text-[#cbd5e1]">Rounds to win</span>
+                      <div className="flex items-center gap-1">
+                        {[1, 2, 3, 5].map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() => setMpRoundsToWin(r)}
+                            className={`min-h-[30px] min-w-[32px] px-2 font-pixel text-[11px] cursor-pointer ${
+                              mpRoundsToWin === r
+                                ? 'bg-[#fbbf24] text-[#11151f] font-bold'
+                                : 'bg-[#1e2638] text-[#cbd5e1] hover:text-white'
+                            }`}
+                          >
+                            {r}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between bg-[#121723] border border-[#273147] px-3 py-2 text-xs">
                     <span className="text-[#cbd5e1] inline-flex items-center gap-1.5">
                       <Globe className="h-3.5 w-3.5 text-[#38bdf8]" />
-                      Room Visibility
+                      Visibility
                     </span>
                     <button
                       type="button"
                       onClick={() => setMpPublic((v) => !v)}
                       className="min-h-[32px] px-2.5 bg-[#1e2638] border border-[#34415e] text-[#f8fafc] font-semibold cursor-pointer"
                     >
-                      {mpPublic ? 'Public (Listed)' : 'Private (Code Only)'}
+                      {mpPublic ? 'Public' : 'Private'}
                     </button>
                   </div>
 
                   <button
                     type="button"
-                    onClick={() => onCreateRoom(mpCreateMode, mpMapTheme, mpPublic)}
+                    onClick={() => onCreateRoom(mpCreateMode, mpMapTheme, mpPublic, mpRoundsToWin)}
                     className="pixel-btn min-h-[46px] mt-auto bg-[#f59e0b] text-[#11151f] font-pixel text-sm font-bold cursor-pointer"
                   >
-                    Create {mpCreateMode === 'duel_1v1' ? '1v1 Duel Room' : 'Co-op Room'}
+                    Create Room
                   </button>
                 </div>
 
@@ -1806,14 +1723,17 @@ export function TitleOverlay({
                                   className={`text-[10px] font-semibold px-1.5 py-0.5 ${
                                     rm.mode === 'duel_1v1'
                                       ? 'bg-[#3b1521] text-[#fda4af]'
-                                      : 'bg-[#122b3d] text-[#7dd3fc]'
+                                      : rm.mode === 'team_2v2'
+                                      ? 'bg-[#152840] text-[#7dd3fc]'
+                                      : 'bg-[#122b26] text-[#6ee7b7]'
                                   }`}
                                 >
-                                  {rm.mode === 'duel_1v1' ? '1v1 Duel' : 'Co-op'}
+                                  {rm.mode === 'duel_1v1' ? '1v1 Duel' : rm.mode === 'team_2v2' ? '2v2 Team' : 'Co-op'}
                                 </span>
                               </div>
                               <div className="text-[11px] text-[#cbd5e1] truncate mt-0.5">
-                                Host: {rm.hostName} · {theme.floorName}
+                                {rm.hostName} · {theme.floorName}
+                                {rm.mode !== 'coop' ? ` · First to ${rm.roundsToWin ?? 3}` : ''}
                               </div>
                             </div>
                             <button
@@ -1821,7 +1741,7 @@ export function TitleOverlay({
                               onClick={() => onJoinRoom(rm.code)}
                               className="pixel-btn min-h-[38px] px-3 bg-[#10b981] text-[#052e16] font-pixel text-[11px] font-bold cursor-pointer shrink-0"
                             >
-                              Join ({rm.playerCount}/2)
+                              Join ({rm.playerCount}/{rm.mode === 'team_2v2' ? 4 : 2})
                             </button>
                           </div>
                         );
@@ -1849,13 +1769,39 @@ export function TitleOverlay({
                     </div>
                     <div>
                       <div className="font-pixel text-xs sm:text-sm text-[#f8fafc]">
-                        {mpRoom.mode === 'duel_1v1' ? '1v1 Duel Arena' : '2-Player Co-op Survival'}
+                        {mpRoom.mode === 'duel_1v1'
+                          ? '1v1 Duel'
+                          : mpRoom.mode === 'team_2v2'
+                          ? '2v2 Team'
+                          : 'Co-op'}
+                        {mpRoom.mode !== 'coop' && (
+                          <span className="ml-2 text-[#fbbf24]">First to {mpRoom.roundsToWin ?? 3}</span>
+                        )}
                       </div>
                       <div className="text-[11px] text-[#94a3b8]">
-                        Map: {FLOOR_THEMES[(mpRoom.mapTheme - 1) % FLOOR_THEMES.length].floorName}
+                        {FLOOR_THEMES[(mpRoom.mapTheme - 1) % FLOOR_THEMES.length].floorName}
                       </div>
                     </div>
                   </div>
+                  {mpRoom.hostId === mpPlayerId && mpRoom.mode !== 'coop' && mpRoom.status === 'waiting' && (
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <span className="text-[#94a3b8]">Rounds:</span>
+                      {[1, 2, 3, 5].map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => onSetRounds(r)}
+                          className={`min-h-[32px] min-w-[32px] px-2 font-pixel text-[11px] cursor-pointer ${
+                            (mpRoom.roundsToWin ?? 3) === r
+                              ? 'bg-[#fbbf24] text-[#11151f] font-bold'
+                              : 'bg-[#1a2232] text-[#cbd5e1] hover:text-white'
+                          }`}
+                        >
+                          {r}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={onLeaveRoom}
@@ -1871,72 +1817,141 @@ export function TitleOverlay({
                   </div>
                 )}
 
-                {/* 2 Player Slots */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {[0, 1].map((slotIdx) => {
-                    const p = mpRoom.players.find((pl) => pl.slot === slotIdx);
-                    const isMe = p?.id === mpPlayerId;
-                    if (!p) {
+                {mpRoom.mode === 'team_2v2' ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {(['blue', 'red'] as const).map((teamKey) => {
+                      const teamSlots = teamKey === 'blue' ? [0, 1] : [2, 3];
+                      const isBlue = teamKey === 'blue';
                       return (
                         <div
-                          key={slotIdx}
-                          className="min-h-[120px] border-2 border-dashed border-[#2b364f] bg-[#0e131e]/70 p-4 flex flex-col items-center justify-center text-center gap-1"
+                          key={teamKey}
+                          className={`p-3 border-2 flex flex-col gap-2.5 ${
+                            isBlue ? 'bg-[#0d192b]/80 border-[#38bdf8]/60' : 'bg-[#26111c]/80 border-[#f43f5e]/60'
+                          }`}
                         >
-                          <Users className="h-6 w-6 text-[#475569]" />
-                          <div className="font-pixel text-xs text-[#94a3b8]">Waiting for Player 2...</div>
-                          <div className="text-[11px] text-[#64748b]">Share room code {mpRoom.code}</div>
+                          <div className="flex items-center justify-between">
+                            <span className={`font-pixel text-xs ${isBlue ? 'text-[#38bdf8]' : 'text-[#fda4af]'}`}>
+                              {isBlue ? 'BLUE SQUAD' : 'RED SQUAD'}
+                            </span>
+                            <span className="text-[10px] text-[#94a3b8]">
+                              {mpRoom.players.filter((pl) => (pl.team ?? (pl.slot < 2 ? 'blue' : 'red')) === teamKey).length}/2 Players
+                            </span>
+                          </div>
+                          {teamSlots.map((slotIdx) => {
+                            const p = mpRoom.players.find((pl) => pl.slot === slotIdx);
+                            const isMe = p?.id === mpPlayerId;
+                            if (!p) {
+                              return (
+                                <div
+                                  key={slotIdx}
+                                  className="min-h-[78px] border border-dashed border-[#334155] bg-[#0b0f18]/65 px-3 py-2 flex items-center justify-center text-[11px] text-[#64748b]"
+                                >
+                                  Open {isBlue ? 'Blue' : 'Red'} Slot
+                                </div>
+                              );
+                            }
+                            const cls = HERO_CLASSES[p.heroClass];
+                            const skin = HERO_SKINS[p.heroSkin];
+                            return (
+                              <div
+                                key={p.id}
+                                className={`p-2.5 border-2 flex items-center gap-3 ${
+                                  p.ready ? 'bg-[#132620] border-[#10b981]' : 'bg-[#151c2b] border-[#2e3a54]'
+                                }`}
+                              >
+                                <div className="bg-[#0b0f18] border border-[#2d3850] p-1 shrink-0">
+                                  <SpritePreview hero={p.heroClass} skin={p.heroSkin} active={true} size={46} />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5">
+                                    {mpRoom.hostId === p.id && <Crown className="h-3 w-3 text-[#fbbf24] shrink-0" />}
+                                    <span className="font-pixel text-xs text-[#f8fafc] truncate">{p.name}</span>
+                                    {isMe && <span className="text-[10px] text-[#38bdf8]">(You)</span>}
+                                  </div>
+                                  <div className="text-[11px] font-medium mt-0.5 truncate" style={{ color: cls.accent }}>
+                                    {cls.name} · <span style={{ color: skin.accent }}>{skin.name}</span>
+                                  </div>
+                                  <div className={`mt-0.5 font-pixel text-[10px] ${p.ready ? 'text-[#4ade80]' : 'text-[#fbbf24]'}`}>
+                                    {p.ready ? 'READY' : 'PREPARING'}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       );
-                    }
-                    const cls = HERO_CLASSES[p.heroClass];
-                    const skin = HERO_SKINS[p.heroSkin];
-                    return (
-                      <div
-                        key={p.id}
-                        className={`p-4 border-2 flex items-center gap-3.5 ${
-                          p.ready ? 'bg-[#132620] border-[#10b981]' : 'bg-[#151c2b] border-[#2e3a54]'
-                        }`}
-                      >
-                        <div className="bg-[#0b0f18] border border-[#2d3850] p-1 shrink-0">
-                          <SpritePreview hero={p.heroClass} skin={p.heroSkin} active={true} size={64} />
+                    })}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {[0, 1].map((slotIdx) => {
+                      const p = mpRoom.players.find((pl) => pl.slot === slotIdx);
+                      const isMe = p?.id === mpPlayerId;
+                      if (!p) {
+                        return (
+                          <div
+                            key={slotIdx}
+                            className="min-h-[120px] border-2 border-dashed border-[#2b364f] bg-[#0e131e]/70 p-4 flex flex-col items-center justify-center text-center gap-1"
+                          >
+                            <Users className="h-6 w-6 text-[#475569]" />
+                            <div className="font-pixel text-xs text-[#94a3b8]">Waiting for Player 2...</div>
+                            <div className="text-[11px] text-[#64748b]">Share room code {mpRoom.code}</div>
+                          </div>
+                        );
+                      }
+                      const cls = HERO_CLASSES[p.heroClass];
+                      const skin = HERO_SKINS[p.heroSkin];
+                      return (
+                        <div
+                          key={p.id}
+                          className={`p-4 border-2 flex items-center gap-3.5 ${
+                            p.ready ? 'bg-[#132620] border-[#10b981]' : 'bg-[#151c2b] border-[#2e3a54]'
+                          }`}
+                        >
+                          <div className="bg-[#0b0f18] border border-[#2d3850] p-1 shrink-0">
+                            <SpritePreview hero={p.heroClass} skin={p.heroSkin} active={true} size={64} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              {mpRoom.hostId === p.id && <Crown className="h-3.5 w-3.5 text-[#fbbf24] shrink-0" />}
+                              <span className="font-pixel text-xs sm:text-sm text-[#f8fafc] truncate">{p.name}</span>
+                              {isMe && <span className="text-[10px] text-[#38bdf8]">(You)</span>}
+                            </div>
+                            <div className="text-xs font-medium mt-0.5" style={{ color: cls.accent }}>
+                              {cls.name} · <span style={{ color: skin.accent }}>{skin.name}</span>
+                            </div>
+                            <div className={`mt-1.5 font-pixel text-[11px] ${p.ready ? 'text-[#4ade80]' : 'text-[#fbbf24]'}`}>
+                              {p.ready ? 'READY' : 'PREPARING'}
+                            </div>
+                          </div>
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            {mpRoom.hostId === p.id && <Crown className="h-3.5 w-3.5 text-[#fbbf24] shrink-0" />}
-                            <span className="font-pixel text-xs sm:text-sm text-[#f8fafc] truncate">{p.name}</span>
-                            {isMe && <span className="text-[10px] text-[#38bdf8]">(You)</span>}
-                          </div>
-                          <div className="text-xs font-medium mt-0.5" style={{ color: cls.accent }}>
-                            {cls.name} · <span style={{ color: skin.accent }}>{skin.name}</span>
-                          </div>
-                          <div className={`mt-1.5 font-pixel text-[11px] ${p.ready ? 'text-[#4ade80]' : 'text-[#fbbf24]'}`}>
-                            {p.ready ? 'READY' : 'PREPARING'}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {/* Quick Hero Picker inside Lobby */}
                 <div>
                   <div className="text-[11px] text-[#94a3b8] mb-1.5">Select Your Hero for This Match</div>
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
                     {classIds.map((id) => {
                       const cls = HERO_CLASSES[id];
+                      const unlocked = isHeroUnlocked(meta, id);
                       const active = meta.selectedClass === id;
                       return (
                         <button
                           key={id}
                           type="button"
-                          onClick={() => onSelectClass(id)}
-                          className={`min-h-[38px] px-2 text-[10px] font-pixel border cursor-pointer truncate ${
+                          onClick={() => unlocked && onSelectClass(id)}
+                          disabled={!unlocked}
+                          className={`min-h-[38px] px-1.5 text-[10px] font-pixel border cursor-pointer truncate inline-flex items-center justify-center gap-1 disabled:opacity-45 disabled:cursor-not-allowed ${
                             active
                               ? 'bg-[#232c42] border-[#fbbf24] text-[#fbbf24]'
                               : 'bg-[#111623] border-[#273147] text-[#94a3b8] hover:text-[#f8fafc]'
                           }`}
                           style={active ? { color: cls.accent } : undefined}
                         >
+                          {!unlocked && <Lock className="h-2.5 w-2.5 shrink-0" />}
                           {cls.name}
                         </button>
                       );
@@ -1945,6 +1960,16 @@ export function TitleOverlay({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+                  {mpRoom.mode === 'team_2v2' && (
+                    <button
+                      type="button"
+                      onClick={onSwapTeam}
+                      className="pixel-btn min-h-[46px] px-4 bg-[#1a243b] border-[#38bdf8] text-[#7dd3fc] font-pixel text-xs cursor-pointer"
+                    >
+                      Swap Team
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={onToggleReady}
@@ -1957,17 +1982,25 @@ export function TitleOverlay({
                     {mpRoom.players.find((p) => p.id === mpPlayerId)?.ready ? 'Unready' : 'Ready Up'}
                   </button>
 
-                  {mpRoom.hostId === mpPlayerId && (
-                    <button
-                      type="button"
-                      disabled={mpRoom.players.length < 2 || mpRoom.status === 'countdown'}
-                      onClick={onStartMpMatch}
-                      className="pixel-btn min-h-[46px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-xs sm:text-sm font-bold px-6 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      <Play className="h-4 w-4 fill-current" />
-                      Start Match
-                    </button>
-                  )}
+                  {mpRoom.hostId === mpPlayerId && (() => {
+                    const canStart =
+                      mpRoom.status !== 'countdown' &&
+                      (mpRoom.mode === 'team_2v2'
+                        ? mpRoom.players.some((pl) => (pl.team ?? (pl.slot < 2 ? 'blue' : 'red')) === 'blue') &&
+                          mpRoom.players.some((pl) => (pl.team ?? (pl.slot < 2 ? 'blue' : 'red')) === 'red')
+                        : mpRoom.players.length >= 2);
+                    return (
+                      <button
+                        type="button"
+                        disabled={!canStart}
+                        onClick={onStartMpMatch}
+                        className="pixel-btn min-h-[46px] inline-flex items-center gap-2 bg-[#f59e0b] text-[#11151f] font-pixel text-xs sm:text-sm font-bold px-6 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <Play className="h-4 w-4 fill-current" />
+                        Start Match
+                      </button>
+                    );
+                  })()}
                 </div>
               </div>
             )}
@@ -1991,11 +2024,33 @@ export function TitleOverlay({
 
           return (
             <div className="flex flex-col gap-4">
+              {/* Shop sub-navigation so only 1 focused panel shows at a time */}
+              <div className="flex items-center gap-1.5 border-b border-[#253046] pb-2">
+                {(
+                  [
+                    { id: 'items', label: 'Items' },
+                    { id: 'camp', label: 'Camp' },
+                    { id: 'relics', label: 'Relics' },
+                  ] as const
+                ).map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setShopSubTab(sub.id)}
+                    className={`min-h-[36px] px-4 text-xs font-semibold cursor-pointer ${
+                      shopSubTab === sub.id ? 'bg-[#222b40] text-[#fbbf24]' : 'text-[#94a3b8] hover:text-[#f8fafc]'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+
               {/* Rotating Daily Supply Deals & Run Boosters Shop */}
-              <div className="pixel-panel p-4 sm:p-6 flex flex-col gap-4">
+              {shopSubTab === 'items' && <div className="pixel-panel p-4 sm:p-6 flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="font-pixel text-xl sm:text-2xl text-[#67e8f9]">Supply Shop &amp; Daily Deals</h2>
+                    <h2 className="font-pixel text-xl sm:text-2xl text-[#67e8f9]">Items &amp; Deals</h2>
                     <p className="text-xs text-[#94a3b8] mt-0.5">
                       Stock up on single-run boosters, energy shields, and daily discounted crates
                     </p>
@@ -2103,10 +2158,10 @@ export function TitleOverlay({
                     );
                   })}
                 </div>
-              </div>
+              </div>}
 
               {/* Camp Upgrades & Ascension Prestige */}
-              <div className="pixel-panel p-4 sm:p-6">
+              {shopSubTab === 'camp' && <div className="pixel-panel p-4 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                   <div>
                     <div className="flex items-center gap-2">
@@ -2214,10 +2269,10 @@ export function TitleOverlay({
                     {campMaxed ? `Ascend (+300g)` : 'Max Camp to Ascend'}
                   </button>
                 </div>
-              </div>
+              </div>}
 
               {/* Blacksmith Forge & Endless Relic Loot */}
-              <div className="pixel-panel p-4 sm:p-6 flex flex-col gap-4">
+              {shopSubTab === 'relics' && <div className="pixel-panel p-4 sm:p-6 flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2 text-[#fbbf24]">
@@ -2437,7 +2492,7 @@ export function TitleOverlay({
                     })}
                   </div>
                 )}
-              </div>
+              </div>}
             </div>
           );
         })()}
@@ -2967,14 +3022,31 @@ export function TitleOverlay({
                 <BookOpen className="h-5 w-5" />
                 <h2 className="font-pixel text-lg">How to Play</h2>
               </div>
-              <ul className="space-y-2 text-xs text-[#cbd5e1] leading-relaxed">
-                <li><span className="text-[#f8fafc] font-semibold">Move:</span> WASD / Arrow keys, or mobile Joystick / D-Pad</li>
-                <li><span className="text-[#f8fafc] font-semibold">Attack:</span> Auto-attacks nearest foe, or tap <span className="text-[#fbbf24]">ATK</span> on mobile for burst strikes</li>
-                <li><span className="text-[#f8fafc] font-semibold">Mobility [Space / Jetpack]:</span> Each hero has a unique dash skill — in Orbital Rift (Space), hold <span className="text-[#fb923c]">Shift</span> to fire your fuel-powered Jetpack and press Space to Retro-Brake</li>
-                <li><span className="text-[#f8fafc] font-semibold">Hero Skill Set [E / Q / F / C]:</span> Every hero comes with its own unique 5-skill kit with custom names, effects, and upgrades</li>
-                <li><span className="text-[#f8fafc] font-semibold">Skill Boosts [1–5]:</span> Level-ups &amp; kill milestones grant Skill Points — tap the golden <span className="text-[#fde047]">▲</span> Boost Mark on any skill (or press 1–5) to upgrade instantly mid-battle</li>
-                <li><span className="text-[#f8fafc] font-semibold">Mystery Boxes:</span> Touch glowing purple chests in the arena to pick 1 of 3 combat blessings</li>
-                <li><span className="text-[#f8fafc] font-semibold">Stage Stars:</span> Clear stage (1★) · 50%+ HP left (2★) · Beat par time or 15x combo (3★)</li>
+              <ul className="space-y-2 text-xs text-[#cbd5e1]">
+                <li className="flex items-center justify-between gap-2 border-b border-[#232d42] pb-1.5">
+                  <span>Move</span>
+                  <span className="font-pixel text-[10px] text-[#f8fafc]">WASD / Arrows</span>
+                </li>
+                <li className="flex items-center justify-between gap-2 border-b border-[#232d42] pb-1.5">
+                  <span>Attack</span>
+                  <span className="font-pixel text-[10px] text-[#fbbf24]">Click / J</span>
+                </li>
+                <li className="flex items-center justify-between gap-2 border-b border-[#232d42] pb-1.5">
+                  <span>Dash / Jetpack</span>
+                  <span className="font-pixel text-[10px] text-[#fb923c]">Space / Shift</span>
+                </li>
+                <li className="flex items-center justify-between gap-2 border-b border-[#232d42] pb-1.5">
+                  <span>Skills</span>
+                  <span className="font-pixel text-[10px] text-[#38bdf8]">E · Q · F · C</span>
+                </li>
+                <li className="flex items-center justify-between gap-2 border-b border-[#232d42] pb-1.5">
+                  <span>Shield</span>
+                  <span className="font-pixel text-[10px] text-[#67e8f9]">V</span>
+                </li>
+                <li className="flex items-center justify-between gap-2">
+                  <span>Revive Ally (2s)</span>
+                  <span className="font-pixel text-[10px] text-[#4ade80]">Hold R</span>
+                </li>
               </ul>
             </div>
           </div>
@@ -3512,7 +3584,15 @@ export function MpMatchOverOverlay({ result, lastDropRelic, onRematch, onLeaveRo
           <Trophy className={`h-7 w-7 sm:h-10 sm:w-10 ${result.won ? 'text-[#fde047]' : 'text-[#94a3b8]'}`} />
           <div className="text-left">
             <h2 className={`landscape-compact-title font-pixel text-xl sm:text-3xl ${result.won ? 'text-[#fde047]' : 'text-[#f43f5e]'}`}>
-              {result.mode === 'duel_1v1' ? (result.won ? 'Duel Victory!' : 'Duel Defeat') : 'Co-op Summary'}
+              {result.mode === 'duel_1v1'
+                ? result.won
+                  ? 'Duel Victory!'
+                  : 'Duel Defeat'
+                : result.mode === 'team_2v2'
+                ? result.won
+                  ? 'Team Victory!'
+                  : 'Team Defeat'
+                : 'Co-op Summary'}
             </h2>
             <p className="text-[11px] sm:text-sm text-[#cbd5e1] leading-tight">
               {result.reason} · Winner: <span className="text-[#fbbf24] font-semibold">{result.winnerName}</span>
@@ -3520,7 +3600,7 @@ export function MpMatchOverOverlay({ result, lastDropRelic, onRematch, onLeaveRo
           </div>
         </div>
 
-        {result.mode === 'duel_1v1' && result.newElo !== undefined && rank && (
+        {(result.mode === 'duel_1v1' || result.mode === 'team_2v2') && result.newElo !== undefined && rank && (
           <div className="mt-2 bg-[#121826] border border-[#2f3b58] px-3 py-1.5 flex items-center justify-between text-xs">
             <div className="flex items-center gap-2">
               <Award className="h-4 w-4" style={{ color: rank.color }} />
@@ -3537,12 +3617,18 @@ export function MpMatchOverOverlay({ result, lastDropRelic, onRematch, onLeaveRo
 
         <div className="mt-2.5 sm:mt-4 grid grid-cols-2 gap-2 text-center">
           <div className="bg-[#151b28] border border-[#38bdf8]/50 p-2 sm:p-3">
-            <div className="text-[10px] text-[#38bdf8] font-semibold truncate">{result.myName} (You)</div>
-            <div className="font-pixel text-xs sm:text-sm text-[#f8fafc] mt-0.5 tabular-nums">{result.myKills} Kills</div>
+            <div className="text-[10px] text-[#38bdf8] font-semibold truncate">{result.myName}</div>
+            {result.mode !== 'coop' && result.myWins !== undefined && (
+              <div className="font-pixel text-lg sm:text-xl text-[#fde047] tabular-nums">{result.myWins}</div>
+            )}
+            <div className="font-pixel text-[11px] text-[#f8fafc] mt-0.5 tabular-nums">{result.myKills} KOs</div>
           </div>
           <div className="bg-[#151b28] border border-[#f43f5e]/50 p-2 sm:p-3">
             <div className="text-[10px] text-[#fda4af] font-semibold truncate">{result.oppName}</div>
-            <div className="font-pixel text-xs sm:text-sm text-[#f8fafc] mt-0.5 tabular-nums">{result.oppKills} Kills</div>
+            {result.mode !== 'coop' && result.oppWins !== undefined && (
+              <div className="font-pixel text-lg sm:text-xl text-[#fda4af] tabular-nums">{result.oppWins}</div>
+            )}
+            <div className="font-pixel text-[11px] text-[#f8fafc] mt-0.5 tabular-nums">{result.oppKills} KOs</div>
           </div>
         </div>
 

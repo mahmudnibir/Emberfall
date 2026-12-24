@@ -28,7 +28,7 @@ export type MultiplayerBackendKind = 'none' | 'server' | 'cloud_p2p';
 
 export interface MultiplayerCallbacks {
   onConnectionChange?: (connected: boolean, backend?: MultiplayerBackendKind) => void;
-  onRoomJoined?: (playerId: string, slot: 0 | 1, room: RoomLobbyState) => void;
+  onRoomJoined?: (playerId: string, slot: number, room: RoomLobbyState) => void;
   onRoomState?: (room: RoomLobbyState | null) => void;
   onCountdown?: (seconds: number) => void;
   onMatchStart?: (room: RoomLobbyState, seed: number) => void;
@@ -36,7 +36,17 @@ export interface MultiplayerCallbacks {
   onCombatEvent?: (fromId: string, event: CombatSyncEvent) => void;
   onHpSync?: (
     matchTime: number,
-    players: Array<{ id: string; hp: number; maxHp: number; alive: boolean; score: number; kills: number }>
+    players: Array<{
+      id: string;
+      hp: number;
+      maxHp: number;
+      alive: boolean;
+      downed?: boolean;
+      bleedout?: number;
+      eliminated?: boolean;
+      score: number;
+      kills: number;
+    }>
   ) => void;
   onPvpDamageTaken?: (damage: number, knockX: number, knockY: number, isCrit: boolean) => void;
   onCoopWorld?: (world: CoopWorldSync) => void;
@@ -47,12 +57,34 @@ export interface MultiplayerCallbacks {
     knockForce: number,
     isCrit: boolean
   ) => void;
+  onCoopPlayerDown?: (playerId: string, bleedout: number) => void;
+  onCoopEliminated?: (playerId: string) => void;
   onCoopRevived?: (hp: number) => void;
+  onRoundOver?: (payload: {
+    roundNumber: number;
+    winnerTeam: 'blue' | 'red' | null;
+    winnerName: string;
+    reason: string;
+    blueWins: number;
+    redWins: number;
+    roundsToWin: number;
+    nextRoundIn: number;
+  }) => void;
+  onRoundStart?: (payload: {
+    roundNumber: number;
+    blueWins: number;
+    redWins: number;
+    roundsToWin: number;
+    players: RoomPlayerInfo[];
+  }) => void;
   onMatchOver?: (payload: {
     winnerId: string | null;
     winnerName: string;
     reason: string;
     matchTime: number;
+    blueWins?: number;
+    redWins?: number;
+    roundsToWin?: number;
     players: RoomPlayerInfo[];
   }) => void;
   onError?: (message: string) => void;
@@ -113,7 +145,7 @@ export class MultiplayerClient {
   private callbacks: MultiplayerCallbacks = {};
   public backend: MultiplayerBackendKind = 'none';
   public playerId = '';
-  public slot: 0 | 1 = 0;
+  public slot = 0;
   public room: RoomLobbyState | null = null;
   public connected = false;
 
@@ -136,6 +168,11 @@ export class MultiplayerClient {
   private matchTime = 0;
   private hostPlayers: HostAuthPlayer[] = [];
   private guestRemoteProfile: RoomPlayerInfo | null = null;
+  private p2pRoundsToWin = 3;
+  private p2pRoundNumber = 1;
+  private p2pBlueWins = 0;
+  private p2pRedWins = 0;
+  private p2pRoundBreakTimer = 0;
 
   setCallbacks(cbs: MultiplayerCallbacks) {
     this.callbacks = cbs;
@@ -157,7 +194,7 @@ export class MultiplayerClient {
     }
     if (type === 'room_joined') {
       this.playerId = String(msg.playerId || '');
-      this.slot = msg.slot === 1 ? 1 : 0;
+      this.slot = Math.max(0, Number(msg.slot) || 0);
       this.room = msg.room as RoomLobbyState;
       this.callbacks.onRoomJoined?.(this.playerId, this.slot, this.room);
     } else if (type === 'room_state') {
@@ -182,6 +219,9 @@ export class MultiplayerClient {
           hp: number;
           maxHp: number;
           alive: boolean;
+          downed?: boolean;
+          bleedout?: number;
+          eliminated?: boolean;
           score: number;
           kills: number;
         }>
@@ -203,14 +243,40 @@ export class MultiplayerClient {
         Number(msg.knockForce) || 0,
         Boolean(msg.isCrit)
       );
+    } else if (type === 'coop_player_down') {
+      this.callbacks.onCoopPlayerDown?.(String(msg.playerId || ''), Number(msg.bleedout) || 3);
+    } else if (type === 'coop_eliminated') {
+      this.callbacks.onCoopEliminated?.(String(msg.playerId || ''));
     } else if (type === 'coop_revived') {
       this.callbacks.onCoopRevived?.(Number(msg.hp) || 50);
+    } else if (type === 'round_over') {
+      this.callbacks.onRoundOver?.({
+        roundNumber: Number(msg.roundNumber) || 1,
+        winnerTeam: msg.winnerTeam === 'blue' || msg.winnerTeam === 'red' ? msg.winnerTeam : null,
+        winnerName: String(msg.winnerName || 'Draw'),
+        reason: String(msg.reason || 'Round complete'),
+        blueWins: Number(msg.blueWins) || 0,
+        redWins: Number(msg.redWins) || 0,
+        roundsToWin: Number(msg.roundsToWin) || 3,
+        nextRoundIn: Number(msg.nextRoundIn) || 3,
+      });
+    } else if (type === 'round_start') {
+      this.callbacks.onRoundStart?.({
+        roundNumber: Number(msg.roundNumber) || 1,
+        blueWins: Number(msg.blueWins) || 0,
+        redWins: Number(msg.redWins) || 0,
+        roundsToWin: Number(msg.roundsToWin) || 3,
+        players: (msg.players as RoomPlayerInfo[]) ?? [],
+      });
     } else if (type === 'match_over') {
       this.callbacks.onMatchOver?.({
         winnerId: (msg.winnerId as string | null) ?? null,
         winnerName: String(msg.winnerName || 'Draw'),
         reason: String(msg.reason || 'Match finished'),
         matchTime: Number(msg.matchTime) || 0,
+        blueWins: typeof msg.blueWins === 'number' ? msg.blueWins : undefined,
+        redWins: typeof msg.redWins === 'number' ? msg.redWins : undefined,
+        roundsToWin: typeof msg.roundsToWin === 'number' ? msg.roundsToWin : undefined,
         players: (msg.players as RoomPlayerInfo[]) ?? [],
       });
     } else if (type === 'room_error') {
@@ -608,10 +674,15 @@ export class MultiplayerClient {
 
   private initHostMatchState(room: RoomLobbyState) {
     this.matchTime = 0;
+    this.p2pRoundNumber = 1;
+    this.p2pBlueWins = 0;
+    this.p2pRedWins = 0;
+    this.p2pRoundBreakTimer = 0;
     this.hostPlayers = room.players.map((p) => {
       const maxHp = computeMpMatchHp(p.heroClass, room.mode);
       return {
         ...p,
+        team: p.slot === 0 ? 'blue' : 'red',
         hp: maxHp,
         maxHp,
         alive: true,
@@ -627,21 +698,78 @@ export class MultiplayerClient {
     this.stopMatchLoop();
     this.matchTickInterval = window.setInterval(() => {
       if (!this.p2pDoc || this.p2pDoc.status !== 'playing') return;
+      if (this.p2pRoundBreakTimer > 0) {
+        this.p2pRoundBreakTimer = Math.max(0, this.p2pRoundBreakTimer - 0.05);
+        if (this.p2pRoundBreakTimer <= 0) {
+          this.p2pRoundNumber += 1;
+          for (const hp of this.hostPlayers) {
+            const maxHp = computeMpMatchHp(hp.heroClass, this.p2pDoc.mode);
+            hp.maxHp = maxHp;
+            hp.hp = maxHp;
+            hp.alive = true;
+            hp.invulnUntil = Date.now() + 900;
+          }
+          const startMsg = {
+            type: 'round_start',
+            roundNumber: this.p2pRoundNumber,
+            blueWins: this.p2pBlueWins,
+            redWins: this.p2pRedWins,
+            roundsToWin: this.p2pRoundsToWin,
+            players: this.hostPlayers.map((hp) => ({ ...hp })),
+          };
+          this.sendPeerFrame(startMsg);
+          this.handleIncoming(startMsg);
+          this.broadcastHostHpSync();
+        }
+        return;
+      }
       this.matchTime += 0.05;
-      if (this.p2pDoc.mode === 'duel_1v1' && this.matchTime >= 180) {
+      if (this.p2pDoc.mode === 'duel_1v1' && this.matchTime >= 150) {
         const [p1, p2] = this.hostPlayers;
         if (p1 && p2) {
           const r1 = p1.hp / Math.max(1, p1.maxHp);
           const r2 = p2.hp / Math.max(1, p2.maxHp);
           if (Math.abs(r1 - r2) < 0.001) {
-            void this.finishHostMatch(null, 'Draw', 'Time expired in a stalemate!');
+            this.handleHostRoundWin(null, 'Draw', 'Time up — draw!');
           } else {
             const win = r1 > r2 ? p1 : p2;
-            void this.finishHostMatch(win.id, win.name, `${win.name} won on remaining HP!`);
+            this.handleHostRoundWin(win.slot === 0 ? 'blue' : 'red', win.name, `${win.name} led on HP!`);
           }
         }
       }
     }, 50);
+  }
+
+  private handleHostRoundWin(winnerTeam: 'blue' | 'red' | null, winnerName: string, reason: string) {
+    if (!this.p2pDoc || this.p2pRoundBreakTimer > 0) return;
+    if (winnerTeam === 'blue') this.p2pBlueWins += 1;
+    if (winnerTeam === 'red') this.p2pRedWins += 1;
+    const target = this.p2pRoundsToWin;
+    if (this.p2pBlueWins >= target || this.p2pRedWins >= target) {
+      const winSide = this.p2pBlueWins >= target ? 'blue' : 'red';
+      const winP = this.hostPlayers.find((p) => (p.slot === 0 ? 'blue' : 'red') === winSide);
+      void this.finishHostMatch(
+        winP?.id ?? null,
+        winP?.name ?? winnerName,
+        `${winP?.name ?? winnerName} won ${this.p2pBlueWins}-${this.p2pRedWins} (First to ${target})!`
+      );
+      return;
+    }
+    this.p2pRoundBreakTimer = 3.0;
+    const overMsg = {
+      type: 'round_over',
+      roundNumber: this.p2pRoundNumber,
+      winnerTeam,
+      winnerName,
+      reason,
+      blueWins: this.p2pBlueWins,
+      redWins: this.p2pRedWins,
+      roundsToWin: target,
+      nextRoundIn: 3.0,
+    };
+    this.sendPeerFrame(overMsg);
+    this.handleIncoming(overMsg);
+    this.broadcastHostHpSync();
   }
 
   private broadcastHostHpSync() {
@@ -681,6 +809,9 @@ export class MultiplayerClient {
       winnerName: winnerName ?? 'Draw',
       reason,
       matchTime: Math.round(this.matchTime),
+      blueWins: this.p2pBlueWins,
+      redWins: this.p2pRedWins,
+      roundsToWin: this.p2pRoundsToWin,
       players: cleanPlayers,
     };
 
@@ -773,12 +904,13 @@ export class MultiplayerClient {
     }
 
     if (type === 'pvp_hit' && this.p2pDoc.mode === 'duel_1v1') {
+      if (this.p2pRoundBreakTimer > 0) return;
       const now = Date.now();
-      if (!sender.alive || now - sender.lastHitSentAt < 110) return;
+      if (!sender.alive || now - sender.lastHitSentAt < 180) return;
       const target = this.hostPlayers.find((p) => p.id !== sender.id);
       if (!target || !target.alive || now < target.invulnUntil) return;
 
-      const dmg = Math.max(1, Math.min(90, Math.round(Number(msg.damage) || 0)));
+      const dmg = Math.max(1, Math.min(55, Math.round(Number(msg.damage) || 0)));
       sender.lastHitSentAt = now;
       target.hp = Math.max(0, target.hp - dmg);
       sender.score += dmg * 10;
@@ -802,7 +934,7 @@ export class MultiplayerClient {
         target.alive = false;
         sender.kills += 1;
         sender.score += 500;
-        void this.finishHostMatch(sender.id, sender.name, `${sender.name} vanquished ${target.name}!`);
+        this.handleHostRoundWin(sender.slot === 0 ? 'blue' : 'red', sender.name, `${sender.name} won the round!`);
       }
       return;
     }
@@ -818,6 +950,7 @@ export class MultiplayerClient {
     }
 
     if (type === 'storm_dmg' && this.p2pDoc.mode === 'duel_1v1') {
+      if (this.p2pRoundBreakTimer > 0) return;
       const now = Date.now();
       if (!sender.alive || now - sender.lastStormAt < 750) return;
       sender.lastStormAt = now;
@@ -830,13 +963,9 @@ export class MultiplayerClient {
         if (other) {
           other.kills += 1;
           other.score += 500;
-          void this.finishHostMatch(
-            other.id,
-            other.name,
-            `${sender.name} succumbed to the Sudden Death storm!`
-          );
+          this.handleHostRoundWin(other.slot === 0 ? 'blue' : 'red', other.name, `${sender.name} fell to the storm!`);
         } else {
-          void this.finishHostMatch(null, 'Draw', 'Eliminated by Sudden Death storm!');
+          this.handleHostRoundWin(null, 'Draw', 'Round draw!');
         }
       }
       return;
@@ -1076,7 +1205,10 @@ export class MultiplayerClient {
     mode: MultiplayerMode;
     mapTheme: number;
     isPublic: boolean;
+    roundsToWin?: number;
   }) {
+    const cleanRounds = opts.mode === 'coop' ? 1 : Math.max(1, Math.min(5, opts.roundsToWin ?? 3));
+    this.p2pRoundsToWin = cleanRounds;
     const ok = await this.connect();
     if (this.transport === 'firebase_p2p') {
       if (!ok || !auth.currentUser) {
@@ -1089,13 +1221,14 @@ export class MultiplayerClient {
       this.playerId = `${auth.currentUser.uid.slice(0, 12)}_${Math.random().toString(36).slice(2, 8)}`;
       this.slot = 0;
       try {
+        const { roundsToWin: _omit, ...docOpts } = opts;
         const doc = await createMpRoomDoc({
           playerId: this.playerId,
-          ...opts,
+          ...docOpts,
         });
         this.p2pDoc = doc;
         this.lastP2pStatus = doc.status;
-        this.room = mpDocToLobbyState(doc);
+        this.room = { ...mpDocToLobbyState(doc), roundsToWin: cleanRounds };
         this.attachRoomSubscription(doc.code);
         this.callbacks.onRoomJoined?.(this.playerId, 0, this.room);
       } catch (err) {
@@ -1260,6 +1393,20 @@ export class MultiplayerClient {
     this.send({ type: 'rematch' });
   }
 
+  swapTeam() {
+    this.send({ type: 'swap_team' });
+  }
+
+  setRounds(roundsToWin: number) {
+    const clean = roundsToWin <= 1 ? 1 : roundsToWin === 2 ? 2 : roundsToWin >= 5 ? 5 : 3;
+    this.p2pRoundsToWin = clean;
+    if (this.room) {
+      this.room = { ...this.room, roundsToWin: clean };
+      this.callbacks.onRoomState?.(this.room);
+    }
+    this.send({ type: 'set_rounds', roundsToWin: clean });
+  }
+
   sendPlayerState(state: {
     x: number;
     y: number;
@@ -1271,6 +1418,8 @@ export class MultiplayerClient {
     animTime: number;
     hp: number;
     kills: number;
+    shieldHp?: number;
+    reviveProgress?: number;
   }) {
     this.send({ type: 'player_state', ...state });
   }
@@ -1283,8 +1432,8 @@ export class MultiplayerClient {
     this.send({ type: 'dash_invuln' });
   }
 
-  sendPvpHit(damage: number, knockX: number, knockY: number, isCrit: boolean) {
-    this.send({ type: 'pvp_hit', damage, knockX, knockY, isCrit });
+  sendPvpHit(damage: number, knockX: number, knockY: number, isCrit: boolean, targetId?: string) {
+    this.send({ type: 'pvp_hit', damage, knockX, knockY, isCrit, targetId });
   }
 
   sendSelfHeal(amount: number) {
@@ -1303,8 +1452,12 @@ export class MultiplayerClient {
     this.send({ type: 'coop_enemy_hit', enemyId, damage, knockAngle, knockForce, isCrit });
   }
 
-  sendCoopRevive() {
-    this.send({ type: 'coop_revive' });
+  sendCoopReviveHold(targetId: string | null, holding: boolean) {
+    this.send({ type: 'coop_revive_hold', targetId, holding });
+  }
+
+  sendCoopRevive(targetId?: string) {
+    this.send({ type: 'coop_revive', targetId });
   }
 
   sendCoopDown() {

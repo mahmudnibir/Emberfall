@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
+import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from 'lucide-react';
 import { SkillRanks, SkillSlotId, TouchControlMode, TouchControlSize } from '../game/types';
 
 /* ── Original deep-embossed inline SVG game crest emblems ────────────────── */
@@ -134,11 +134,43 @@ export function FrostWrathEmblem({ className = 'w-6 h-6' }: { className?: string
   );
 }
 
+export function ShieldEmblem({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M16 3L27 7.5V15.5C27 22.3 22.2 27.4 16 29.3C9.8 27.4 5 22.3 5 15.5V7.5L16 3Z"
+        fill="#cffafe"
+        stroke="#083344"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M16 6L24 9.3V15.3C24 20.6 20.5 24.4 16 26C11.5 24.4 8 20.6 8 15.3V9.3L16 6Z"
+        fill="#06b6d4"
+      />
+      <path
+        d="M16 6V26"
+        stroke="#ecfeff"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function ReviveEmblem({ className = 'w-6 h-6' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+      <circle cx="16" cy="16" r="12" fill="#064e3b" stroke="#6ee7b7" strokeWidth="2" />
+      <path d="M16 9V23M9 16H23" stroke="#ecfdf5" strokeWidth="3.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /* ── Reusable deep 3D-beveled logo button ────────────────────────────────── */
 
 interface DeepGameButtonProps {
   label: string;
-  keyBadge?: string;
   ratio: number;
   sizeClass: string;
   accentHex: string;
@@ -156,15 +188,14 @@ interface DeepGameButtonProps {
   isOverheated?: boolean;
   icon: React.ReactNode;
   isPrimary?: boolean;
+  isActive?: boolean;
   rank?: number;
   maxRank?: number;
   canUpgrade?: boolean;
-  onUpgrade?: () => void;
 }
 
 function DeepGameButton({
   label,
-  keyBadge,
   ratio,
   sizeClass,
   accentHex,
@@ -182,19 +213,21 @@ function DeepGameButton({
   isOverheated = false,
   icon,
   isPrimary = false,
+  isActive = false,
   rank,
   maxRank,
   canUpgrade = false,
-  onUpgrade,
 }: DeepGameButtonProps) {
   const ready = isFuelMode ? !isOverheated && ratio > 0.05 : ratio >= 0.999;
 
   return (
     <div
-      className="relative rounded-full p-[3px] bg-[#060910]/90 shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
+      className="relative rounded-full p-[2.5px] bg-[#060910]/90 shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
       style={{
         boxShadow: canUpgrade
           ? '0 6px 14px rgba(0,0,0,0.7), 0 0 18px rgba(251,191,36,0.55)'
+          : isActive
+          ? `0 6px 16px rgba(0,0,0,0.75), 0 0 22px ${accentHex}`
           : ready && readyGlow
           ? `0 6px 14px rgba(0,0,0,0.7), 0 0 18px ${readyGlow}`
           : '0 6px 14px rgba(0,0,0,0.65)',
@@ -218,16 +251,17 @@ function DeepGameButton({
         }}
         aria-label={ariaLabel}
         style={{
-          background: ready
-            ? `linear-gradient(180deg, ${topBg} 0%, ${bottomBg} 100%)`
-            : isOverheated
-            ? 'linear-gradient(180deg, #7f1d1d 0%, #310a0a 100%)'
-            : 'linear-gradient(180deg, #1b2232 0%, #0f1420 100%)',
-          borderColor: ready ? ringColor : isOverheated ? '#f43f5e' : '#334155',
-          borderBottomColor: ready ? lipColor : '#090d16',
+          background:
+            ready || isActive
+              ? `linear-gradient(180deg, ${topBg} 0%, ${bottomBg} 100%)`
+              : isOverheated
+              ? 'linear-gradient(180deg, #7f1d1d 0%, #310a0a 100%)'
+              : 'linear-gradient(180deg, #1b2232 0%, #0f1420 100%)',
+          borderColor: ready || isActive ? ringColor : isOverheated ? '#f43f5e' : '#334155',
+          borderBottomColor: ready || isActive ? lipColor : '#090d16',
         }}
         className={`${sizeClass} relative overflow-hidden rounded-full border-2 ${
-          isPrimary ? 'border-b-[7px] active:border-b-[2px] active:translate-y-[5px]' : 'border-b-[6px] active:border-b-[2px] active:translate-y-[4px]'
+          isPrimary ? 'border-b-[7px] active:border-b-[2px] active:translate-y-[5px]' : 'border-b-[5px] active:border-b-[2px] active:translate-y-[3px]'
         } flex flex-col items-center justify-center transition-all duration-75 touch-none cursor-pointer select-none`}
       >
         {/* Top glossy arc sheen */}
@@ -253,25 +287,25 @@ function DeepGameButton({
         )}
 
         {/* Inner emblem */}
-        <span className={`relative z-10 drop-shadow-[0_2px_2px_rgba(0,0,0,0.85)] ${ready ? 'opacity-100' : 'opacity-60 grayscale-[0.45]'}`}>
+        <span className={`relative z-10 drop-shadow-[0_2px_2px_rgba(0,0,0,0.85)] ${ready || isActive ? 'opacity-100' : 'opacity-60 grayscale-[0.45]'}`}>
           {icon}
         </span>
 
         {/* Crisp short label */}
         <span
-          className="relative z-10 font-pixel text-[8px] sm:text-[9px] leading-none tracking-tight mt-0.5 whitespace-nowrap drop-shadow-[0_1px_1px_rgba(0,0,0,0.95)]"
-          style={{ color: ready ? textColor : '#cbd5e1' }}
+          className={`relative z-10 font-pixel ${isPrimary ? 'text-[9px] sm:text-[10px]' : 'text-[7px] sm:text-[8px]'} leading-none tracking-tight mt-0.5 whitespace-nowrap drop-shadow-[0_1px_1px_rgba(0,0,0,0.95)]`}
+          style={{ color: ready || isActive ? textColor : '#cbd5e1' }}
         >
           {label}
         </span>
 
-        {/* Skill rank pips (MLBB-style Lv 1..5 pips) */}
+        {/* Skill rank pips (Lv 1..5 pips) */}
         {rank !== undefined && maxRank !== undefined && (
-          <span className="relative z-10 flex items-center gap-[2px] mt-[2px]" aria-hidden="true">
+          <span className="relative z-10 flex items-center gap-[1.5px] mt-[2px]" aria-hidden="true">
             {Array.from({ length: maxRank }).map((_, idx) => (
               <span
                 key={idx}
-                className={`h-[3px] w-[5px] rounded-[1px] ${
+                className={`h-[2.5px] w-[4px] rounded-[1px] ${
                   idx < rank ? 'bg-[#fde047] shadow-[0_0_4px_rgba(253,224,71,0.8)]' : 'bg-[#090d16]/75'
                 }`}
               />
@@ -279,29 +313,6 @@ function DeepGameButton({
           </span>
         )}
       </button>
-
-      {/* MLBB-style instant upgrade boost mark */}
-      {canUpgrade && onUpgrade && (
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onUpgrade();
-          }}
-          aria-label={`Upgrade ${label}`}
-          className="absolute -top-2.5 -left-1.5 z-30 h-7 w-7 rounded-full bg-gradient-to-b from-[#fde047] via-[#f59e0b] to-[#d97706] border-2 border-[#fef9c3] border-b-[3px] border-b-[#78350f] text-[#11151f] flex items-center justify-center shadow-[0_0_12px_rgba(251,191,36,0.95)] touch-none cursor-pointer active:translate-y-[1px]"
-        >
-          <ArrowUp className="h-3.5 w-3.5 stroke-[3]" />
-        </button>
-      )}
-
-      {/* Tiny recessed corner key cap badge */}
-      {keyBadge && (
-        <span className="pointer-events-none absolute -top-1 -right-0.5 z-20 px-1 py-0.5 bg-[#090d16] border border-[#475569] font-mono text-[8px] font-bold leading-none text-[#f8fafc] rounded">
-          {keyBadge}
-        </span>
-      )}
     </div>
   );
 }
@@ -329,17 +340,29 @@ interface MobileControlsProps {
   skill4ReadyRatio: number;
   skill4Label: string;
   skill4FullName: string;
+  shieldReadyRatio: number;
+  shieldActive: boolean;
+  canReviveTeammate: boolean;
+  reviveProgress: number;
+  reviveTargetName: string | null;
   skillPoints: number;
   skillRanks: SkillRanks;
   skillMaxRank: number;
+  isSoloMode: boolean;
+  upgradeTrayOpen: boolean;
+  onSetUpgradeTrayOpen: (open: boolean) => void;
+  onAutoUpgradeSkill: () => void;
   onMoveVector: (x: number, y: number) => void;
   onAttack: () => void;
+  onAttackHold: (held: boolean) => void;
   onDash: () => void;
   onJetpackHold: (held: boolean) => void;
   onSkill: () => void;
   onSkill2: () => void;
   onSkill3: () => void;
   onSkill4: () => void;
+  onShield: () => void;
+  onReviveHold: (held: boolean) => void;
   onUpgradeSkill: (slot: SkillSlotId) => void;
 }
 
@@ -364,17 +387,29 @@ export function MobileControls({
   skill4ReadyRatio,
   skill4Label,
   skill4FullName,
+  shieldReadyRatio,
+  shieldActive,
+  canReviveTeammate,
+  reviveProgress,
+  reviveTargetName,
   skillPoints,
   skillRanks,
   skillMaxRank,
+  isSoloMode,
+  upgradeTrayOpen,
+  onSetUpgradeTrayOpen,
+  onAutoUpgradeSkill,
   onMoveVector,
   onAttack,
+  onAttackHold,
   onDash,
   onJetpackHold,
   onSkill,
   onSkill2,
   onSkill3,
   onSkill4,
+  onShield,
+  onReviveHold,
   onUpgradeSkill,
 }: MobileControlsProps) {
   const originRef = useRef<{ x: number; y: number; id: number } | null>(null);
@@ -438,10 +473,13 @@ export function MobileControls({
   };
 
   const dpadBtnSize = isLarge ? 'h-13 w-13' : 'h-11 w-11';
-  const atkSize = isLarge ? 'h-[74px] w-[74px]' : 'h-[62px] w-[62px]';
-  const skillSize = isLarge ? 'h-[52px] w-[52px]' : 'h-[45px] w-[45px]';
-  const iconCls = isLarge ? 'h-5 w-5' : 'h-4 w-4';
-  const atkIconCls = isLarge ? 'h-8 w-8' : 'h-7 w-7';
+  // Clearly differentiated tiers: Primary Attack (largest) > Signature & Mobility (medium) > Secondary & Shield (compact)
+  const atkSize = isLarge ? 'h-[78px] w-[78px]' : 'h-[66px] w-[66px]';
+  const primarySkillSize = isLarge ? 'h-[54px] w-[54px]' : 'h-[46px] w-[46px]';
+  const secondarySkillSize = isLarge ? 'h-[44px] w-[44px]' : 'h-[38px] w-[38px]';
+  const atkIconCls = isLarge ? 'h-9 w-9' : 'h-7 w-7';
+  const primaryIconCls = isLarge ? 'h-5 w-5' : 'h-4 w-4';
+  const secondaryIconCls = isLarge ? 'h-4 w-4' : 'h-3.5 w-3.5';
 
   return (
     <>
@@ -538,15 +576,212 @@ export function MobileControls({
         )}
       </div>
 
-      {/* Right Thumb Deep Beveled RPG Skill Cluster */}
-      <div className="fixed safe-area-bottom-right z-20 flex flex-col items-end gap-2.5 select-none touch-none">
-        {/* Upper Skill Arc: Hero-unique Q, F, & C skills */}
-        <div className="flex items-end gap-2 pr-0.5">
+      {/* Contextual Hold-to-Revive Button when standing beside a knocked-down teammate */}
+      {canReviveTeammate && (
+        <div className="fixed bottom-[124px] sm:bottom-[142px] left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1 select-none touch-none">
+          <div className="rounded-full p-[3px] bg-[#060910]/95 shadow-[0_0_24px_rgba(16,185,129,0.7)] animate-pulse">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                onReviveHold(true);
+              }}
+              onPointerUp={() => onReviveHold(false)}
+              onPointerLeave={() => onReviveHold(false)}
+              onPointerCancel={() => onReviveHold(false)}
+              aria-label={`Hold to revive ${reviveTargetName || 'teammate'}`}
+              className="relative overflow-hidden h-[60px] w-[60px] rounded-full border-2 border-[#6ee7b7] border-b-[5px] border-b-[#022c22] bg-gradient-to-b from-[#10b981] to-[#065f46] flex flex-col items-center justify-center touch-none cursor-pointer"
+            >
+              <span
+                className="pointer-events-none absolute inset-x-0 bottom-0 bg-[#fde047]/45 border-t-2 border-[#fef08a] transition-[height] duration-75"
+                style={{ height: `${Math.round(Math.max(0, Math.min(1, reviveProgress)) * 100)}%` }}
+              />
+              <ReviveEmblem className="relative z-10 h-6 w-6" />
+              <span className="relative z-10 font-pixel text-[8px] text-[#ecfdf5] leading-none mt-0.5">REVIVE</span>
+            </button>
+          </div>
+          <span className="font-pixel text-[9px] text-[#6ee7b7] bg-[#070a12]/85 px-2 py-0.5 border border-[#10b981]/60 whitespace-nowrap">
+            {reviveProgress > 0 ? `REVIVING ${Math.round(reviveProgress * 100)}%` : `HOLD · ${reviveTargetName || 'ALLY'}`}
+          </span>
+        </div>
+      )}
+
+      {/* Quick-Pick Mobile Skill Upgrade Tray & Beacon (no tiny corner dots!) */}
+      {skillPoints > 0 && (
+        <>
+          {upgradeTrayOpen && (
+            <div
+              className="fixed inset-x-0 bottom-[102px] sm:bottom-[118px] z-40 px-2.5 flex justify-center select-none touch-none"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <div className="w-full max-w-[460px] bg-[#0b101b]/95 backdrop-blur-md border-2 border-[#fbbf24] rounded-xl p-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.8)]">
+                <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[#253047]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-pixel text-[11px] text-[#fde047] whitespace-nowrap">
+                      +{skillPoints} Upgrade{skillPoints > 1 ? 's' : ''}
+                    </span>
+                    {isSoloMode && (
+                      <span className="text-[10px] text-[#94a3b8] whitespace-nowrap">· Slow-Mo</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onAutoUpgradeSkill();
+                      }}
+                      className="min-h-[36px] px-3 rounded-lg bg-[#f59e0b] border border-[#fef08a] text-[#11151f] font-pixel text-[10px] font-bold active:translate-y-[1px] cursor-pointer whitespace-nowrap"
+                    >
+                      Auto
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onSetUpgradeTrayOpen(false);
+                      }}
+                      aria-label="Close upgrade menu"
+                      className="min-h-[36px] min-w-[36px] rounded-lg bg-[#1a2234] border border-[#334155] text-[#cbd5e1] flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      {
+                        slot: 'dash' as const,
+                        name: inSpaceRealm ? 'Jetpack' : dashLabel,
+                        gain: inSpaceRealm ? '+Fuel · +Spd' : '-14% CD · +Spd',
+                        color: inSpaceRealm ? '#fb923c' : '#60a5fa',
+                        icon: inSpaceRealm ? <JetpackEmblem className="h-4 w-4 shrink-0" /> : <DashEmblem className="h-4 w-4 shrink-0" />,
+                      },
+                      {
+                        slot: 'skill1' as const,
+                        name: skillLabel,
+                        gain: '-11% CD · +DMG',
+                        color: '#fbbf24',
+                        icon: <HeroSkillEmblem className="h-4 w-4 shrink-0" />,
+                      },
+                      {
+                        slot: 'skill2' as const,
+                        name: skill2Label,
+                        gain: '-11% CD · +Arc',
+                        color: '#38bdf8',
+                        icon: <ArcNovaEmblem className="h-4 w-4 shrink-0" />,
+                      },
+                      {
+                        slot: 'skill3' as const,
+                        name: skill3Label,
+                        gain: '-10% CD · +Ward',
+                        color: '#34d399',
+                        icon: <AegisEmblem className="h-4 w-4 shrink-0" />,
+                      },
+                      {
+                        slot: 'skill4' as const,
+                        name: skill4Label,
+                        gain: '-11% CD · +Frost',
+                        color: '#67e8f9',
+                        icon: <FrostWrathEmblem className="h-4 w-4 shrink-0" />,
+                      },
+                      {
+                        slot: 'shield' as const,
+                        name: 'Shield',
+                        gain: '-10% CD · +Block',
+                        color: '#22d3ee',
+                        icon: <ShieldEmblem className="h-4 w-4 shrink-0" />,
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const rank = skillRanks[item.slot];
+                    const maxed = rank >= skillMaxRank;
+                    return (
+                      <button
+                        key={item.slot}
+                        type="button"
+                        disabled={maxed}
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (!maxed) onUpgradeSkill(item.slot);
+                        }}
+                        className={`min-h-[54px] flex flex-col items-start justify-between rounded-lg border px-2 py-1.5 text-left transition-colors ${
+                          maxed
+                            ? 'bg-[#101622] border-[#1e293b] opacity-45 cursor-default'
+                            : 'bg-[#161f32] hover:bg-[#1e2a42] active:bg-[#263552] border-[#334155] cursor-pointer'
+                        }`}
+                      >
+                        <div className="w-full flex items-center justify-between gap-1">
+                          <span className="flex items-center gap-1 min-w-0">
+                            {item.icon}
+                            <span className="text-[11px] font-semibold text-[#f8fafc] truncate">{item.name}</span>
+                          </span>
+                          <span className="text-[9px] font-mono tabular-nums text-[#fde047] shrink-0">
+                            {maxed ? 'MAX' : `${rank}→${rank + 1}`}
+                          </span>
+                        </div>
+                        <span className="text-[9px] font-medium leading-tight whitespace-nowrap" style={{ color: maxed ? '#64748b' : item.color }}>
+                          {maxed ? 'Max Rank' : item.gain}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Dedicated bottom-center Upgrade Trigger (clean ≥44px thumb target) */}
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 select-none touch-none">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onSetUpgradeTrayOpen(!upgradeTrayOpen);
+              }}
+              aria-label={`Open skill upgrades (${skillPoints} available)`}
+              className="min-h-[44px] px-3.5 rounded-full bg-gradient-to-b from-[#fde047] via-[#f59e0b] to-[#d97706] border-2 border-[#fef9c3] border-b-[4px] border-b-[#78350f] text-[#11151f] font-pixel text-[11px] font-bold flex items-center gap-1.5 shadow-[0_6px_18px_rgba(251,191,36,0.5)] cursor-pointer active:translate-y-[1px] whitespace-nowrap"
+            >
+              <ArrowUp className="h-4 w-4 stroke-[3]" />
+              <span>+{skillPoints} Upgrade</span>
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* Right Thumb Differentiated Action Cluster (No key badges or tiny corner dots on mobile!) */}
+      <div className="fixed safe-area-bottom-right z-20 flex flex-col items-end gap-1.5 sm:gap-2 select-none touch-none">
+        {/* Compact Secondary Row: Hero Skills + Universal Shield */}
+        <div className="flex items-end gap-1.5 pr-0.5">
+          <DeepGameButton
+            label="SHIELD"
+            ratio={shieldReadyRatio}
+            sizeClass={secondarySkillSize}
+            accentHex="#22d3ee"
+            topBg="#0891b2"
+            bottomBg="#164e63"
+            lipColor="#083344"
+            ringColor="#67e8f9"
+            textColor="#ecfeff"
+            readyGlow="rgba(34,211,238,0.5)"
+            ariaLabel="Energy Shield defensive barrier"
+            onTrigger={onShield}
+            isActive={shieldActive}
+            icon={<ShieldEmblem className={secondaryIconCls} />}
+            rank={skillRanks.shield}
+            maxRank={skillMaxRank}
+            canUpgrade={skillPoints > 0 && skillRanks.shield < skillMaxRank}
+          />
+
           <DeepGameButton
             label={skill2Label}
-            keyBadge="Q"
             ratio={skill2ReadyRatio}
-            sizeClass={skillSize}
+            sizeClass={secondarySkillSize}
             accentHex="#38bdf8"
             topBg="#0284c7"
             bottomBg="#0c4a6e"
@@ -556,18 +791,16 @@ export function MobileControls({
             readyGlow="rgba(56,189,248,0.45)"
             ariaLabel={`${skill2FullName} skill`}
             onTrigger={onSkill2}
-            icon={<ArcNovaEmblem className={iconCls} />}
+            icon={<ArcNovaEmblem className={secondaryIconCls} />}
             rank={skillRanks.skill2}
             maxRank={skillMaxRank}
             canUpgrade={skillPoints > 0 && skillRanks.skill2 < skillMaxRank}
-            onUpgrade={() => onUpgradeSkill('skill2')}
           />
 
           <DeepGameButton
             label={skill3Label}
-            keyBadge="F"
             ratio={skill3ReadyRatio}
-            sizeClass={skillSize}
+            sizeClass={secondarySkillSize}
             accentHex="#34d399"
             topBg="#059669"
             bottomBg="#064e3b"
@@ -577,20 +810,18 @@ export function MobileControls({
             readyGlow="rgba(52,211,153,0.45)"
             ariaLabel={`${skill3FullName} skill`}
             onTrigger={onSkill3}
-            icon={<AegisEmblem className={iconCls} />}
+            icon={<AegisEmblem className={secondaryIconCls} />}
             rank={skillRanks.skill3}
             maxRank={skillMaxRank}
             canUpgrade={skillPoints > 0 && skillRanks.skill3 < skillMaxRank}
-            onUpgrade={() => onUpgradeSkill('skill3')}
           />
 
           <DeepGameButton
             label={skill4Label}
-            keyBadge="C"
             ratio={skill4ReadyRatio}
-            sizeClass={skillSize}
+            sizeClass={secondarySkillSize}
             accentHex="#67e8f9"
-            topBg="#0891b2"
+            topBg="#0e7490"
             bottomBg="#164e63"
             lipColor="#083344"
             ringColor="#a5f3fc"
@@ -598,21 +829,19 @@ export function MobileControls({
             readyGlow="rgba(103,232,249,0.48)"
             ariaLabel={`${skill4FullName} skill`}
             onTrigger={onSkill4}
-            icon={<FrostWrathEmblem className={iconCls} />}
+            icon={<FrostWrathEmblem className={secondaryIconCls} />}
             rank={skillRanks.skill4}
             maxRank={skillMaxRank}
             canUpgrade={skillPoints > 0 && skillRanks.skill4 < skillMaxRank}
-            onUpgrade={() => onUpgradeSkill('skill4')}
           />
         </div>
 
-        {/* Lower Primary Arc: Jetpack / Hero Mobility, Signature Skill (E), & Anchor ATK */}
-        <div className="flex items-end gap-2">
+        {/* Primary Arc: Medium Mobility + Medium Signature + Largest Primary Attack */}
+        <div className="flex items-end gap-1.5 sm:gap-2">
           <DeepGameButton
             label={dashLabel}
-            keyBadge={inSpaceRealm ? 'HOLD' : undefined}
             ratio={dashReadyRatio}
-            sizeClass={skillSize}
+            sizeClass={primarySkillSize}
             accentHex={inSpaceRealm ? '#fb923c' : '#60a5fa'}
             topBg={inSpaceRealm ? (jetpackActive ? '#f97316' : '#ea580c') : '#2563eb'}
             bottomBg={inSpaceRealm ? '#7c2d12' : '#1e3a8a'}
@@ -626,18 +855,16 @@ export function MobileControls({
             onPressEnd={inSpaceRealm ? () => onJetpackHold(false) : undefined}
             isFuelMode={inSpaceRealm}
             isOverheated={inSpaceRealm && jetpackOverheated}
-            icon={inSpaceRealm ? <JetpackEmblem className={iconCls} /> : <DashEmblem className={iconCls} />}
+            icon={inSpaceRealm ? <JetpackEmblem className={primaryIconCls} /> : <DashEmblem className={primaryIconCls} />}
             rank={skillRanks.dash}
             maxRank={skillMaxRank}
             canUpgrade={skillPoints > 0 && skillRanks.dash < skillMaxRank}
-            onUpgrade={() => onUpgradeSkill('dash')}
           />
 
           <DeepGameButton
             label={skillLabel}
-            keyBadge="E"
             ratio={skillReadyRatio}
-            sizeClass={skillSize}
+            sizeClass={primarySkillSize}
             accentHex="#fbbf24"
             topBg="#d97706"
             bottomBg="#78350f"
@@ -647,11 +874,10 @@ export function MobileControls({
             readyGlow="rgba(251,191,36,0.52)"
             ariaLabel={`${skillFullName} signature skill`}
             onTrigger={onSkill}
-            icon={<HeroSkillEmblem className={iconCls} />}
+            icon={<HeroSkillEmblem className={primaryIconCls} />}
             rank={skillRanks.skill1}
             maxRank={skillMaxRank}
             canUpgrade={skillPoints > 0 && skillRanks.skill1 < skillMaxRank}
-            onUpgrade={() => onUpgradeSkill('skill1')}
           />
 
           <DeepGameButton
@@ -664,9 +890,14 @@ export function MobileControls({
             lipColor="#450a0a"
             ringColor="#fca5a5"
             textColor="#fee2e2"
-            readyGlow="rgba(239,68,68,0.42)"
-            ariaLabel="Attack burst"
+            readyGlow="rgba(239,68,68,0.48)"
+            ariaLabel="Primary Attack (tap or hold)"
             onTrigger={onAttack}
+            onPressStart={() => {
+              onAttack();
+              onAttackHold(true);
+            }}
+            onPressEnd={() => onAttackHold(false)}
             icon={<SwordEmblem className={atkIconCls} />}
             isPrimary
           />

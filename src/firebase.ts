@@ -591,7 +591,9 @@ const MP_HERO_BASE_HP: Record<HeroClassId, number> = {
 
 export function computeMpMatchHp(hero: HeroClassId, mode: MultiplayerMode): number {
   const base = MP_HERO_BASE_HP[hero] ?? 120;
-  return mode === 'duel_1v1' ? Math.round(base * 2.6) : Math.round(base * 1.15);
+  if (mode === 'duel_1v1') return Math.round(base * 4.2);
+  if (mode === 'team_2v2') return Math.round(base * 3.0);
+  return Math.round(base * 1.2);
 }
 
 export interface MpRoomDoc {
@@ -685,7 +687,7 @@ export async function createMpRoomDoc(opts: {
       const roomDoc: Omit<MpRoomDoc, 'updatedAt'> & { updatedAt: ReturnType<typeof serverTimestamp> } = {
         code,
         mode: opts.mode,
-        mapTheme: Math.max(1, Math.min(8, Math.floor(opts.mapTheme || 1))),
+        mapTheme: Math.max(1, Math.min(18, Math.floor(opts.mapTheme || 1))),
         isPublic: opts.isPublic,
         hostUid: uid,
         guestUid: '',
@@ -751,7 +753,8 @@ export async function joinMpRoomDoc(opts: {
   const maxHp = computeMpMatchHp(opts.heroClass, data.mode);
   const player1: RoomPlayerInfo = {
     id: opts.playerId,
-    slot: 1,
+    slot: data.mode === 'team_2v2' ? 2 : 1,
+    team: data.mode === 'team_2v2' ? 'red' : 'blue',
     name: cleanMpPlayerName(opts.name),
     heroClass: opts.heroClass,
     heroSkin: opts.heroSkin,

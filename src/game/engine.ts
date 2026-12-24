@@ -96,6 +96,10 @@ export interface InputState {
   skill2Queued: boolean;
   skill3Queued: boolean;
   skill4Queued: boolean;
+  shieldQueued: boolean;
+  attackHeld: boolean;
+  attackQueued: boolean;
+  reviveHeld: boolean;
   joyX: number;
   joyY: number;
   mouseWorldX: number;
@@ -181,6 +185,8 @@ export class GameEngine {
   private hasReviveFeather = false;
   private energyShield = 0;
   private maxEnergyShield = 0;
+  private tempShieldHp = 0;
+  private tempShieldTimer = 0;
 
   private upgradeLevels = new Map<string, number>();
   private mysteryChoices: MysteryChoice[] = [];
@@ -206,7 +212,8 @@ export class GameEngine {
   private slayBoostTarget = 10;
   private slayBoostStep = 0;
   private skillPoints = 0;
-  private skillRanks: SkillRanks = { dash: 1, skill1: 1, skill2: 1, skill3: 1, skill4: 1 };
+  private skillRanks: SkillRanks = { dash: 1, skill1: 1, skill2: 1, skill3: 1, skill4: 1, shield: 1 };
+  private upgradeTrayOpen = false;
   private jetpackFuel = 100;
   private jetpackMaxFuel = 100;
   private jetpackActive = false;
@@ -225,6 +232,10 @@ export class GameEngine {
     skill2Queued: false,
     skill3Queued: false,
     skill4Queued: false,
+    shieldQueued: false,
+    attackHeld: false,
+    attackQueued: false,
+    reviveHeld: false,
     joyX: 0,
     joyY: 0,
     mouseWorldX: ARENA_W / 2,
@@ -238,10 +249,17 @@ export class GameEngine {
   private cachedThemeKey = '';
 
   private netClient: MultiplayerClient | null = null;
-  private mpMode: 'solo' | 'duel_1v1' | 'coop' = 'solo';
-  private mpSlot: 0 | 1 = 0;
+  private mpMode: 'solo' | 'duel_1v1' | 'coop' | 'team_2v2' = 'solo';
+  private mpSlot = 0;
+  private mpTeam: 'blue' | 'red' = 'blue';
   private mpDown = false;
-  private remotePlayer: RemotePlayerSync | null = null;
+  private downedBleedout = 0;
+  private mpEliminated = false;
+  private reviveProgress = 0;
+  private reviveTargetId: string | null = null;
+  private reviveTargetName: string | null = null;
+  private lastReviveHoldSent: string | null = null;
+  private remotePlayers = new Map<string, RemotePlayerSync>();
   private mpSyncTimer = 0;
   private coopWorldTimer = 0;
   private mpCountdown = 0;
@@ -250,6 +268,12 @@ export class GameEngine {
   private duelRingRadius = 680;
   private duelStormTimer = 0;
   private duelRuneTimer = 18;
+  private mpRoundsToWin = 3;
+  private mpRoundNumber = 1;
+  private mpBlueWins = 0;
+  private mpRedWins = 0;
+  private mpRoundBreak = false;
+  private mpRoundBanner: HudSnapshot['mpRoundBanner'] = null;
 
   constructor(canvas: HTMLCanvasElement, onHudUpdate: (snapshot: HudSnapshot) => void) {
     this.canvas = canvas;
@@ -428,8 +452,15 @@ export class GameEngine {
       this.netClient?.leaveRoom();
     }
     this.mpMode = 'solo';
+    this.mpTeam = 'blue';
     this.mpDown = false;
-    this.remotePlayer = null;
+    this.downedBleedout = 0;
+    this.mpEliminated = false;
+    this.reviveProgress = 0;
+    this.reviveTargetId = null;
+    this.reviveTargetName = null;
+    this.lastReviveHoldSent = null;
+    this.remotePlayers.clear();
     this.mpMatchResult = null;
     this.state = 'TITLE_MENU';
     this.resetWorld(this.meta.selectedClass, true);
@@ -792,14 +823,60 @@ export class GameEngine {
     this.pushHud();
   }
 
+  private getAllRemotes(): RemotePlayerSync[] {
+    return Array.from(this.remotePlayers.values());
+  }
+
+  private getAllyRemotes(): RemotePlayerSync[] {
+    const out: RemotePlayerSync[] = [];
+    for (const rp of this.remotePlayers.values()) {
+      const isAlly = this.mpMode === 'coop' || (this.mpMode === 'team_2v2' && (rp.team ?? (rp.slot >= 2 ? 'red' : 'blue')) === this.mpTeam);
+      if (isAlly) out.push(rp);
+    }
+    return out;
+  }
+
+  private getHostileRemotes(): RemotePlayerSync[] {
+    const out: RemotePlayerSync[] = [];
+    for (const rp of this.remotePlayers.values()) {
+      const isHostile =
+        this.mpMode === 'duel_1v1' ||
+        (this.mpMode === 'team_2v2' && (rp.team ?? (rp.slot >= 2 ? 'red' : 'blue')) !== this.mpTeam);
+      if (isHostile) out.push(rp);
+    }
+    return out;
+  }
+
+  private getPrimaryOppRemote(): RemotePlayerSync | null {
+    const hostiles = this.getHostileRemotes();
+    if (hostiles.length > 0) {
+      const up = hostiles.filter((h) => h.alive && !h.eliminated);
+      const pool = up.length > 0 ? up : hostiles;
+      pool.sort(
+        (a, b) =>
+          Math.hypot(a.x - this.player.x, a.y - this.player.y) -
+          Math.hypot(b.x - this.player.x, b.y - this.player.y)
+      );
+      return pool[0];
+    }
+    return this.getAllRemotes()[0] ?? null;
+  }
+
   startGame() {
     sound.unlock();
     sound.playClick();
     this.mpMode = 'solo';
+    this.mpTeam = 'blue';
     this.mpDown = false;
-    this.remotePlayer = null;
+    this.downedBleedout = 0;
+    this.mpEliminated = false;
+    this.reviveProgress = 0;
+    this.reviveTargetId = null;
+    this.reviveTargetName = null;
+    this.lastReviveHoldSent = null;
+    this.remotePlayers.clear();
     this.mpMatchResult = null;
-    if (this.meta.selectedMode === 'duel_1v1' || this.meta.selectedMode === 'coop') {
+    if (this.meta.selectedMode === 'duel_1v1' || this.meta.selectedMode === 'coop' || this.meta.selectedMode === 'team_2v2') {
       this.meta.selectedMode = 'campaign';
     }
     this.resetWorld(this.meta.selectedClass, false);
@@ -816,9 +893,22 @@ export class GameEngine {
 
     this.mpMode = room.mode;
     this.mpSlot = me.slot;
+    this.mpTeam = me.team ?? (me.slot >= 2 ? 'red' : 'blue');
     this.mpDown = false;
+    this.downedBleedout = 0;
+    this.mpEliminated = false;
+    this.reviveProgress = 0;
+    this.reviveTargetId = null;
+    this.reviveTargetName = null;
+    this.lastReviveHoldSent = null;
     this.mpMatchResult = null;
     this.mpCountdown = 0;
+    this.mpRoundsToWin = room.roundsToWin ?? (room.mode === 'coop' ? 1 : 3);
+    this.mpRoundNumber = room.roundNumber ?? 1;
+    this.mpBlueWins = room.blueWins ?? 0;
+    this.mpRedWins = room.redWins ?? 0;
+    this.mpRoundBreak = false;
+    this.mpRoundBanner = null;
     this.duelRingRadius = 680;
     this.duelStormTimer = 0;
     this.duelRuneTimer = 18;
@@ -832,17 +922,34 @@ export class GameEngine {
     this.cachedThemeKey = '';
     this.setupFloorProps();
 
+    const spawnFor = (slot: number, team?: 'blue' | 'red') => {
+      if (room.mode === 'team_2v2') {
+        const isBlue = team ? team === 'blue' : slot < 2;
+        const yOff = slot % 2 === 0 ? -75 : 95;
+        return {
+          x: isBlue ? 250 : ARENA_W - 250,
+          y: ARENA_H / 2 + 20 + yOff,
+          facing: (isBlue ? 1 : -1) as 1 | -1,
+        };
+      }
+      return {
+        x: slot === 0 ? 280 : ARENA_W - 280,
+        y: ARENA_H / 2 + 20,
+        facing: (slot === 0 ? 1 : -1) as 1 | -1,
+      };
+    };
+
+    const mySpawn = spawnFor(me.slot, me.team);
     this.player.maxHp = me.maxHp;
     this.player.hp = me.hp;
-    this.player.x = me.slot === 0 ? 280 : ARENA_W - 280;
-    this.player.y = ARENA_H / 2 + 20;
-    this.player.facing = me.slot === 0 ? 1 : -1;
+    this.player.x = mySpawn.x;
+    this.player.y = mySpawn.y;
+    this.player.facing = mySpawn.facing;
     this.cameraX = this.player.x;
     this.cameraY = this.player.y;
 
-    if (room.mode === 'duel_1v1') {
+    if (room.mode === 'duel_1v1' || room.mode === 'team_2v2') {
       this.enemies = [];
-      // Spawn a central power shrine in 1v1 arena for tactical contesting
       this.props.push({
         x: ARENA_W / 2,
         y: ARENA_H / 2 + 20,
@@ -854,57 +961,95 @@ export class GameEngine {
         opened: false,
         seed: 77,
       });
-    } else if (room.mode === 'coop' && me.slot === 1) {
+      if (room.mode === 'team_2v2') {
+        this.props.push({
+          x: ARENA_W / 2,
+          y: ARENA_H / 2 - 125,
+          kind: 'shrine_magnet',
+          radius: 17,
+          hp: 1,
+          maxHp: 1,
+          hurtTimer: 0,
+          opened: false,
+          seed: 99,
+        });
+      }
+    } else if (room.mode === 'coop' && me.slot !== 0) {
       this.enemies = [];
     }
 
-    this.remotePlayer = opp
-      ? {
-          id: opp.id,
-          slot: opp.slot,
-          name: opp.name,
-          heroClass: opp.heroClass,
-          heroSkin: opp.heroSkin,
-          x: opp.slot === 0 ? 280 : ARENA_W - 280,
-          y: ARENA_H / 2 + 20,
-          vx: 0,
-          vy: 0,
-          facing: opp.slot === 0 ? 1 : -1,
-          aimAngle: 0,
-          animState: 'idle',
-          animTime: 0,
-          hp: opp.hp,
-          maxHp: opp.maxHp,
-          alive: true,
-        }
-      : null;
+    this.remotePlayers.clear();
+    for (const pl of room.players) {
+      if (pl.id === me.id) continue;
+      const sp = spawnFor(pl.slot, pl.team);
+      this.remotePlayers.set(pl.id, {
+        id: pl.id,
+        slot: pl.slot,
+        team: pl.team ?? (pl.slot >= 2 ? 'red' : 'blue'),
+        name: pl.name,
+        heroClass: pl.heroClass,
+        heroSkin: pl.heroSkin,
+        x: sp.x,
+        y: sp.y,
+        vx: 0,
+        vy: 0,
+        facing: sp.facing,
+        aimAngle: sp.facing === 1 ? 0 : Math.PI,
+        animState: 'idle',
+        animTime: 0,
+        hp: pl.hp,
+        maxHp: pl.maxHp,
+        alive: true,
+        downed: false,
+        bleedout: 0,
+        eliminated: false,
+        reviveProgress: 0,
+        shieldHp: 0,
+      });
+    }
 
     this.state = 'PLAYING';
     this.floorBannerTimer = 1.4;
     this.showToast(
-      room.mode === 'duel_1v1' ? '1v1 Arena Duel!' : 'Co-op Survival!',
-      opp ? `VS ${opp.name} · Room ${room.code}` : `Room ${room.code}`,
-      room.mode === 'duel_1v1' ? '#f43f5e' : '#38bdf8'
+      room.mode === 'team_2v2' ? '2v2 Team Arena!' : room.mode === 'duel_1v1' ? '1v1 Arena Duel!' : 'Co-op Survival!',
+      room.mode === 'team_2v2'
+        ? `Team ${this.mpTeam.toUpperCase()} · Room ${room.code}`
+        : opp
+        ? `VS ${opp.name} · Room ${room.code}`
+        : `Room ${room.code}`,
+      room.mode === 'team_2v2' ? (this.mpTeam === 'blue' ? '#38bdf8' : '#f43f5e') : room.mode === 'duel_1v1' ? '#f43f5e' : '#38bdf8'
     );
     this.pushHud();
   }
 
   syncRemotePlayer(remote: RemotePlayerSync) {
-    if (this.mpMode === 'solo') return;
-    if (this.mpMode === 'duel_1v1' && this.remotePlayer) {
-      this.remotePlayer = {
+    if (this.mpMode === 'solo' || remote.id === this.netClient?.playerId) return;
+    const prev = this.remotePlayers.get(remote.id);
+    if ((this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') && prev) {
+      this.remotePlayers.set(remote.id, {
         ...remote,
-        hp: this.remotePlayer.hp,
-        maxHp: this.remotePlayer.maxHp,
-        alive: this.remotePlayer.alive,
-      };
+        team: remote.team ?? prev.team,
+        hp: prev.hp,
+        maxHp: prev.maxHp,
+        alive: prev.alive,
+        downed: prev.downed,
+        bleedout: prev.bleedout,
+        eliminated: prev.eliminated,
+      });
     } else {
-      this.remotePlayer = remote;
+      this.remotePlayers.set(remote.id, {
+        ...remote,
+        team: remote.team ?? (remote.slot >= 2 ? 'red' : 'blue'),
+      });
     }
   }
 
-  applyRemoteCombatEvent(ev: CombatSyncEvent) {
+  applyRemoteCombatEvent(ev: CombatSyncEvent, fromId?: string) {
     if (this.mpMode === 'solo' || this.state !== 'PLAYING') return;
+    const sender = fromId ? this.remotePlayers.get(fromId) : undefined;
+    const isEnemyCast =
+      this.mpMode === 'duel_1v1' ||
+      (this.mpMode === 'team_2v2' && (!sender || (sender.team ?? 'blue') !== this.mpTeam));
     if (ev.kind === 'slash') {
       this.slashes.push({
         x: ev.x,
@@ -914,7 +1059,7 @@ export class GameEngine {
         radius: ev.radius,
         life: 0.2,
         maxLife: 0.2,
-        color: this.mpMode === 'duel_1v1' ? '#fb7185' : ev.color,
+        color: isEnemyCast ? '#fb7185' : ev.color,
         coreColor: ev.coreColor,
         heavy: ev.heavy,
       });
@@ -929,7 +1074,7 @@ export class GameEngine {
         life: 0.9,
         maxLife: 0.9,
         fromPlayer: false,
-        color: this.mpMode === 'duel_1v1' ? '#fb7185' : ev.color,
+        color: isEnemyCast ? '#fb7185' : ev.color,
         coreColor: ev.coreColor,
         pierce: ev.pierce,
         hitIds: new Set([-1001]),
@@ -938,7 +1083,7 @@ export class GameEngine {
         angle: ev.angle,
       });
     } else if (ev.kind === 'ring') {
-      this.spawnRing(ev.x, ev.y, 14, ev.maxRadius, 0.36, this.mpMode === 'duel_1v1' ? '#fb7185' : ev.color, ev.lineWidth, true);
+      this.spawnRing(ev.x, ev.y, 14, ev.maxRadius, 0.36, isEnemyCast ? '#fb7185' : ev.color, ev.lineWidth, true);
     } else if (ev.kind === 'lightning') {
       this.lightning.push({ points: ev.points, life: 0.2, maxLife: 0.2, color: ev.color });
     }
@@ -946,35 +1091,74 @@ export class GameEngine {
 
   applyMpHpSync(
     matchTime: number,
-    players: Array<{ id: string; hp: number; maxHp: number; alive: boolean; score: number; kills: number }>
+    players: Array<{
+      id: string;
+      hp: number;
+      maxHp: number;
+      alive: boolean;
+      downed?: boolean;
+      bleedout?: number;
+      eliminated?: boolean;
+      score: number;
+      kills: number;
+    }>
   ) {
     if (this.mpMode === 'solo') return;
     const myId = this.netClient?.playerId;
     const me = players.find((p) => p.id === myId);
-    const opp = players.find((p) => p.id !== myId);
-    if (me && this.mpMode === 'duel_1v1') {
-      this.player.hp = me.hp;
-      this.player.maxHp = me.maxHp;
-      this.score = me.score;
-      this.kills = me.kills;
+    if (me) {
+      if (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') {
+        this.player.hp = me.hp;
+        this.player.maxHp = me.maxHp;
+        this.score = me.score;
+        this.kills = me.kills;
+      }
+      if (typeof me.downed === 'boolean') this.mpDown = me.downed;
+      if (typeof me.bleedout === 'number') this.downedBleedout = me.bleedout;
+      if (me.eliminated && !this.mpEliminated) {
+        this.mpEliminated = true;
+        this.mpDown = false;
+        this.player.hp = 0;
+        this.player.animState = 'death';
+        this.showToast('Eliminated!', 'Spectating match until round ends', '#f43f5e');
+      }
     }
-    if (opp && this.remotePlayer) {
-      this.remotePlayer.hp = opp.hp;
-      this.remotePlayer.maxHp = opp.maxHp;
-      this.remotePlayer.alive = opp.alive;
+    for (const pl of players) {
+      if (pl.id === myId) continue;
+      const rp = this.remotePlayers.get(pl.id);
+      if (rp) {
+        rp.hp = pl.hp;
+        rp.maxHp = pl.maxHp;
+        rp.alive = pl.alive;
+        if (typeof pl.downed === 'boolean') rp.downed = pl.downed;
+        if (typeof pl.bleedout === 'number') rp.bleedout = pl.bleedout;
+        if (typeof pl.eliminated === 'boolean') rp.eliminated = pl.eliminated;
+      }
     }
     this.timeSeconds = matchTime;
     this.pushHud();
   }
 
   applyPvpDamageTaken(damage: number, knockX: number, knockY: number, isCrit: boolean) {
-    if (this.mpMode !== 'duel_1v1' || this.state !== 'PLAYING') return;
+    if ((this.mpMode !== 'duel_1v1' && this.mpMode !== 'team_2v2') || this.state !== 'PLAYING') return;
     const p = this.player;
     p.hurtTimer = 0.24;
     p.vx += knockX;
     p.vy += knockY;
     this.shakeMag = Math.max(this.shakeMag, 8);
     sound.playHurt();
+    let visualRemain = damage;
+    if (this.tempShieldHp > 0) {
+      const abs = Math.min(this.tempShieldHp, visualRemain);
+      this.tempShieldHp -= abs;
+      visualRemain -= abs;
+      if (this.tempShieldHp <= 0) this.tempShieldTimer = 0;
+    }
+    if (this.energyShield > 0 && visualRemain > 0) {
+      const abs = Math.min(this.energyShield, visualRemain);
+      this.energyShield -= abs;
+      visualRemain -= abs;
+    }
     this.spawnBurst(p.x, p.y, isCrit ? 12 : 7, '#f43f5e', 140);
     this.texts.push({
       x: p.x,
@@ -988,6 +1172,55 @@ export class GameEngine {
     });
   }
 
+  applyCoopPlayerDown(playerId: string, bleedout: number) {
+    if (this.mpMode !== 'coop' && this.mpMode !== 'team_2v2') return;
+    const myId = this.netClient?.playerId;
+    if (playerId === myId) {
+      this.mpDown = true;
+      this.downedBleedout = bleedout;
+      this.player.hp = 0;
+      this.player.animState = 'death';
+      this.pushHud();
+      return;
+    }
+    const rp = this.remotePlayers.get(playerId);
+    if (rp) {
+      rp.downed = true;
+      rp.bleedout = bleedout;
+      rp.hp = 0;
+      const isAlly =
+        this.mpMode === 'coop' || (rp.team ?? (rp.slot >= 2 ? 'red' : 'blue')) === this.mpTeam;
+      if (isAlly) {
+        this.showToast(`${rp.name} Downed!`, `Move close & hold Revive for 2s (${bleedout.toFixed(0)}s left)!`, '#f59e0b');
+      }
+      this.pushHud();
+    }
+  }
+
+  applyCoopEliminated(playerId: string) {
+    if (this.mpMode !== 'coop' && this.mpMode !== 'team_2v2') return;
+    const myId = this.netClient?.playerId;
+    if (playerId === myId) {
+      this.mpDown = false;
+      this.downedBleedout = 0;
+      this.mpEliminated = true;
+      this.player.hp = 0;
+      this.player.animState = 'death';
+      this.showToast('Eliminated!', 'Failed to revive in time', '#f43f5e');
+      this.pushHud();
+      return;
+    }
+    const rp = this.remotePlayers.get(playerId);
+    if (rp) {
+      rp.downed = false;
+      rp.bleedout = 0;
+      rp.alive = false;
+      rp.eliminated = true;
+      rp.hp = 0;
+      this.pushHud();
+    }
+  }
+
   applyCoopWorld(world: CoopWorldSync) {
     if (this.mpMode !== 'coop' || this.mpSlot === 0) return;
     if (world.themeFloor !== this.themeFloor) {
@@ -998,26 +1231,26 @@ export class GameEngine {
       this.setupFloorProps();
     }
     this.floor = world.floor;
-      this.altarPhase = world.altarPhase;
-      if (world.altarPhase === 'portal' && this.portalOpeningTimer < 0) {
-        this.portalOpeningTimer = 0;
-        this.portalOpenComplete = false;
-        sound.playGateOpen();
-      }
-      this.floorKills = Math.round(world.floorProgress * this.floorKillsTarget);
-      this.kills = world.kills;
-      this.score = world.score;
+    this.altarPhase = world.altarPhase;
+    if (world.altarPhase === 'portal' && this.portalOpeningTimer < 0) {
+      this.portalOpeningTimer = 0;
+      this.portalOpenComplete = false;
+      sound.playGateOpen();
+    }
+    this.floorKills = Math.round(world.floorProgress * this.floorKillsTarget);
+    this.kills = world.kills;
+    this.score = world.score;
 
-      const syncedEnemies: EnemyEntity[] = [];
-      for (const se of world.enemies) {
-        syncedEnemies.push({
-          id: se.id,
-          kind: se.kind,
-          x: se.x,
-          y: se.y,
-          vx: 0,
-          vy: 0,
-          radius: se.kind === 'warden' || se.kind === 'dreadlord' || se.kind === 'star_eater' ? 28 : se.kind === 'golem' || se.kind === 'beetle_tank' || se.kind === 'hull_breaker' ? 19 : se.kind === 'treant' || se.kind === 'plasma_core' || se.kind === 'solar_turret' ? 17 : 13,
+    const syncedEnemies: EnemyEntity[] = [];
+    for (const se of world.enemies) {
+      syncedEnemies.push({
+        id: se.id,
+        kind: se.kind,
+        x: se.x,
+        y: se.y,
+        vx: 0,
+        vy: 0,
+        radius: se.kind === 'warden' || se.kind === 'dreadlord' || se.kind === 'star_eater' ? 28 : se.kind === 'golem' || se.kind === 'beetle_tank' || se.kind === 'hull_breaker' ? 19 : se.kind === 'treant' || se.kind === 'plasma_core' || se.kind === 'solar_turret' ? 17 : 13,
         facing: se.facing,
         hp: se.hp,
         maxHp: se.maxHp,
@@ -1062,8 +1295,10 @@ export class GameEngine {
   }
 
   applyCoopRevived(hp: number) {
-    if (this.mpMode !== 'coop') return;
+    if (this.mpMode !== 'coop' && this.mpMode !== 'team_2v2') return;
     this.mpDown = false;
+    this.downedBleedout = 0;
+    this.mpEliminated = false;
     this.player.hp = Math.max(10, hp);
     this.player.invulnTimer = 2.0;
     this.player.animState = 'idle';
@@ -1073,19 +1308,186 @@ export class GameEngine {
     this.pushHud();
   }
 
+  applyRoundOver(payload: {
+    roundNumber: number;
+    winnerTeam: 'blue' | 'red' | null;
+    winnerName: string;
+    reason: string;
+    blueWins: number;
+    redWins: number;
+    roundsToWin: number;
+    nextRoundIn: number;
+  }) {
+    if (this.mpMode !== 'duel_1v1' && this.mpMode !== 'team_2v2') return;
+    this.mpRoundBreak = true;
+    this.mpRoundNumber = payload.roundNumber;
+    this.mpBlueWins = payload.blueWins;
+    this.mpRedWins = payload.redWins;
+    this.mpRoundsToWin = payload.roundsToWin;
+    const isMyWin = payload.winnerTeam === this.mpTeam;
+    const isDraw = payload.winnerTeam === null;
+    this.mpRoundBanner = {
+      round: payload.roundNumber,
+      winnerName: payload.winnerName,
+      blueWins: payload.blueWins,
+      redWins: payload.redWins,
+      roundsToWin: payload.roundsToWin,
+      countdown: payload.nextRoundIn,
+      isMyWin,
+      isDraw,
+    };
+    if (isMyWin) sound.playAscend();
+    else sound.playHurt();
+    this.pushHud();
+  }
+
+  applyRoundStart(payload: {
+    roundNumber: number;
+    blueWins: number;
+    redWins: number;
+    roundsToWin: number;
+    players: RoomPlayerInfo[];
+  }) {
+    if (this.mpMode !== 'duel_1v1' && this.mpMode !== 'team_2v2') return;
+    this.mpRoundBreak = false;
+    this.mpRoundBanner = null;
+    this.mpRoundNumber = payload.roundNumber;
+    this.mpBlueWins = payload.blueWins;
+    this.mpRedWins = payload.redWins;
+    this.mpRoundsToWin = payload.roundsToWin;
+    this.mpDown = false;
+    this.downedBleedout = 0;
+    this.mpEliminated = false;
+    this.reviveProgress = 0;
+    this.reviveTargetId = null;
+    this.reviveTargetName = null;
+    this.firedToasts.delete('sudden_death');
+    this.duelRingRadius = 680;
+    this.duelStormTimer = 0;
+    this.duelRuneTimer = 18;
+    this.timeSeconds = 0;
+    this.projectiles = [];
+    this.slashes = [];
+    this.tempShieldHp = 0;
+    this.tempShieldTimer = 0;
+
+    const myId = this.netClient?.playerId;
+    const spawnFor = (slot: number, team?: 'blue' | 'red') => {
+      if (this.mpMode === 'team_2v2') {
+        const isBlue = team ? team === 'blue' : slot < 2;
+        const yOff = slot % 2 === 0 ? -75 : 95;
+        return {
+          x: isBlue ? 250 : ARENA_W - 250,
+          y: ARENA_H / 2 + 20 + yOff,
+          facing: (isBlue ? 1 : -1) as 1 | -1,
+        };
+      }
+      return {
+        x: slot === 0 ? 280 : ARENA_W - 280,
+        y: ARENA_H / 2 + 20,
+        facing: (slot === 0 ? 1 : -1) as 1 | -1,
+      };
+    };
+
+    const me = payload.players.find((p) => p.id === myId);
+    const sp = spawnFor(me?.slot ?? this.mpSlot, me?.team ?? this.mpTeam);
+    this.player.x = sp.x;
+    this.player.y = sp.y;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.facing = sp.facing;
+    this.player.maxHp = me?.maxHp ?? this.player.maxHp;
+    this.player.hp = me?.hp ?? this.player.maxHp;
+    this.player.animState = 'idle';
+    this.player.dashTimer = 0;
+    this.player.skillTimer = 0;
+    this.player.skill2Timer = 0;
+    this.player.skill3Timer = 0;
+    this.player.skill4Timer = 0;
+    this.player.shieldTimer = 0;
+    this.player.invulnTimer = 0.9;
+    this.cameraX = sp.x;
+    this.cameraY = sp.y;
+
+    for (const pl of payload.players) {
+      if (pl.id === myId) continue;
+      const rp = this.remotePlayers.get(pl.id);
+      if (rp) {
+        const rsp = spawnFor(pl.slot, pl.team);
+        rp.x = rsp.x;
+        rp.y = rsp.y;
+        rp.hp = pl.hp;
+        rp.maxHp = pl.maxHp;
+        rp.alive = true;
+        rp.downed = false;
+        rp.bleedout = 0;
+        rp.eliminated = false;
+        rp.shieldHp = 0;
+      }
+    }
+
+    // Re-open center power rune for the new round
+    this.props = this.props.filter((pr) => pr.kind !== 'shrine_frenzy' && pr.kind !== 'shrine_magnet');
+    this.props.push({
+      x: ARENA_W / 2,
+      y: ARENA_H / 2 + 20,
+      kind: 'shrine_frenzy',
+      radius: 17,
+      hp: 1,
+      maxHp: 1,
+      hurtTimer: 0,
+      opened: false,
+      seed: 77 + payload.roundNumber,
+    });
+    sound.playLevelUp();
+    this.showToast(`Round ${payload.roundNumber}`, `First to ${payload.roundsToWin}`, '#fbbf24');
+    this.pushHud();
+  }
+
   handleMpMatchOver(payload: {
     winnerId: string | null;
     winnerName: string;
     reason: string;
     matchTime: number;
+    blueWins?: number;
+    redWins?: number;
+    roundsToWin?: number;
     players: RoomPlayerInfo[];
   }) {
     if (this.mpMode === 'solo') return;
+    this.mpRoundBreak = false;
+    this.mpRoundBanner = null;
     const myId = this.netClient?.playerId;
     const me = payload.players.find((p) => p.id === myId);
-    const opp = payload.players.find((p) => p.id !== myId);
-    const won = payload.winnerId === myId || (this.mpMode === 'coop' && payload.winnerId !== null);
-    const goldEarned = won ? 65 : 28;
+    const myTeam = me?.team ?? this.mpTeam;
+    const winnerTeam = payload.winnerId
+      ? payload.players.find((p) => p.id === payload.winnerId)?.team
+      : null;
+    const won =
+      this.mpMode === 'team_2v2'
+        ? Boolean(winnerTeam && winnerTeam === myTeam)
+        : payload.winnerId === myId || (this.mpMode === 'coop' && payload.winnerId !== null);
+    const oppPlayers =
+      this.mpMode === 'team_2v2'
+        ? payload.players.filter((p) => (p.team ?? (p.slot >= 2 ? 'red' : 'blue')) !== myTeam)
+        : payload.players.filter((p) => p.id !== myId);
+    const opp = oppPlayers[0];
+    const oppName =
+      this.mpMode === 'team_2v2'
+        ? oppPlayers.map((p) => p.name).join(' & ') || 'Enemy Team'
+        : opp?.name ?? 'Opponent';
+    const oppKills =
+      this.mpMode === 'team_2v2'
+        ? oppPlayers.reduce((s, p) => s + (p.kills ?? 0), 0)
+        : opp?.kills ?? 0;
+
+    const roundsTarget = payload.roundsToWin ?? this.mpRoundsToWin;
+    const bWins = payload.blueWins ?? this.mpBlueWins;
+    const rWins = payload.redWins ?? this.mpRedWins;
+    const myWins = myTeam === 'blue' ? bWins : rWins;
+    const oppWins = myTeam === 'blue' ? rWins : bWins;
+
+    const goldEarned = won ? 45 + roundsTarget * 20 : 20 + roundsTarget * 8;
 
     this.meta.gold += goldEarned + this.runGold;
     this.meta.totalRuns += 1;
@@ -1093,13 +1495,13 @@ export class GameEngine {
     this.recordBountyProgress({
       runs: 1,
       kills: this.kills,
-      duelWins: this.mpMode === 'duel_1v1' && won ? 1 : 0,
+      duelWins: (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') && won ? 1 : 0,
     });
     this.addClassMasteryXp((won ? 45 : 22) + this.kills * 3);
 
     let eloDelta: number | undefined;
     let newElo: number | undefined;
-    if (this.mpMode === 'duel_1v1') {
+    if (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') {
       if (payload.winnerId === null) {
         eloDelta = 0;
       } else if (won) {
@@ -1131,8 +1533,11 @@ export class GameEngine {
       winnerName: payload.winnerName,
       myName: me?.name ?? 'You',
       myKills: me?.kills ?? this.kills,
-      oppName: opp?.name ?? 'Opponent',
-      oppKills: opp?.kills ?? 0,
+      oppName,
+      oppKills,
+      roundsToWin: roundsTarget,
+      myWins,
+      oppWins,
       score: me?.score ?? this.score,
       goldEarned: goldEarned + this.runGold,
       timeSeconds: payload.matchTime,
@@ -1211,6 +1616,21 @@ export class GameEngine {
     this.input.skill4Queued = true;
   }
 
+  triggerShield() {
+    sound.unlock();
+    this.input.shieldQueued = true;
+  }
+
+  setAttackHeld(held: boolean) {
+    if (held) sound.unlock();
+    this.input.attackHeld = held;
+    if (held) this.input.attackQueued = true;
+  }
+
+  setReviveHeld(held: boolean) {
+    this.input.reviveHeld = held;
+  }
+
   upgradeSkill(slot: SkillSlotId) {
     if (this.state !== 'PLAYING' || this.skillPoints <= 0) return;
     const cur = this.skillRanks[slot];
@@ -1254,6 +1674,11 @@ export class GameEngine {
       p.skill4Timer = 0;
       label = clsDef.skill4Name;
       color = '#67e8f9';
+    } else if (slot === 'shield') {
+      p.shieldCooldown = Math.max(5.5, p.shieldCooldown * 0.9);
+      p.shieldTimer = 0;
+      label = 'Shield';
+      color = '#38bdf8';
     }
 
     sound.playLevelUp();
@@ -1269,14 +1694,36 @@ export class GameEngine {
       maxLife: 0.95,
       scale: 1.15,
     });
+    if (this.skillPoints <= 0) {
+      this.upgradeTrayOpen = false;
+    }
     this.pushHud();
+  }
+
+  setUpgradeTrayOpen(open: boolean) {
+    this.upgradeTrayOpen = open && this.state === 'PLAYING' && this.skillPoints > 0;
+  }
+
+  autoUpgradeSkill() {
+    if (this.state !== 'PLAYING' || this.skillPoints <= 0) return;
+    const priority: SkillSlotId[] = ['skill1', 'dash', 'shield', 'skill2', 'skill3', 'skill4'];
+    let best: SkillSlotId | null = null;
+    let bestRank = Infinity;
+    for (const slot of priority) {
+      const r = this.skillRanks[slot];
+      if (r < 5 && r < bestRank) {
+        bestRank = r;
+        best = slot;
+      }
+    }
+    if (best) this.upgradeSkill(best);
   }
 
   private grantSkillPoint(sourceLabel: string) {
     const hasOpenSlot = (Object.values(this.skillRanks) as number[]).some((r) => r < 5);
     if (hasOpenSlot) {
       this.skillPoints += 1;
-      this.showToast(sourceLabel, 'Tap + Boost Mark on any skill (or 1–5) to upgrade!', '#fde047');
+      this.showToast(sourceLabel, 'Tap Upgrade or press 1–6 / U (Auto)', '#fde047');
     } else {
       const p = this.player;
       p.maxHp += 20;
@@ -1361,16 +1808,8 @@ export class GameEngine {
 
   triggerAttack() {
     sound.unlock();
-    if (this.state !== 'PLAYING') return;
-    if (this.player.attackTimer > 0.14) return;
-    const target = this.findNearestEnemy(this.player.x, this.player.y, this.player.attackRange + 85);
-    if (target) {
-      this.player.aimAngle = Math.atan2(target.y - this.player.y, target.x - this.player.x);
-      this.player.facing = Math.cos(this.player.aimAngle) >= 0 ? 1 : -1;
-    }
-    this.performPrimaryAttack();
-    this.player.attackTimer = this.player.attackCooldown;
-    this.player.attackAnimTimer = 0.24;
+    if (this.state !== 'PLAYING' || this.mpDown || this.mpEliminated) return;
+    this.input.attackQueued = true;
   }
 
   setBrakeHeld(held: boolean) {
@@ -1383,6 +1822,13 @@ export class GameEngine {
     if (k === 's' || k === 'arrowdown') this.input.down = pressed;
     if (k === 'a' || k === 'arrowleft') this.input.left = pressed;
     if (k === 'd' || k === 'arrowright') this.input.right = pressed;
+    if (k === 'j') {
+      this.input.attackHeld = pressed;
+      if (pressed) this.input.attackQueued = true;
+    }
+    if (k === 'r') {
+      this.input.reviveHeld = pressed;
+    }
     if (k === ' ') {
       this.input.brake = pressed;
       // In Realms I & II, Space dashes immediately; in Space Realm (III), Space is Retro-Brake & hold Shift is Jetpack
@@ -1409,12 +1855,17 @@ export class GameEngine {
     if (pressed && k === 'c') {
       this.input.skill4Queued = true;
     }
+    if (pressed && k === 'v') {
+      this.input.shieldQueued = true;
+    }
     if (pressed && this.state === 'PLAYING' && this.skillPoints > 0) {
       if (k === '1') this.upgradeSkill('dash');
       else if (k === '2') this.upgradeSkill('skill1');
       else if (k === '3') this.upgradeSkill('skill2');
       else if (k === '4') this.upgradeSkill('skill3');
       else if (k === '5') this.upgradeSkill('skill4');
+      else if (k === '6') this.upgradeSkill('shield');
+      else if (k === 'u') this.autoUpgradeSkill();
     }
   }
 
@@ -1546,6 +1997,8 @@ export class GameEngine {
       skill3Timer: 0,
       skill4Cooldown: Math.max(3.4, 9.5 * cdMult),
       skill4Timer: 0,
+      shieldCooldown: Math.max(5.5, 11.5 * cdMult),
+      shieldTimer: 0,
       invulnTimer: 0,
       hurtTimer: 0,
       attackAnimTimer: 0,
@@ -1611,7 +2064,8 @@ export class GameEngine {
     this.slayBoostTarget = 10;
     this.slayBoostStep = 0;
     this.skillPoints = 0;
-    this.skillRanks = { dash: 1, skill1: 1, skill2: 1, skill3: 1, skill4: 1 };
+    this.skillRanks = { dash: 1, skill1: 1, skill2: 1, skill3: 1, skill4: 1, shield: 1 };
+    this.upgradeTrayOpen = false;
     this.jetpackMaxFuel = 100;
     this.jetpackFuel = 100;
     this.jetpackActive = false;
@@ -1620,6 +2074,10 @@ export class GameEngine {
     this.jetpackSoundTimer = 0;
     this.jetpackBurstCd = 0;
     this.input.jetpackHeld = false;
+    this.input.attackHeld = false;
+    this.input.attackQueued = false;
+    this.input.reviveHeld = false;
+    this.input.shieldQueued = false;
     this.mysteryChoices = [];
     this.lastDropRelic = null;
     this.duelRingRadius = 680;
@@ -1651,11 +2109,19 @@ export class GameEngine {
     this.hasReviveFeather = false;
     this.energyShield = 0;
     this.maxEnergyShield = 0;
+    this.tempShieldHp = 0;
+    this.tempShieldTimer = 0;
+    this.downedBleedout = 0;
+    this.mpEliminated = false;
+    this.reviveProgress = 0;
+    this.reviveTargetId = null;
+    this.reviveTargetName = null;
+    this.lastReviveHoldSent = null;
     this.coinStreak = 0;
     this.coinStreakTimer = 0;
 
-    // Consume equipped Run Boosters from Shop on real run start (never in preview or 1v1 PvP)
-    if (!isPreview && this.mpMode !== 'duel_1v1' && this.meta.activeBoosters?.length) {
+    // Consume equipped Run Boosters from Shop on real run start (never in preview or PvP modes)
+    if (!isPreview && this.mpMode !== 'duel_1v1' && this.mpMode !== 'team_2v2' && this.meta.activeBoosters?.length) {
       const charges = { ...emptyBoosterCharges(), ...(this.meta.boosterCharges ?? {}) };
       const stillActive: ShopBoosterId[] = [];
       const consumedLabels: string[] = [];
@@ -1838,6 +2304,41 @@ export class GameEngine {
       });
     }
 
+    // Tactical cover obstacles to peek & shield behind against ranged volleys
+    const inSpaceRealm = getFloorTheme(this.themeFloor).realm === 3;
+    const coverSpots: Array<{ x: number; y: number; style: PropEntity['coverStyle'] }> =
+      this.mapLayout === 'twin_halls' || this.mapLayout === 'twin_bridges'
+        ? [
+            { x: cx - 320, y: cy - 60, style: inSpaceRealm ? 'bulkhead' : 'wall_v' },
+            { x: cx + 320, y: cy - 60, style: inSpaceRealm ? 'bulkhead' : 'wall_v' },
+            { x: cx - 125, y: cy - 115, style: inSpaceRealm ? 'crystal' : 'wall_h' },
+            { x: cx + 125, y: cy + 125, style: inSpaceRealm ? 'crystal' : 'wall_h' },
+          ]
+        : [
+            { x: cx - 155, y: cy - 95, style: inSpaceRealm ? 'bulkhead' : 'wall_h' },
+            { x: cx + 155, y: cy - 95, style: inSpaceRealm ? 'bulkhead' : 'wall_h' },
+            { x: cx - 165, y: cy + 135, style: inSpaceRealm ? 'crystal' : 'boulder' },
+            { x: cx + 165, y: cy + 135, style: inSpaceRealm ? 'crystal' : 'boulder' },
+            { x: cx - 310, y: cy + 18, style: inSpaceRealm ? 'bulkhead' : 'wall_v' },
+            { x: cx + 310, y: cy + 18, style: inSpaceRealm ? 'bulkhead' : 'wall_v' },
+          ];
+    for (const c of coverSpots) {
+      if (Math.hypot(c.x - this.player.x, c.y - this.player.y) < 55) continue;
+      if (this.props.some((pr) => Math.hypot(pr.x - c.x, pr.y - c.y) < 52)) continue;
+      this.props.push({
+        x: c.x,
+        y: c.y,
+        kind: 'cover',
+        coverStyle: c.style,
+        radius: 23,
+        hp: 9999,
+        maxHp: 9999,
+        hurtTimer: 0,
+        opened: false,
+        seed: Math.random() * 10,
+      });
+    }
+
     // Breakable crates, treasure chest, Power Shrine, and Mystery Boxes!
     for (let i = 0; i < 4; i++) {
       this.spawnRandomCrate('crate');
@@ -1951,6 +2452,10 @@ export class GameEngine {
       this.hitStop -= dt;
       this.shakeMag = Math.max(0, this.shakeMag - dt * 20);
       return;
+    }
+
+    if (this.upgradeTrayOpen && this.mpMode === 'solo' && this.skillPoints > 0) {
+      dt *= 0.14;
     }
 
     this.timeSeconds += dt;
@@ -2072,19 +2577,25 @@ export class GameEngine {
     this.spawnTorchParticles(dt);
     this.updatePlayer(dt);
 
-    if (this.mpMode === 'duel_1v1') {
-      // Sudden Death Storm Ring after 90s
-      if (this.timeSeconds >= 90) {
+    if (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') {
+      if (this.mpRoundBanner) {
+        this.mpRoundBanner = {
+          ...this.mpRoundBanner,
+          countdown: Math.max(0, this.mpRoundBanner.countdown - dt),
+        };
+      }
+      // Sudden Death Storm Ring after 75s per round
+      if (!this.mpRoundBreak && this.timeSeconds >= 75) {
         if (!this.firedToasts.has('sudden_death')) {
           this.firedToasts.add('sudden_death');
-          this.showToast('SUDDEN DEATH!', 'Arena storm closing in — fight inside the ring!', '#f43f5e');
+          this.showToast('SUDDEN DEATH', 'Stay inside the ring!', '#f43f5e');
         }
-        const shrinkT = Math.min(1, (this.timeSeconds - 90) / 85);
+        const shrinkT = Math.min(1, (this.timeSeconds - 75) / 70);
         this.duelRingRadius = Math.round(620 - shrinkT * 485);
         const cx = ARENA_W / 2;
         const cy = ARENA_H / 2 + 20;
         const distFromCenter = Math.hypot(this.player.x - cx, this.player.y - cy);
-        if (distFromCenter > this.duelRingRadius) {
+        if (distFromCenter > this.duelRingRadius && !this.mpDown && !this.mpEliminated) {
           this.duelStormTimer += dt;
           if (this.duelStormTimer >= 0.9) {
             this.duelStormTimer = 0;
@@ -2134,7 +2645,10 @@ export class GameEngine {
       this.updatePickups(dt);
       this.updateParticles(dt);
       this.updateFloatingText(dt);
-    } else if (this.mpMode === 'coop' && this.mpSlot === 1) {
+      if (this.mpMode === 'team_2v2') {
+        this.updateReviveLogic(dt);
+      }
+    } else if (this.mpMode === 'coop' && this.mpSlot !== 0) {
       // Guest client in Co-op: enemies synced from host, still run passive weapons & combat locally
       this.updatePassiveWeapons(dt);
       this.updateProjectiles(dt);
@@ -2142,11 +2656,7 @@ export class GameEngine {
       this.updatePickups(dt);
       this.updateParticles(dt);
       this.updateFloatingText(dt);
-      if (this.remotePlayer && !this.remotePlayer.alive && !this.mpDown) {
-        if (Math.hypot(this.player.x - this.remotePlayer.x, this.player.y - this.remotePlayer.y) < 58) {
-          this.netClient?.sendCoopRevive();
-        }
-      }
+      this.updateReviveLogic(dt);
     } else {
       this.updatePassiveWeapons(dt);
       this.updateWaveDirector(dt);
@@ -2157,19 +2667,17 @@ export class GameEngine {
       this.updateParticles(dt);
       this.updateFloatingText(dt);
       this.checkAltarInteraction();
-      if (this.mpMode === 'coop' && this.remotePlayer && !this.remotePlayer.alive && !this.mpDown) {
-        if (Math.hypot(this.player.x - this.remotePlayer.x, this.player.y - this.remotePlayer.y) < 58) {
-          this.netClient?.sendCoopRevive();
-        }
+      if (this.mpMode === 'coop') {
+        this.updateReviveLogic(dt);
       }
     }
 
-    // Smoothly extrapolate remote hero & send multiplayer updates
+    // Smoothly extrapolate remote heroes & send multiplayer updates
     if (this.mpMode !== 'solo' && this.netClient) {
-      if (this.remotePlayer) {
-        this.remotePlayer.animTime += dt;
-        this.remotePlayer.x = Math.max(40, Math.min(ARENA_W - 40, this.remotePlayer.x + this.remotePlayer.vx * dt * 0.4));
-        this.remotePlayer.y = Math.max(60, Math.min(ARENA_H - 40, this.remotePlayer.y + this.remotePlayer.vy * dt * 0.4));
+      for (const rp of this.remotePlayers.values()) {
+        rp.animTime += dt;
+        rp.x = Math.max(40, Math.min(ARENA_W - 40, rp.x + rp.vx * dt * 0.4));
+        rp.y = Math.max(60, Math.min(ARENA_H - 40, rp.y + rp.vy * dt * 0.4));
       }
       this.mpSyncTimer += dt;
       if (this.mpSyncTimer >= 0.045) {
@@ -2181,18 +2689,25 @@ export class GameEngine {
           vy: Math.round(this.player.vy),
           facing: this.player.facing,
           aimAngle: Number(this.player.aimAngle.toFixed(2)),
-          animState: this.mpDown ? 'death' : this.player.animState,
+          animState: this.mpDown || this.mpEliminated ? 'death' : this.player.animState,
           animTime: Number(this.player.animTime.toFixed(2)),
           hp: Math.max(0, Math.round(this.player.hp)),
           kills: this.kills,
+          shieldHp: Math.round(this.tempShieldHp + this.energyShield),
+          reviveProgress: Number(this.reviveProgress.toFixed(2)),
         });
       }
       if (this.mpMode === 'coop' && this.mpSlot === 0) {
         this.coopWorldTimer += dt;
         if (this.coopWorldTimer >= 0.085) {
           this.coopWorldTimer = 0;
-          const boss = this.enemies.find((e) => e.kind === 'warden' || e.kind === 'dreadlord');
-          const bossLabel = boss?.kind === 'dreadlord' ? 'Primal Leviathan' : 'Citadel Warden';
+          const boss = this.enemies.find((e) => e.kind === 'warden' || e.kind === 'dreadlord' || e.kind === 'star_eater');
+          const bossLabel =
+            boss?.kind === 'star_eater'
+              ? 'Eclipse Sovereign'
+              : boss?.kind === 'dreadlord'
+              ? 'Primal Leviathan'
+              : 'Citadel Warden';
           this.netClient.sendCoopWorld({
             floor: this.floor,
             themeFloor: this.themeFloor,
@@ -2286,6 +2801,134 @@ export class GameEngine {
     });
   }
 
+  private isCurrentRoundBossRound(): boolean {
+    if (this.meta.selectedMode === 'campaign') {
+      const stage = getStageDef(this.meta.selectedStage);
+      return stage.realmStageIndex % 5 === 0 || stage.realmStageIndex === 18;
+    }
+    return this.floor % 5 === 0;
+  }
+
+  private updateReviveLogic(dt: number) {
+    if (this.mpMode !== 'coop' && this.mpMode !== 'team_2v2') return;
+    const allies = this.getAllyRemotes();
+    for (const ally of allies) {
+      if (ally.downed && !ally.eliminated && (ally.bleedout ?? 0) > 0) {
+        const pausedByMe = this.reviveTargetId === ally.id && this.input.reviveHeld && this.reviveProgress > 0;
+        if (!pausedByMe) {
+          ally.bleedout = Math.max(0, (ally.bleedout ?? 0) - dt);
+        }
+      }
+    }
+
+    if (this.mpDown || this.mpEliminated) {
+      this.reviveProgress = 0;
+      this.reviveTargetId = null;
+      this.reviveTargetName = null;
+      if (this.lastReviveHoldSent) {
+        this.netClient?.sendCoopReviveHold(null, false);
+        this.lastReviveHoldSent = null;
+      }
+      if (this.mpDown && this.downedBleedout > 0) {
+        const allyRevivingNearMe = allies.some(
+          (a) => a.alive && !a.downed && !a.eliminated && (a.reviveProgress ?? 0) > 0 && Math.hypot(a.x - this.player.x, a.y - this.player.y) <= 84
+        );
+        if (!allyRevivingNearMe) {
+          this.downedBleedout = Math.max(0, this.downedBleedout - dt);
+        }
+      }
+      return;
+    }
+
+    const downedAllies = allies
+      .filter((a) => a.downed && !a.eliminated)
+      .sort((a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y));
+
+    const nearest = downedAllies[0];
+    const dist = nearest ? Math.hypot(nearest.x - this.player.x, nearest.y - this.player.y) : 9999;
+
+    if (!nearest || dist > 84) {
+      this.reviveTargetId = null;
+      this.reviveTargetName = null;
+      this.reviveProgress = 0;
+      if (this.lastReviveHoldSent) {
+        this.netClient?.sendCoopReviveHold(null, false);
+        this.lastReviveHoldSent = null;
+      }
+      return;
+    }
+
+    if (dist <= 76 || (this.reviveTargetId === nearest.id && dist <= 84)) {
+      this.reviveTargetId = nearest.id;
+      this.reviveTargetName = nearest.name;
+      if (this.input.reviveHeld) {
+        if (this.lastReviveHoldSent !== nearest.id) {
+          this.netClient?.sendCoopReviveHold(nearest.id, true);
+          this.lastReviveHoldSent = nearest.id;
+        }
+        this.reviveProgress = Math.min(1, this.reviveProgress + dt / 2.0);
+        if (Math.random() < 0.35) {
+          this.spawnBurst(nearest.x, nearest.y, 1, '#4ade80', 55);
+        }
+        if (this.reviveProgress >= 1) {
+          this.netClient?.sendCoopRevive(nearest.id);
+          this.netClient?.sendCoopReviveHold(null, false);
+          this.lastReviveHoldSent = null;
+          this.reviveProgress = 0;
+          nearest.downed = false;
+          nearest.bleedout = 0;
+          nearest.hp = Math.round(nearest.maxHp * 0.55);
+          sound.playPickup('potion');
+          this.spawnRing(nearest.x, nearest.y, 12, 82, 0.42, '#4ade80', 4, true);
+          this.showToast('Teammate Revived!', `${nearest.name} is back in the fight!`, '#4ade80');
+        }
+      } else {
+        this.reviveProgress = 0;
+        if (this.lastReviveHoldSent) {
+          this.netClient?.sendCoopReviveHold(null, false);
+          this.lastReviveHoldSent = null;
+        }
+      }
+    } else {
+      this.reviveTargetId = null;
+      this.reviveTargetName = null;
+      this.reviveProgress = 0;
+      if (this.lastReviveHoldSent) {
+        this.netClient?.sendCoopReviveHold(null, false);
+        this.lastReviveHoldSent = null;
+      }
+    }
+  }
+
+  private castShieldSkill() {
+    const p = this.player;
+    const rank = Math.max(1, this.skillRanks.shield ?? 1);
+    p.shieldTimer = p.shieldCooldown;
+    const shieldGain = Math.round(22 + p.maxHp * 0.16 + (rank - 1) * 10);
+    this.tempShieldHp = Math.max(this.tempShieldHp, shieldGain);
+    this.tempShieldTimer = 4.5;
+    p.invulnTimer = Math.max(p.invulnTimer, 0.28);
+    if (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') {
+      this.netClient?.sendDashInvuln();
+    }
+    sound.playPickup('potion');
+    this.spawnRing(p.x, p.y, 12, 74, 0.36, '#38bdf8', 4, true);
+    if (this.mpMode !== 'solo') {
+      this.netClient?.sendCombatEvent({ kind: 'ring', x: p.x, y: p.y, maxRadius: 74, color: '#38bdf8', lineWidth: 4 });
+    }
+    this.spawnBurst(p.x, p.y, 14, '#67e8f9', 150);
+    this.texts.push({
+      x: p.x,
+      y: p.y - 34,
+      vy: -42,
+      text: `SHIELD +${shieldGain}`,
+      color: '#67e8f9',
+      life: 0.75,
+      maxLife: 0.75,
+      scale: 1.05,
+    });
+  }
+
   private updatePlayer(dt: number) {
     const p = this.player;
     p.animTime += dt;
@@ -2297,9 +2940,17 @@ export class GameEngine {
     p.skill2Timer = Math.max(0, p.skill2Timer - dt);
     p.skill3Timer = Math.max(0, p.skill3Timer - dt);
     p.skill4Timer = Math.max(0, p.skill4Timer - dt);
+    p.shieldTimer = Math.max(0, p.shieldTimer - dt);
+    if (this.tempShieldTimer > 0) {
+      this.tempShieldTimer -= dt;
+      if (this.tempShieldTimer <= 0) {
+        this.tempShieldTimer = 0;
+        this.tempShieldHp = 0;
+      }
+    }
 
     // Passive HP regeneration
-    if (p.regenPerSec > 0 && p.hp < p.maxHp) {
+    if (p.regenPerSec > 0 && p.hp < p.maxHp && !this.mpDown && !this.mpEliminated) {
       p.hp = Math.min(p.maxHp, p.hp + p.regenPerSec * dt);
     }
 
@@ -2316,7 +2967,9 @@ export class GameEngine {
       my /= len;
     }
 
-    if (this.mpDown) {
+    if (this.mpDown || this.mpEliminated) {
+      p.vx = 0;
+      p.vy = 0;
       p.animState = 'death';
       p.deathTimer += dt;
       return;
@@ -2346,7 +2999,7 @@ export class GameEngine {
           // Brief thruster flare dodge on ignition
           this.jetpackBurstCd = 0.9;
           p.invulnTimer = Math.max(p.invulnTimer, 0.22);
-          if (this.mpMode === 'duel_1v1') this.netClient?.sendDashInvuln();
+          if (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') this.netClient?.sendDashInvuln();
           this.spawnRing(p.x, p.y + 4, 6, 42, 0.24, '#fb923c', 3);
         }
         if (this.jetpackSoundTimer <= 0) {
@@ -2375,7 +3028,7 @@ export class GameEngine {
           p.dashTimer = p.dashCooldown;
           p.dashActiveTimer = 0.19;
           p.invulnTimer = Math.max(p.invulnTimer, 0.25);
-          if (this.mpMode === 'duel_1v1') {
+          if (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') {
             this.netClient?.sendDashInvuln();
           }
           if (len > 0.1) {
@@ -2391,7 +3044,7 @@ export class GameEngine {
       }
     }
 
-    // Trigger Active Special Skills (E, Q, F, C — unique per hero!)
+    // Trigger Active Special Skills (E, Q, F, C, V — unique per hero + universal Shield!)
     if (this.input.skillQueued) {
       this.input.skillQueued = false;
       if (p.skillTimer <= 0) {
@@ -2414,6 +3067,12 @@ export class GameEngine {
       this.input.skill4Queued = false;
       if (p.skill4Timer <= 0) {
         this.castFrostWrath();
+      }
+    }
+    if (this.input.shieldQueued) {
+      this.input.shieldQueued = false;
+      if (p.shieldTimer <= 0) {
+        this.castShieldSkill();
       }
     }
 
@@ -2569,13 +3228,21 @@ export class GameEngine {
       }
     }
 
-    // Update facing & aim direction (smart auto-aim at nearest foe or 1v1 opponent)
+    // Update facing & aim direction (mouse aim on desktop, nearest target or movement fallback)
     const target = this.findNearestEnemy(p.x, p.y, p.attackRange + 110);
+    const nearestOpp = this.getPrimaryOppRemote();
     const pvpTarget =
-      this.mpMode === 'duel_1v1' && this.remotePlayer?.alive && Math.hypot(this.remotePlayer.x - p.x, this.remotePlayer.y - p.y) <= p.attackRange + 140
-        ? this.remotePlayer
+      (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') &&
+      nearestOpp?.alive &&
+      !nearestOpp.downed &&
+      !nearestOpp.eliminated &&
+      Math.hypot(nearestOpp.x - p.x, nearestOpp.y - p.y) <= p.attackRange + 140
+        ? nearestOpp
         : null;
-    if (pvpTarget) {
+    if (this.input.mouseActive && (this.input.attackHeld || this.input.attackQueued)) {
+      p.aimAngle = Math.atan2(this.input.mouseWorldY - p.y, this.input.mouseWorldX - p.x);
+      p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
+    } else if (pvpTarget) {
       p.aimAngle = Math.atan2(pvpTarget.y - p.y, pvpTarget.x - p.x);
       if (Math.abs(mx) < 0.1 || p.attackAnimTimer > 0) {
         p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
@@ -2585,6 +3252,9 @@ export class GameEngine {
       if (Math.abs(mx) < 0.1 || p.attackAnimTimer > 0) {
         p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
       }
+    } else if (this.input.mouseActive) {
+      p.aimAngle = Math.atan2(this.input.mouseWorldY - p.y, this.input.mouseWorldX - p.x);
+      if (Math.abs(mx) < 0.1) p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
     } else if (Math.abs(mx) > 0.1) {
       p.facing = mx >= 0 ? 1 : -1;
       p.aimAngle = Math.atan2(my, mx);
@@ -2618,28 +3288,33 @@ export class GameEngine {
       if (p.afterimages[i].alpha <= 0) p.afterimages.splice(i, 1);
     }
 
-    // Auto-attack cadence (boosted by Frenzy shrine buff!)
+    // Manual attack control across ALL modes (click/hold canvas, [J], or mobile ATK button)
     const attackRateMult = this.frenzyTimer > 0 ? 1.55 : 1;
-    p.attackTimer -= dt * attackRateMult;
-    if (p.attackTimer <= 0) {
-      const targetInRange = this.findNearestEnemy(p.x, p.y, p.attackRange + 55);
-      const crateInRange = this.findNearestCrate(p.x, p.y, p.attackRange + 20);
-      const oppInRange =
-        this.mpMode === 'duel_1v1' &&
-        this.remotePlayer?.alive &&
-        Math.hypot(this.remotePlayer.x - p.x, this.remotePlayer.y - p.y) <= p.attackRange + 65
-          ? this.remotePlayer
-          : null;
-      if (oppInRange || targetInRange || crateInRange) {
-        const aimX = oppInRange ? oppInRange.x : targetInRange ? targetInRange.x : crateInRange!.x;
-        const aimY = oppInRange ? oppInRange.y : targetInRange ? targetInRange.y : crateInRange!.y;
-        p.aimAngle = Math.atan2(aimY - p.y, aimX - p.x);
-        p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
+    p.attackTimer = Math.max(0, p.attackTimer - dt * attackRateMult);
+    if (this.input.attackHeld || this.input.attackQueued) {
+      this.input.attackQueued = false;
+      if (p.attackTimer <= 0) {
+        if (!this.input.mouseActive) {
+          const targetInRange = this.findNearestEnemy(p.x, p.y, p.attackRange + 75);
+          const crateInRange = this.findNearestCrate(p.x, p.y, p.attackRange + 35);
+          const oppInRange =
+            (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') &&
+            nearestOpp?.alive &&
+            !nearestOpp.downed &&
+            !nearestOpp.eliminated &&
+            Math.hypot(nearestOpp.x - p.x, nearestOpp.y - p.y) <= p.attackRange + 110
+              ? nearestOpp
+              : null;
+          if (oppInRange || targetInRange || crateInRange) {
+            const aimX = oppInRange ? oppInRange.x : targetInRange ? targetInRange.x : crateInRange!.x;
+            const aimY = oppInRange ? oppInRange.y : targetInRange ? targetInRange.y : crateInRange!.y;
+            p.aimAngle = Math.atan2(aimY - p.y, aimX - p.x);
+            p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
+          }
+        }
         this.performPrimaryAttack();
         p.attackTimer = p.attackCooldown;
         p.attackAnimTimer = 0.24;
-      } else {
-        p.attackTimer = 0.08;
       }
     }
   }
@@ -2708,11 +3383,12 @@ export class GameEngine {
         });
       }
 
-      if (this.mpMode === 'duel_1v1' && this.remotePlayer?.alive) {
-        const dist = Math.hypot(this.remotePlayer.x - p.x, this.remotePlayer.y - p.y);
-        const angDiff = Math.abs(normalizeAngle(Math.atan2(this.remotePlayer.y - p.y, this.remotePlayer.x - p.x) - p.aimAngle));
+      for (const opp of this.getHostileRemotes()) {
+        if (!opp.alive || opp.downed || opp.eliminated) continue;
+        const dist = Math.hypot(opp.x - p.x, opp.y - p.y);
+        const angDiff = Math.abs(normalizeAngle(Math.atan2(opp.y - p.y, opp.x - p.x) - p.aimAngle));
         if (dist <= range + 18 && angDiff <= arc * 0.62) {
-          this.sendPvpStrike(p.damage, p.aimAngle, isPaladin ? 210 : 165);
+          this.sendPvpStrike(p.damage, p.aimAngle, isPaladin ? 210 : 165, false, opp);
         }
       }
 
@@ -2758,10 +3434,11 @@ export class GameEngine {
           heavy: false,
         });
       }
-      if (this.mpMode === 'duel_1v1' && this.remotePlayer?.alive) {
-        const dist = Math.hypot(this.remotePlayer.x - p.x, this.remotePlayer.y - p.y);
-        if (dist <= range + 16 && Math.abs(normalizeAngle(Math.atan2(this.remotePlayer.y - p.y, this.remotePlayer.x - p.x) - p.aimAngle)) <= 1.05) {
-          this.sendPvpStrike(p.damage, p.aimAngle, 110);
+      for (const opp of this.getHostileRemotes()) {
+        if (!opp.alive || opp.downed || opp.eliminated) continue;
+        const dist = Math.hypot(opp.x - p.x, opp.y - p.y);
+        if (dist <= range + 16 && Math.abs(normalizeAngle(Math.atan2(opp.y - p.y, opp.x - p.x) - p.aimAngle)) <= 1.05) {
+          this.sendPvpStrike(p.damage, p.aimAngle, 110, false, opp);
         }
       }
       for (const e of this.enemies) {
@@ -2912,12 +3589,14 @@ export class GameEngine {
     });
   }
 
-  private sendPvpStrike(baseDamage: number, angle: number, knockback: number, guaranteedCrit = false) {
-    if (this.mpMode !== 'duel_1v1' || !this.remotePlayer?.alive) return;
+  private sendPvpStrike(baseDamage: number, angle: number, knockback: number, guaranteedCrit = false, targetOverride?: RemotePlayerSync) {
+    if ((this.mpMode !== 'duel_1v1' && this.mpMode !== 'team_2v2') || this.mpRoundBreak) return;
+    const opp = targetOverride ?? this.getPrimaryOppRemote();
+    if (!opp || !opp.alive || opp.downed || opp.eliminated) return;
     const isCrit = guaranteedCrit || Math.random() < this.player.critChance;
-    const dmg = Math.max(2, Math.round(baseDamage * (isCrit ? 1.75 : 1)));
-    const opp = this.remotePlayer;
-    this.netClient?.sendPvpHit(dmg, Math.cos(angle) * knockback, Math.sin(angle) * knockback, isCrit);
+    // Balanced PvP scaling so rounds reward cover, shields, and dodging instead of 3-second melts
+    const dmg = Math.max(2, Math.min(55, Math.round(baseDamage * 0.58 * (isCrit ? 1.45 : 1))));
+    this.netClient?.sendPvpHit(dmg, Math.cos(angle) * knockback, Math.sin(angle) * knockback, isCrit, opp.id);
     sound.playHit(isCrit);
     this.spawnBurst(opp.x, opp.y, isCrit ? 9 : 4, isCrit ? '#fde047' : '#fca5a5', 140);
     this.texts.push({
@@ -2964,8 +3643,10 @@ export class GameEngine {
       if (this.mpMode !== 'solo') {
         this.netClient?.sendCombatEvent({ kind: 'ring', x: p.x, y: p.y, maxRadius: r, color: '#fbbf24', lineWidth: 5 });
       }
-      if (this.mpMode === 'duel_1v1' && this.remotePlayer?.alive && Math.hypot(this.remotePlayer.x - p.x, this.remotePlayer.y - p.y) <= r + 16) {
-        this.sendPvpStrike(p.damage * 2.4 * skillMult, Math.atan2(this.remotePlayer.y - p.y, this.remotePlayer.x - p.x), 270, true);
+      for (const opp of this.getHostileRemotes()) {
+        if (opp.alive && !opp.downed && !opp.eliminated && Math.hypot(opp.x - p.x, opp.y - p.y) <= r + 16) {
+          this.sendPvpStrike(p.damage * 2.4 * skillMult, Math.atan2(opp.y - p.y, opp.x - p.x), 270, true, opp);
+        }
       }
       for (const e of this.enemies) {
         if (Math.hypot(e.x - p.x, e.y - p.y) <= r + e.radius) {
@@ -2981,14 +3662,16 @@ export class GameEngine {
       const r = Math.round(175 * radiusBonus);
       const healAmt = Math.round(p.maxHp * (0.14 + s1Bonus * 0.03));
       this.healPlayer(healAmt);
-      if (this.mpMode === 'duel_1v1') this.netClient?.sendSelfHeal(healAmt);
+      if (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') this.netClient?.sendSelfHeal(healAmt);
       p.invulnTimer = Math.max(p.invulnTimer, 0.9 + s1Bonus * 0.12);
       this.spawnRing(p.x, p.y, 20, r, 0.42, '#fde047', 6, true);
       if (this.mpMode !== 'solo') {
         this.netClient?.sendCombatEvent({ kind: 'ring', x: p.x, y: p.y, maxRadius: r, color: '#fde047', lineWidth: 6 });
       }
-      if (this.mpMode === 'duel_1v1' && this.remotePlayer?.alive && Math.hypot(this.remotePlayer.x - p.x, this.remotePlayer.y - p.y) <= r + 16) {
-        this.sendPvpStrike(p.damage * 2.2 * skillMult, Math.atan2(this.remotePlayer.y - p.y, this.remotePlayer.x - p.x), 290, true);
+      for (const opp of this.getHostileRemotes()) {
+        if (opp.alive && !opp.downed && !opp.eliminated && Math.hypot(opp.x - p.x, opp.y - p.y) <= r + 16) {
+          this.sendPvpStrike(p.damage * 2.2 * skillMult, Math.atan2(opp.y - p.y, opp.x - p.x), 290, true, opp);
+        }
       }
       this.spawnBurst(p.x, p.y, 22, '#fef08a', 230);
       for (const e of this.enemies) {
@@ -3020,8 +3703,10 @@ export class GameEngine {
       if (this.mpMode !== 'solo') {
         this.netClient?.sendCombatEvent({ kind: 'ring', x: p.x, y: p.y, maxRadius: r, color: '#a855f7', lineWidth: 5 });
       }
-      if (this.mpMode === 'duel_1v1' && this.remotePlayer?.alive && Math.hypot(this.remotePlayer.x - p.x, this.remotePlayer.y - p.y) <= r + 5) {
-        this.sendPvpStrike(p.damage * 2.1 * skillMult, Math.atan2(this.remotePlayer.y - p.y, this.remotePlayer.x - p.x), 180, true);
+      for (const opp of this.getHostileRemotes()) {
+        if (opp.alive && !opp.downed && !opp.eliminated && Math.hypot(opp.x - p.x, opp.y - p.y) <= r + 5) {
+          this.sendPvpStrike(p.damage * 2.1 * skillMult, Math.atan2(opp.y - p.y, opp.x - p.x), 180, true, opp);
+        }
       }
       for (const e of this.enemies) {
         if (Math.hypot(e.x - p.x, e.y - p.y) <= r + 5 + e.radius) {
@@ -3063,8 +3748,10 @@ export class GameEngine {
       if (this.mpMode !== 'solo') {
         this.netClient?.sendCombatEvent({ kind: 'ring', x: p.x, y: p.y, maxRadius: r, color: isPyro ? '#f97316' : '#38bdf8', lineWidth: 6 });
       }
-      if (this.mpMode === 'duel_1v1' && this.remotePlayer?.alive && Math.hypot(this.remotePlayer.x - p.x, this.remotePlayer.y - p.y) <= r + 16) {
-        this.sendPvpStrike(p.damage * 2.2 * skillMult, Math.atan2(this.remotePlayer.y - p.y, this.remotePlayer.x - p.x), 200, true);
+      for (const opp of this.getHostileRemotes()) {
+        if (opp.alive && !opp.downed && !opp.eliminated && Math.hypot(opp.x - p.x, opp.y - p.y) <= r + 16) {
+          this.sendPvpStrike(p.damage * 2.2 * skillMult, Math.atan2(opp.y - p.y, opp.x - p.x), 200, true, opp);
+        }
       }
       this.spawnRing(p.x, p.y, 12, r * 0.72, 0.32, '#fb923c', 4);
       this.spawnBurst(p.x, p.y, 24, isPyro ? '#fb923c' : '#38bdf8', 250);
@@ -3111,6 +3798,13 @@ export class GameEngine {
         .filter((e) => e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) <= 340)
         .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))
         .slice(0, 4 + s1Bonus);
+      for (const opp of this.getHostileRemotes()) {
+        if (opp.alive && !opp.downed && !opp.eliminated && Math.hypot(opp.x - p.x, opp.y - p.y) <= 340) {
+          this.spawnLightningArc(opp.x + 26, opp.y - 260, opp.x, opp.y, '#67e8f9');
+          this.spawnRing(opp.x, opp.y, 8, 68, 0.34, '#e879f9', 4, true);
+          this.sendPvpStrike(p.damage * 2.35 * skillMult, Math.atan2(opp.y - p.y, opp.x - p.x), 210, true, opp);
+        }
+      }
       for (const target of strikes) {
         this.spawnLightningArc(target.x + 26, target.y - 260, target.x, target.y, '#67e8f9');
         this.spawnRing(target.x, target.y, 8, 68, 0.34, '#e879f9', 4, true);
@@ -3338,14 +4032,16 @@ export class GameEngine {
     }
     this.spawnBurst(p.x, p.y, 16, '#7dd3fc', 210);
 
-    if (this.mpMode === 'duel_1v1' && this.remotePlayer?.alive && Math.hypot(this.remotePlayer.x - p.x, this.remotePlayer.y - p.y) <= range) {
-      this.spawnLightningArc(p.x, p.y - 10, this.remotePlayer.x, this.remotePlayer.y, '#38bdf8');
-      this.netClient?.sendCombatEvent({
-        kind: 'lightning',
-        points: [{ x: p.x, y: p.y - 10 }, { x: this.remotePlayer.x, y: this.remotePlayer.y }],
-        color: '#38bdf8',
-      });
-      this.sendPvpStrike(dmg, Math.atan2(this.remotePlayer.y - p.y, this.remotePlayer.x - p.x), 140, true);
+    for (const opp of this.getHostileRemotes()) {
+      if (opp.alive && !opp.downed && !opp.eliminated && Math.hypot(opp.x - p.x, opp.y - p.y) <= range) {
+        this.spawnLightningArc(p.x, p.y - 10, opp.x, opp.y, '#38bdf8');
+        this.netClient?.sendCombatEvent({
+          kind: 'lightning',
+          points: [{ x: p.x, y: p.y - 10 }, { x: opp.x, y: opp.y }],
+          color: '#38bdf8',
+        });
+        this.sendPvpStrike(dmg, Math.atan2(opp.y - p.y, opp.x - p.x), 140, true, opp);
+      }
     }
 
     const candidates = [...this.enemies]
@@ -3363,7 +4059,7 @@ export class GameEngine {
       prevY = target.y;
     }
 
-    if (candidates.length === 0 && this.mpMode !== 'duel_1v1') {
+    if (candidates.length === 0 && this.mpMode !== 'duel_1v1' && this.mpMode !== 'team_2v2') {
       for (let i = 0; i < 6; i++) {
         const ang = (i / 6) * Math.PI * 2;
         this.spawnLightningArc(p.x, p.y, p.x + Math.cos(ang) * 100, p.y + Math.sin(ang) * 100, '#38bdf8');
@@ -3386,7 +4082,7 @@ export class GameEngine {
     const healPct = heroId === 'paladin' ? 0.22 : heroId === 'vanguard' ? 0.18 : 0.16;
     const healAmt = Math.round(p.maxHp * (healPct + wardLvl * 0.05) * (1 + valorLvl * 0.1));
     this.healPlayer(healAmt);
-    if (this.mpMode === 'duel_1v1') {
+    if (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') {
       this.netClient?.sendSelfHeal(healAmt);
     }
 
@@ -3436,8 +4132,10 @@ export class GameEngine {
     const chipDmg = p.damage * (0.95 + wardLvl * 0.25) * (1 + valorLvl * 0.15);
     const wardElem =
       heroId === 'pyromancer' ? 'fire' : heroId === 'shadowblade' ? 'poison' : heroId === 'starweaver' ? 'shock' : undefined;
-    if (this.mpMode === 'duel_1v1' && this.remotePlayer?.alive && Math.hypot(this.remotePlayer.x - p.x, this.remotePlayer.y - p.y) <= radius + 16) {
-      this.sendPvpStrike(chipDmg, Math.atan2(this.remotePlayer.y - p.y, this.remotePlayer.x - p.x), knockForce);
+    for (const opp of this.getHostileRemotes()) {
+      if (opp.alive && !opp.downed && !opp.eliminated && Math.hypot(opp.x - p.x, opp.y - p.y) <= radius + 16) {
+        this.sendPvpStrike(chipDmg, Math.atan2(opp.y - p.y, opp.x - p.x), knockForce, false, opp);
+      }
     }
     for (const e of this.enemies) {
       const d = Math.hypot(e.x - p.x, e.y - p.y);
@@ -3482,6 +4180,11 @@ export class GameEngine {
       this.shakeMag = Math.max(this.shakeMag, 12);
       this.spawnRing(p.x, p.y, 14, r, 0.42, '#ef4444', 7, true);
       this.spawnBurst(p.x, p.y, 26, '#fb923c', 260);
+      for (const opp of this.getHostileRemotes()) {
+        if (opp.alive && !opp.downed && !opp.eliminated && Math.hypot(opp.x - p.x, opp.y - p.y) <= r + 16) {
+          this.sendPvpStrike(p.damage * (2.6 + lvl * 0.55) * dmgMult, Math.atan2(opp.y - p.y, opp.x - p.x), 340, true, opp);
+        }
+      }
       for (const e of [...this.enemies]) {
         if (Math.hypot(e.x - p.x, e.y - p.y) <= r + e.radius) {
           this.damageEnemy(e, p.damage * (2.9 + lvl * 0.6) * dmgMult, Math.atan2(e.y - p.y, e.x - p.x), 380, true);
@@ -3545,6 +4248,12 @@ export class GameEngine {
       this.spawnRing(p.x, p.y, 6, r * 0.5, 0.3, '#67e8f9', 3);
       this.spawnBurst(p.x, p.y, 36, '#fef08a', 290);
       this.texts.push({ x: p.x, y: p.y - 38, vy: -42, text: 'HYPERNOVA!', color: '#fde047', life: 0.85, maxLife: 0.85, scale: 1.25 });
+      for (const opp of this.getHostileRemotes()) {
+        if (opp.alive && !opp.downed && !opp.eliminated && Math.hypot(opp.x - p.x, opp.y - p.y) <= r + 16) {
+          this.spawnLightningArc(p.x, p.y, opp.x, opp.y, '#67e8f9');
+          this.sendPvpStrike(p.damage * (2.6 + lvl * 0.55) * dmgMult, Math.atan2(opp.y - p.y, opp.x - p.x), 320, true, opp);
+        }
+      }
       for (const e of [...this.enemies]) {
         if (Math.hypot(e.x - p.x, e.y - p.y) <= r + e.radius) {
           this.spawnLightningArc(p.x, p.y, e.x, e.y, '#67e8f9');
@@ -3589,8 +4298,10 @@ export class GameEngine {
     this.spawnRing(p.x, p.y, 10, radius * 0.6, 0.32, '#c084fc', 3);
     this.spawnBurst(p.x, p.y, 20, mainCol, 230);
 
-    if (this.mpMode === 'duel_1v1' && this.remotePlayer?.alive && Math.hypot(this.remotePlayer.x - p.x, this.remotePlayer.y - p.y) <= radius + 16) {
-      this.sendPvpStrike(dmg, Math.atan2(this.remotePlayer.y - p.y, this.remotePlayer.x - p.x), 185, true);
+    for (const opp of this.getHostileRemotes()) {
+      if (opp.alive && !opp.downed && !opp.eliminated && Math.hypot(opp.x - p.x, opp.y - p.y) <= radius + 16) {
+        this.sendPvpStrike(dmg, Math.atan2(opp.y - p.y, opp.x - p.x), 185, true, opp);
+      }
     }
 
     for (const e of this.enemies) {
@@ -3766,8 +4477,12 @@ export class GameEngine {
     }
 
     if (this.altarPhase === 'charging' && this.floorKills >= this.floorKillsTarget) {
-      this.altarPhase = 'boss';
-      this.spawnBoss();
+      if (this.isCurrentRoundBossRound()) {
+        this.altarPhase = 'boss';
+        this.spawnBoss();
+      } else {
+        this.triggerPortalGateOpen('Wave Cleared!');
+      }
       return;
     }
 
@@ -3966,8 +4681,10 @@ export class GameEngine {
 
     const eliteHpMult = eliteAffix ? 1.95 : 1;
     const eliteDmgMult = eliteAffix ? 1.25 : 1;
-    const hp = Math.round(cfg.hp * hpBaseScale * diff.enemyHpMult * eliteHpMult);
-    const dmg = Math.round(cfg.dmg * dmgBaseScale * diff.enemyDmgMult * eliteDmgMult);
+    const bossHardHpMult = isBoss && this.isCurrentRoundBossRound() ? 1.65 : 1;
+    const bossHardDmgMult = isBoss && this.isCurrentRoundBossRound() ? 1.22 : 1;
+    const hp = Math.round(cfg.hp * hpBaseScale * diff.enemyHpMult * eliteHpMult * bossHardHpMult);
+    const dmg = Math.round(cfg.dmg * dmgBaseScale * diff.enemyDmgMult * eliteDmgMult * bossHardDmgMult);
     const e: EnemyEntity = {
       id: this.nextEnemyId++,
       kind,
@@ -4440,8 +5157,9 @@ export class GameEngine {
       } else if (e.kind === 'warden' || e.kind === 'dreadlord' || e.kind === 'star_eater') {
         const isLeviathan = e.kind === 'dreadlord';
         const isSovereign = e.kind === 'star_eater';
-        // Dramatic Phase 2 Enrage at <= 50% HP
-        if (!e.bossEnraged && e.hp <= e.maxHp * 0.5) {
+        // Dramatic Phase 2 Enrage (earlier & fiercer on 5th-round Boss Milestones!)
+        const enragePct = this.isCurrentRoundBossRound() ? 0.55 : 0.5;
+        if (!e.bossEnraged && e.hp <= e.maxHp * enragePct) {
           e.bossEnraged = true;
           e.speed *= 1.28;
           this.hitStop = 0.14;
@@ -4585,6 +5303,19 @@ export class GameEngine {
       const knockDecay = activeRealm === 3 ? -3.5 : -10;
       e.knockX *= Math.exp(knockDecay * dt);
       e.knockY *= Math.exp(knockDecay * dt);
+
+      // Push enemies cleanly around solid pillars and tactical cover barriers
+      for (const prop of this.props) {
+        if (prop.kind !== 'pillar' && prop.kind !== 'cover') continue;
+        const odx = e.x - prop.x;
+        const ody = e.y - prop.y;
+        const odist = Math.hypot(odx, ody);
+        const minR = e.radius + prop.radius;
+        if (odist > 0 && odist < minR) {
+          e.x = prop.x + (odx / odist) * minR;
+          e.y = prop.y + (ody / odist) * minR;
+        }
+      }
 
       const minX = WALL_PAD + e.radius;
       const maxX = ARENA_W - WALL_PAD - e.radius;
@@ -4900,7 +5631,7 @@ export class GameEngine {
       this.bossDeathPulseTick = 0.16;
       this.bossDeathPos = { x: e.x, y: e.y, color: burstColor };
       this.recordBountyProgress({ bosses: 1 });
-      if (this.mpMode === 'solo' && Math.random() < 0.72) {
+      if (this.mpMode === 'solo' && (this.isCurrentRoundBossRound() || Math.random() < 0.72)) {
         const dropTier: RelicRarity | undefined =
           this.floor >= 12 ? (Math.random() < 0.35 ? 'mythic' : 'epic') : this.floor >= 5 ? 'rare' : undefined;
         this.grantRelicDrop(
@@ -5020,7 +5751,7 @@ export class GameEngine {
       this.frenzyTimer = 8.5;
       this.spawnRing(prop.x, prop.y, 10, 88, 0.45, '#f97316', 5, true);
       this.showToast('Frenzy Shrine', '+55% Attack Speed for 8.5s', '#fb923c');
-    } else if (this.mpMode === 'duel_1v1') {
+    } else if (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') {
       this.healPlayer(32);
       this.netClient?.sendSelfHeal(32);
       this.spawnRing(prop.x, prop.y, 10, 96, 0.45, '#38bdf8', 5, true);
@@ -5040,13 +5771,32 @@ export class GameEngine {
   }
 
   private damagePlayer(rawAmount: number, cause: string) {
-    if (this.mpMode === 'duel_1v1') return;
+    if (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') return;
     const p = this.player;
-    if (p.invulnTimer > 0 || this.state !== 'PLAYING' || this.mpDown) return;
+    if (p.invulnTimer > 0 || this.state !== 'PLAYING' || this.mpDown || this.mpEliminated) return;
     const dmg = Math.max(3, Math.round(rawAmount - p.armor));
-    // Energy shield absorbs incoming damage first
+    // Active [V] Shield absorbs incoming hits first, then energy shield
     let remaining = dmg;
-    if (this.energyShield > 0) {
+    if (this.tempShieldHp > 0 && remaining > 0) {
+      const absorbed = Math.min(this.tempShieldHp, remaining);
+      this.tempShieldHp -= absorbed;
+      if (this.tempShieldHp <= 0) this.tempShieldTimer = 0;
+      remaining -= absorbed;
+      this.spawnRing(p.x, p.y, 10, 46, 0.24, '#38bdf8', 3.5);
+      if (absorbed > 0) {
+        this.texts.push({
+          x: p.x,
+          y: p.y - 36,
+          vy: -44,
+          text: `GUARD -${absorbed}`,
+          color: '#38bdf8',
+          life: 0.55,
+          maxLife: 0.55,
+          scale: 0.95,
+        });
+      }
+    }
+    if (this.energyShield > 0 && remaining > 0) {
       const absorbed = Math.min(this.energyShield, remaining);
       this.energyShield -= absorbed;
       remaining -= absorbed;
@@ -5113,9 +5863,18 @@ export class GameEngine {
       p.animState = 'death';
       p.deathTimer = 0;
       if (this.mpMode === 'coop') {
-        this.mpDown = true;
-        this.netClient?.sendCoopDown();
-        this.showToast('Downed!', 'Teammate can revive you by walking close!', '#f43f5e');
+        const allyUp = this.getAllyRemotes().some((a) => a.alive && !a.downed && !a.eliminated);
+        if (allyUp) {
+          this.mpDown = true;
+          this.downedBleedout = 3.0;
+          this.netClient?.sendCoopDown();
+          this.showToast('KNOCKED DOWN!', 'Teammate has 3s to hold Revive near you!', '#f43f5e');
+        } else {
+          this.mpDown = true;
+          this.mpEliminated = true;
+          this.downedBleedout = 0;
+          this.netClient?.sendCoopDown();
+        }
         this.pushHud();
       } else if (!this.playerDying) {
         // Launch dramatic slow-motion hero death animation before Game Over screen
@@ -5218,12 +5977,12 @@ export class GameEngine {
         continue;
       }
 
-      // Check solid pillars
+      // Check solid pillars & tactical cover obstacles
       let hitWall = false;
       for (const prop of this.props) {
-        if (prop.kind === 'pillar' && Math.hypot(pr.x - prop.x, pr.y - prop.y) < prop.radius + pr.radius - 2) {
+        if ((prop.kind === 'pillar' || prop.kind === 'cover') && Math.hypot(pr.x - prop.x, pr.y - prop.y) < prop.radius + pr.radius - 2) {
           hitWall = true;
-          this.spawnBurst(pr.x, pr.y, 3, pr.color, 70);
+          this.spawnBurst(pr.x, pr.y, 4, prop.kind === 'cover' ? '#94a3b8' : pr.color, 75);
           break;
         }
         if (pr.fromPlayer && prop.kind === 'crate' && prop.hp > 0 && Math.hypot(pr.x - prop.x, pr.y - prop.y) < prop.radius + pr.radius) {
@@ -5242,12 +6001,19 @@ export class GameEngine {
 
       if (pr.fromPlayer) {
         let remove = false;
-        if (this.mpMode === 'duel_1v1' && this.remotePlayer?.alive && !pr.hitIds.has(-999)) {
-          if (Math.hypot(pr.x - this.remotePlayer.x, pr.y - this.remotePlayer.y) <= pr.radius + 16) {
-            pr.hitIds.add(-999);
-            this.sendPvpStrike(pr.damage, pr.angle, 95, pr.isCrit);
-            if (pr.pierce <= 0) remove = true;
-            else pr.pierce -= 1;
+        if (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') {
+          for (const opp of this.getHostileRemotes()) {
+            const pvpKey = -(100 + opp.slot);
+            if (!opp.alive || opp.downed || opp.eliminated || pr.hitIds.has(pvpKey)) continue;
+            if (Math.hypot(pr.x - opp.x, pr.y - opp.y) <= pr.radius + 16) {
+              pr.hitIds.add(pvpKey);
+              this.sendPvpStrike(pr.damage, pr.angle, 95, pr.isCrit, opp);
+              if (pr.pierce <= 0) {
+                remove = true;
+                break;
+              }
+              pr.pierce -= 1;
+            }
           }
         }
         if (!remove) {
@@ -5768,7 +6534,7 @@ export class GameEngine {
     }
   }
 
-  private triggerPortalGateOpen() {
+  private triggerPortalGateOpen(titleOverride?: string) {
     this.altarPhase = 'portal';
     this.portalOpeningTimer = 0;
     this.portalOpenComplete = false;
@@ -5780,7 +6546,7 @@ export class GameEngine {
     this.spawnRing(this.altarX, this.altarY, 8, 72, 0.5, '#fef08a', 3, false);
     this.spawnBurst(this.altarX, this.altarY, 26, gateColor, 175);
     this.showToast(
-      'Gate Opening!',
+      titleOverride ?? 'Gate Opening!',
       theme.realm === 3 ? 'Enter the Eclipse Gate to clear' : theme.realm === 2 ? 'Enter the Shattered Gate to clear' : 'Ascend through the open stairs',
       gateColor
     );
@@ -6547,8 +7313,8 @@ export class GameEngine {
     this.drawBiomeHazards(ctx);
     this.drawVolatileBlasts(ctx);
 
-    // 2. Ascend Stairway Altar at top of courtyard (hidden in 1v1 PvP)
-    if (this.mpMode !== 'duel_1v1') {
+    // 2. Ascend Stairway Altar at top of courtyard (hidden in PvP arena modes)
+    if (this.mpMode !== 'duel_1v1' && this.mpMode !== 'team_2v2') {
       this.drawAltar(ctx, theme.accent);
     } else if (this.timeSeconds >= 90) {
       // Sudden Death shrinking storm ring
@@ -6579,7 +7345,7 @@ export class GameEngine {
     // 5. Dash afterimage ghosts
     this.drawAfterimages(ctx);
 
-    // 6. Depth-sorted actors (player, remote hero, enemies, props)
+    // 6. Depth-sorted actors (player, remote heroes, enemies, props)
     const drawList: Array<{ y: number; draw: () => void }> = [];
     for (const prop of this.props) {
       if (prop.kind === 'crate' && prop.hp <= 0) continue;
@@ -6588,9 +7354,10 @@ export class GameEngine {
     for (const e of this.enemies) {
       drawList.push({ y: e.y, draw: () => this.drawEnemy(ctx, e) });
     }
-    if (this.remotePlayer && this.mpMode !== 'solo') {
-      const rp = this.remotePlayer;
-      drawList.push({ y: rp.y, draw: () => this.drawRemotePlayer(ctx, rp) });
+    if (this.mpMode !== 'solo') {
+      for (const rp of this.remotePlayers.values()) {
+        drawList.push({ y: rp.y, draw: () => this.drawRemotePlayer(ctx, rp) });
+      }
     }
     drawList.push({ y: this.player.y, draw: () => this.drawPlayer(ctx) });
     drawList.sort((a, b) => a.y - b.y);
@@ -7142,6 +7909,49 @@ export class GameEngine {
         ctx.fill();
         return;
       }
+      if (prop.kind === 'cover') {
+        // Space Realm Tactical Barrier (Armored Alloy Bulkhead or Luminous Star-Crystal)
+        ctx.save();
+        ctx.translate(prop.x, py);
+        if (prop.coverStyle === 'crystal') {
+          ctx.fillStyle = '#3b0764';
+          ctx.strokeStyle = '#e879f9';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(0, -24);
+          ctx.lineTo(18, -6);
+          ctx.lineTo(12, 16);
+          ctx.lineTo(-14, 16);
+          ctx.lineTo(-18, -6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#67e8f9';
+          ctx.globalAlpha = 0.65;
+          ctx.beginPath();
+          ctx.moveTo(0, -18);
+          ctx.lineTo(8, -2);
+          ctx.lineTo(0, 10);
+          ctx.lineTo(-8, -2);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.fillStyle = '#0f172a';
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2.5;
+          ctx.fillRect(-23, -15, 46, 30);
+          ctx.strokeRect(-23, -15, 46, 30);
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(-19, -11, 38, 12);
+          ctx.fillStyle = '#67e8f9';
+          ctx.fillRect(-15, -7, 30, 3);
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillRect(-17, 5, 8, 4);
+          ctx.fillRect(9, 5, 8, 4);
+        }
+        ctx.restore();
+        return;
+      }
       if (prop.kind === 'pillar') {
         // Drifting Cratered Space Asteroid
         ctx.save();
@@ -7308,6 +8118,49 @@ export class GameEngine {
       return;
     }
 
+    if (prop.kind === 'cover') {
+      ctx.save();
+      ctx.translate(Math.round(prop.x), Math.round(prop.y));
+      if (prop.coverStyle === 'boulder') {
+        ctx.fillStyle = '#334155';
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-20, 8);
+        ctx.lineTo(-18, -10);
+        ctx.lineTo(-4, -20);
+        ctx.lineTo(14, -14);
+        ctx.lineTo(22, 4);
+        ctx.lineTo(10, 14);
+        ctx.lineTo(-12, 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(-10, -13, 14, 7);
+        ctx.fillStyle = theme.accent;
+        ctx.globalAlpha = 0.35;
+        ctx.fillRect(-12, -4, 10, 4);
+      } else {
+        const horiz = prop.coverStyle !== 'wall_v';
+        const hw = horiz ? 24 : 15;
+        const hh = horiz ? 14 : 21;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(-hw - 2, -hh - 4, hw * 2 + 4, hh * 2 + 6);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(-hw, -hh - 2, hw * 2, hh * 2 - 4);
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(-hw, -hh - 2, hw * 2, 7);
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-hw, -hh - 2, hw * 2, hh * 2 - 4);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(-hw + 3, -hh, hw * 2 - 6, 3);
+      }
+      ctx.restore();
+      return;
+    }
+
     if (prop.kind === 'crate') {
       const img = sprites.getProp('crate');
       if (img) ctx.drawImage(img, Math.round(prop.x - 14), Math.round(prop.y - 14), 28, 28);
@@ -7393,7 +8246,7 @@ export class GameEngine {
 
   private setupBiomeHazards() {
     this.hazards = [];
-    if (this.mpMode === 'duel_1v1') return;
+    if (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') return;
     const style = getFloorTheme(this.themeFloor).tileStyle ?? 'stone';
     const isSpace = style === 'orbital' || style === 'nebula' || style === 'asteroid' || style === 'eclipse';
     const spots: Array<[number, number]> = [
@@ -7835,21 +8688,46 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // Energy Shield force-field dome when Aegis Shield or Warp Shield is active
-    if (this.energyShield > 0 && p.animState !== 'death') {
+    // Shield dome when [V] Shield or Energy Shield is active
+    const totalShield = this.tempShieldHp + this.energyShield;
+    if (totalShield > 0 && p.animState !== 'death') {
+      const pulse = 0.8 + Math.sin(this.worldTime * 10) * 0.2;
       ctx.save();
-      ctx.strokeStyle = '#67e8f9';
-      ctx.fillStyle = 'rgba(103, 232, 249, 0.1)';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = this.tempShieldHp > 0 ? '#38bdf8' : '#67e8f9';
+      ctx.fillStyle = this.tempShieldHp > 0 ? 'rgba(56, 189, 248, 0.16)' : 'rgba(103, 232, 249, 0.1)';
+      ctx.lineWidth = this.tempShieldHp > 0 ? 3 * pulse : 2.2;
       ctx.beginPath();
-      ctx.arc(p.x, p.y - 8 + hoverBob, 25, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y - 8 + hoverBob, this.tempShieldHp > 0 ? 27 : 25, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
     }
 
+    // Knocked Down rescue aura & 3s bleedout countdown ring
+    if (this.mpDown && !this.mpEliminated) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.worldTime * 8);
+      const bleedRatio = Math.max(0, Math.min(1, this.downedBleedout / 3.0));
+      ctx.save();
+      ctx.strokeStyle = `rgba(244, 63, 94, ${0.42 + pulse * 0.4})`;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 76, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(0,0,0,0.85)';
+      ctx.fillRect(Math.round(p.x - 24), Math.round(p.y - 42), 48, 6);
+      ctx.fillStyle = '#fb7185';
+      ctx.fillRect(Math.round(p.x - 23), Math.round(p.y - 41), Math.round(46 * bleedRatio), 4);
+      ctx.font = 'bold 10px "Silkscreen", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fda4af';
+      ctx.fillText(`DOWN ${this.downedBleedout.toFixed(1)}s`, p.x, p.y - 47);
+      ctx.restore();
+    }
+
     // Translucent rising spirit silhouette during hero collapse / defeat
-    if (p.animState === 'death' && p.deathTimer > 0.18) {
+    if (p.animState === 'death' && p.deathTimer > 0.18 && !this.mpDown) {
       const spiritT = Math.min(1, (p.deathTimer - 0.18) / 1.15);
       const ghostPack = sprites.getHero(this.meta.selectedClass, this.meta.selectedSkin, 'idle', 0);
       const gw = Math.round(ghostPack.flash.width * PIXEL_SCALE * (0.95 + spiritT * 0.18));
@@ -7871,24 +8749,68 @@ export class GameEngine {
     ctx.fill();
 
     let frame = 0;
-    if (!rp.alive) frame = 2;
+    if (!rp.alive || rp.downed || rp.eliminated) frame = 2;
     else if (rp.animState === 'idle') frame = Math.floor(rp.animTime * 4.5);
     else if (rp.animState === 'run') frame = Math.floor(rp.animTime * 11);
     else if (rp.animState === 'attack') frame = Math.floor(rp.animTime * 14) % 4;
     else if (rp.animState === 'dash') frame = Math.floor(rp.animTime * 16);
 
-    const state = rp.alive ? rp.animState : 'death';
+    const state = rp.alive && !rp.downed && !rp.eliminated ? rp.animState : 'death';
     const pack = sprites.getHero(rp.heroClass, rp.heroSkin, state, frame);
     const sprite = pack.normal;
     const w = Math.round(sprite.width * PIXEL_SCALE);
     const h = Math.round(sprite.height * PIXEL_SCALE);
 
     ctx.save();
-    if (!rp.alive) ctx.globalAlpha = 0.55;
+    if (rp.eliminated) ctx.globalAlpha = 0.25;
+    else if (!rp.alive || rp.downed) ctx.globalAlpha = 0.58;
     ctx.translate(Math.round(rp.x), Math.round(rp.y - 10));
     ctx.scale(rp.facing, 1);
     ctx.drawImage(sprite, Math.round(-w / 2), Math.round(-h / 2), w, h);
     ctx.restore();
+
+    if ((rp.shieldHp ?? 0) > 0 && rp.alive && !rp.downed && !rp.eliminated) {
+      ctx.save();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y - 8, 25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const isEnemy =
+      this.mpMode === 'duel_1v1' ||
+      (this.mpMode === 'team_2v2' && (rp.team ?? (rp.slot < 2 ? 'blue' : 'red')) !== this.mpTeam);
+    const labelColor = isEnemy ? '#fda4af' : this.mpMode === 'team_2v2' ? '#7dd3fc' : '#6ee7b7';
+    const barColor = isEnemy ? '#f43f5e' : this.mpMode === 'team_2v2' ? '#38bdf8' : '#10b981';
+
+    if (rp.downed && !rp.eliminated && !isEnemy) {
+      const bleed = Math.max(0, rp.bleedout ?? 0);
+      const revPct = Math.max(0, Math.min(1, this.reviveTargetId === rp.id ? this.reviveProgress : rp.reviveProgress ?? 0));
+      ctx.save();
+      ctx.strokeStyle = revPct > 0 ? '#4ade80' : '#fbbf24';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, 76, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (revPct > 0) {
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y - 8, 28, -Math.PI / 2, -Math.PI / 2 + revPct * Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.font = 'bold 10px "Silkscreen", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = revPct > 0 ? '#86efac' : '#fde047';
+      ctx.fillText(revPct > 0 ? `REVIVING ${Math.round(revPct * 100)}%` : `REVIVE ${bleed.toFixed(1)}s`, rp.x, rp.y - 48);
+      ctx.restore();
+    }
 
     // Overhead name & HP bar
     const bw = 42;
@@ -7897,13 +8819,13 @@ export class GameEngine {
     ctx.font = 'bold 10px "Manrope", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#090d16';
-    ctx.fillText(rp.name, rp.x + 1, by - 4);
-    ctx.fillStyle = this.mpMode === 'duel_1v1' ? '#fda4af' : '#6ee7b7';
-    ctx.fillText(rp.name, rp.x, by - 5);
+    ctx.fillText(rp.eliminated ? `${rp.name} [OUT]` : rp.name, rp.x + 1, by - 4);
+    ctx.fillStyle = labelColor;
+    ctx.fillText(rp.eliminated ? `${rp.name} [OUT]` : rp.name, rp.x, by - 5);
 
     ctx.fillStyle = 'rgba(0,0,0,0.8)';
     ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
-    ctx.fillStyle = this.mpMode === 'duel_1v1' ? '#f43f5e' : '#10b981';
+    ctx.fillStyle = barColor;
     ctx.fillRect(bx, by, Math.round(bw * Math.max(0, Math.min(1, rp.hp / Math.max(1, rp.maxHp)))), 4);
   }
 
@@ -8324,6 +9246,9 @@ export class GameEngine {
       ...(this.skillRanks.skill4 > 1
         ? [{ id: 'skill_4', name: clsDef.skill4Name, level: this.skillRanks.skill4, accent: '#67e8f9', kind: 'skill' as const }]
         : []),
+      ...(this.skillRanks.shield > 1
+        ? [{ id: 'skill_shield', name: 'Aegis Shield', level: this.skillRanks.shield, accent: '#38bdf8', kind: 'skill' as const }]
+        : []),
       ...Array.from(this.upgradeLevels.entries()).map(([id, level]) => {
         const def = UPGRADE_CATALOG.find((u) => u.id === id)!;
         const name =
@@ -8380,6 +9305,20 @@ export class GameEngine {
         : this.meta.selectedMode === 'daily'
         ? `Daily: ${getDailyChallengeDef().title}`
         : theme.floorName;
+
+    const primaryOpp = this.getPrimaryOppRemote();
+    const localAliveFlag = !this.mpDown && !this.mpEliminated && this.player.hp > 0;
+    const allParticipants = [
+      { team: this.mpTeam, alive: localAliveFlag },
+      ...this.getAllRemotes().map((r) => ({
+        team: r.team ?? (r.slot < 2 ? ('blue' as const) : ('red' as const)),
+        alive: r.alive && !r.downed && !r.eliminated,
+      })),
+    ];
+    const mpTeamBlueTotal = allParticipants.filter((m) => m.team === 'blue').length;
+    const mpTeamRedTotal = allParticipants.filter((m) => m.team === 'red').length;
+    const mpTeamBlueAlive = allParticipants.filter((m) => m.team === 'blue' && m.alive).length;
+    const mpTeamRedAlive = allParticipants.filter((m) => m.team === 'red' && m.alive).length;
 
     this.onHudUpdate({
       state: this.state,
@@ -8480,19 +9419,37 @@ export class GameEngine {
       lastRunCause: this.lastRunCause,
       lastDropRelic: this.lastDropRelic,
       mpMatchResult: this.mpMatchResult,
-      oppName: this.remotePlayer?.name ?? null,
-      oppHp: this.remotePlayer ? Math.max(0, Math.ceil(this.remotePlayer.hp)) : 0,
-      oppMaxHp: this.remotePlayer ? this.remotePlayer.maxHp : 0,
+      oppName: primaryOpp?.name ?? null,
+      oppHp: primaryOpp ? Math.max(0, Math.ceil(primaryOpp.hp)) : 0,
+      oppMaxHp: primaryOpp ? primaryOpp.maxHp : 0,
       mpCountdown: this.mpCountdown,
       duelRingRadius: this.duelRingRadius,
-      duelSuddenDeath: this.mpMode === 'duel_1v1' && this.timeSeconds >= 90,
+      duelSuddenDeath: (this.mpMode === 'duel_1v1' || this.mpMode === 'team_2v2') && !this.mpRoundBreak && this.timeSeconds >= 75,
       inSpaceRealm: theme.realm === 3,
       coinStreak: this.coinStreak,
       coinMult: Number((1 + Math.max(0, this.coinStreak - 1) * 0.1).toFixed(1)),
       reviveReady: this.hasReviveFeather,
-      shieldHp: Math.round(this.energyShield),
-      maxShieldHp: Math.round(this.maxEnergyShield),
+      shieldHp: Math.round(this.tempShieldHp + this.energyShield),
+      maxShieldHp: Math.max(Math.round(this.maxEnergyShield), Math.round(this.tempShieldHp + this.energyShield)),
       braking: this.input.brake,
+      shieldReadyRatio: 1 - Math.min(1, this.player.shieldTimer / Math.max(0.01, this.player.shieldCooldown)),
+      shieldActive: this.tempShieldTimer > 0 && this.tempShieldHp > 0,
+      tempShieldHp: Math.round(this.tempShieldHp),
+      isBossRound: this.isCurrentRoundBossRound(),
+      mpDown: this.mpDown,
+      downedBleedout: Number(this.downedBleedout.toFixed(1)),
+      canReviveTeammate: Boolean(this.reviveTargetId),
+      reviveProgress: Number(this.reviveProgress.toFixed(2)),
+      reviveTargetName: this.reviveTargetName,
+      mpTeamBlueAlive,
+      mpTeamRedAlive,
+      mpTeamBlueTotal,
+      mpTeamRedTotal,
+      mpRoundsToWin: this.mpRoundsToWin,
+      mpRoundNumber: this.mpRoundNumber,
+      mpBlueWins: this.mpBlueWins,
+      mpRedWins: this.mpRedWins,
+      mpRoundBanner: this.mpRoundBanner,
     });
   }
 }
